@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/fluffypony/wagyubot/internal/engine"
+	"github.com/fluffypony/wagyubot/internal/risk"
 	"github.com/fluffypony/wagyubot/internal/store"
 )
 
@@ -54,14 +55,19 @@ func (b *Bot) Set(ctx context.Context, c engine.Controls, sure bool) error {
 		if what := c.Riskier(old); what != "" && b.mem.Mode == Live && !sure {
 			return MoreRisk(what)
 		}
-		was := b.tooMuch()
+		seen, was := b.seen(), b.tooMuch()
 		b.apply(c)
 		text := changes(old, c)
-		if !was && b.tooMuch() {
-			// Less risk has smaller limits. What was lost before must not pass them now, or
-			// the wish to be careful would end in a sale.
-			t := b.e.Main
-			t.Score.Restart(b.now(), t.Score.Profit(t.Equity(b.e.Market)))
+		// Less risk has smaller limits. What was lost before must not pass them now, or
+		// the wish to be careful would end in a sale.
+		smaller := c.Losses().Day*c.Budget < old.Losses().Day*old.Budget
+		switch {
+		case was || !smaller:
+		case !seen:
+			b.recount()
+			text += " The loss limits count from here."
+		case b.tooMuch():
+			b.recount()
 			text += " More than these settings allow is lost already, so the loss limits count from here."
 		}
 		b.note(store.Info, engine.You, "setting", text)
@@ -70,11 +76,25 @@ func (b *Bot) Set(ctx context.Context, c engine.Controls, sure bool) error {
 	})
 }
 
-// tooMuch says whether the account has lost more than the settings allow.
+// seen says whether the bot knows what the account is worth right now.
+func (b *Bot) seen() bool { return b.e.Market.Problem() == "" && b.e.Main.Venue.Ready() }
+
+// recount makes the loss limits count from here, or from when the bot next knows what
+// the account is worth.
+func (b *Bot) recount() {
+	t := b.e.Main
+	t.Score.Anew = true
+	if b.seen() {
+		t.Score.Update(b.now(), t.Score.Profit(t.Equity(b.e.Market)))
+	}
+}
+
+// tooMuch says whether the account has lost more than the settings allow. While the
+// bot does not see it, the alarms say what it was.
 func (b *Bot) tooMuch() bool {
 	t := b.e.Main
-	if b.e.Market.Problem() != "" || !t.Venue.Ready() {
-		return false
+	if !b.seen() {
+		return slices.ContainsFunc(b.e.Purse.Alarms(), func(a risk.Alarm) bool { return a.Key == "day" || a.Key == "drawdown" })
 	}
 	day, total := t.Score.Update(b.now(), t.Score.Profit(t.Equity(b.e.Market)))
 	return day > b.e.Losses.Day*t.Params.Budget || total > b.e.Losses.Total*t.Params.Budget
@@ -148,10 +168,7 @@ func (b *Bot) Clear(ctx context.Context) error {
 		now := b.now()
 		b.e.Guard.Clear(now)
 		b.e.Purse.Clear(now)
-		// The loss limits count from here, or the same alarm would come straight back.
-		if t := b.e.Main; b.e.Market.Problem() == "" && t.Venue.Ready() {
-			t.Score.Restart(now, t.Score.Profit(t.Equity(b.e.Market)))
-		}
+		b.recount() // or the same alarm would come straight back
 		b.note(store.Notice, engine.You, "alarm", "The alarms were checked and cleared. The loss limits count from here.")
 		b.save()
 		return nil

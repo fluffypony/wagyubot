@@ -9,6 +9,8 @@ type Score struct {
 
 	Hour int64       `json:"hour"`
 	Best [24]float64 `json:"best"` // best profit in each of the last 24 hours
+
+	Anew bool `json:"anew"` // losses count from the next Update
 }
 
 // Profit since the start.
@@ -18,6 +20,9 @@ func (s *Score) Profit(equity float64) float64 { return equity - s.USD }
 // the last 24 hours, and below the best ever.
 func (s *Score) Update(now int64, profit float64) (day, total float64) {
 	hour := now / 3_600_000
+	if s.Anew {
+		s.Anew, s.Peak, s.Hour = false, profit, 0
+	}
 	if s.Hour == 0 || hour-s.Hour > 24 {
 		s.Hour = hour - 24
 	}
@@ -27,16 +32,17 @@ func (s *Score) Update(now int64, profit float64) (day, total float64) {
 	}
 	s.Best[hour%24] = math.Max(s.Best[hour%24], profit)
 	s.Peak = math.Max(s.Peak, profit)
+	return s.Losses(profit)
+}
+
+// Losses says how far a profit is below the best of the last 24 hours, and below the
+// best ever.
+func (s *Score) Losses(profit float64) (day, total float64) {
+	if s.Anew {
+		return 0, 0
+	}
 	for _, b := range s.Best {
 		day = math.Max(day, b-profit)
 	}
-	return day, s.Peak - profit
-}
-
-// Restart makes the loss limits count from this moment.
-func (s *Score) Restart(now int64, profit float64) {
-	s.Peak, s.Hour = profit, now/3_600_000
-	for i := range s.Best {
-		s.Best[i] = profit
-	}
+	return day, math.Max(0, s.Peak-profit)
 }

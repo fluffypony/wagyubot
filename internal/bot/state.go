@@ -239,10 +239,7 @@ func (b *Bot) build(now int64) *State {
 		equity = t.Equity(m)
 	}
 	profit := t.Score.Profit(equity)
-	lostToday, lost := 0.0, math.Max(0, t.Score.Peak-profit)
-	for _, best := range t.Score.Best {
-		lostToday = math.Max(lostToday, best-profit)
-	}
+	lostToday, lost := t.Score.Losses(profit)
 	loss := b.mem.Controls.Losses()
 	l := t.Ledger
 	s.Money = Money{

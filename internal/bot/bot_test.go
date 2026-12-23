@@ -235,7 +235,8 @@ func TestLessRiskStopsNothing(t *testing.T) {
 	lose := func(usd float64) {
 		r.must(r.b.do(ctx, func() error {
 			t := r.b.e.Main
-			t.Score.Restart(r.b.now(), t.Score.Profit(t.Equity(r.b.e.Market))+usd)
+			t.Score.Anew = true
+			t.Score.Update(r.b.now(), t.Score.Profit(t.Equity(r.b.e.Market))+usd)
 			return nil
 		}))
 	}
@@ -260,6 +261,159 @@ func TestLessRiskStopsNothing(t *testing.T) {
 	if s := r.until("the new budget", func(s *State) bool { return s.Controls.Budget == 900 }); s.Money.DayLoss < 10 {
 		t.Fatalf("a change of settings must not wipe an alarm: %+v", s.Money)
 	}
+
+	// Neither does it end because the bot starts again: calm allows 9 a day now, and more
+	// than half of that is lost.
+	lose(7)
+	r.until("a smaller loss", func(s *State) bool { return s.Money.DayLoss > 4.6 && s.Money.DayLoss < 8.9 })
+	r.stop()
+	r = run(t, r.x, r.dir)
+	r.until("the market", func(s *State) bool { return s.Market.Ready })
+	time.Sleep(time.Second)
+	if s := r.b.State(); r.kinds() != "rule:no_buying" || s.Money.DayLoss < 4.6 || s.Money.DayLoss > 8.9 {
+		t.Fatalf("after a restart: %q %+v", r.kinds(), s.Money)
+	}
+	lose(1)
+	r.until("the end of it", func(s *State) bool { return len(s.Limits) == 0 })
+}
+
+// While the bot sees nothing it cannot tell what is lost. What a person does then must
+// count all the same.
+func TestCommandsWhileBlind(t *testing.T) {
+	r := run(t, exchange(t), t.TempDir())
+	r.until("orders", trading)
+	see := func(yes bool) {
+		t.Helper()
+		r.must(r.b.do(ctx, func() error {
+			if yes {
+				r.b.follow("")
+			} else {
+				r.b.unfeed()
+			}
+			return nil
+		}))
+		r.until("the market comes or goes", func(s *State) bool { return s.Market.Ready == yes })
+	}
+	lose := func(usd float64) {
+		r.must(r.b.do(ctx, func() error {
+			t := r.b.e.Main
+			t.Score.Anew = true
+			t.Score.Update(r.b.now(), t.Score.Profit(t.Equity(r.b.e.Market))+usd)
+			return nil
+		}))
+	}
+	calm := func(when string) {
+		t.Helper()
+		time.Sleep(time.Second)
+		if s := r.b.State(); len(s.Limits) != 0 || s.Money.TotalLoss > 5 {
+			t.Fatalf("%s: %q, lost %v", when, r.kinds(), s.Money.TotalLoss)
+		}
+	}
+	lose(70) // steady allows 60
+	r.until("the alarm", func(s *State) bool { return len(s.Needs) == 1 })
+	see(false)
+	r.must(r.b.Clear(ctx))
+	if s := r.b.State(); len(s.Needs) != 0 || s.Money.TotalLoss != 0 {
+		t.Fatalf("%+v", s)
+	}
+	see(true)
+	calm("cleared")
+
+	lose(15) // steady allows 20 a day, calm 10
+	see(false)
+	c := r.b.State().Controls
+	c.Risk = "calm"
+	r.must(r.b.Set(ctx, c, false))
+	see(true)
+	calm("less risk")
+
+	// More risk forgives nothing.
+	lose(8)
+	see(false)
+	c.Risk = "steady"
+	r.must(r.b.Set(ctx, c, false))
+	see(true)
+	r.until("the old loss", func(s *State) bool { return s.Money.TotalLoss > 5 && s.Money.TotalLossMax == 60 })
+}
+
+// The paper accounts are as large as the live one. When it is smaller than its budget,
+// they must not shrink again with every start.
+func TestPaperKeepsItsSize(t *testing.T) {
+	x, dir := exchange(t), t.TempDir()
+	x.AddUser(wallet, "0xnobody", 800)
+	r := run(t, x, dir)
+	r.live(800)
+	r.must(r.b.Stop(ctx, true))
+	empty := func(s *State) bool {
+		return s.Phase == Stopped && s.Money.HXMRUSD < 10 && math.Abs(s.Money.Perp) < 0.03
+	}
+	r.until("an empty account", empty)
+	r.stop()
+	x.See(wallet, func(a *fakehl.Account) { a.USDC -= 400 })
+	sizes := func(want float64) func(*State) bool {
+		return func(s *State) (same bool) {
+			r.must(r.b.do(ctx, func() error {
+				same = s.Market.Ready
+				for _, x := range r.b.papers() {
+					same = same && math.Abs(x.Equity(r.b.e.Market)/want-1) < 0.05 && math.Abs(x.Params.Budget/want-1) < 0.05
+				}
+				return nil
+			}))
+			return same
+		}
+	}
+	for range 3 {
+		r = run(t, x, dir)
+		r.until("paper accounts of the same size", sizes(400))
+		r.stop()
+	}
+	r = run(t, x, dir)
+	r.until("the account again", empty)
+	r.must(r.b.GoPaper(ctx, false))
+	r.until("their old size", sizes(800))
+}
+
+// What an account made today says nothing about the one before it.
+func TestTheDayOfASecondAccount(t *testing.T) {
+	x := exchange(t)
+	x.AddUser(wallet, "0xnobody", 800)
+	r := run(t, x, t.TempDir())
+	r.until("orders", trading)
+	r.must(r.b.do(ctx, func() error {
+		now := r.b.now()
+		r.b.mem.Since, r.b.mem.Born = now-5*day, now-5*day
+		r.b.store.AddPoint(store.Point{Time: now - 3*day, Mode: Live, Profit: 120})
+		r.b.store.AddPoint(store.Point{Time: now - 3*day, Mode: Paper, Profit: -30})
+		err := r.b.store.Flush()
+		r.b.compare(now)
+		return err
+	}))
+	r.live(800)
+	before := func(when string, want float64) {
+		t.Helper()
+		if s := r.b.State(); math.Abs(s.Money.Profit-s.Money.Day-want) > 0.01 {
+			t.Fatalf("%s: a day ago the profit was %v, want %v", when, s.Money.Profit-s.Money.Day, want)
+		}
+	}
+	before("with real money", 0)
+	r.must(r.b.do(ctx, func() error {
+		r.b.everyMinute(r.b.now())
+		return r.b.store.Flush()
+	}))
+	before("a minute later", 0)
+	at := r.b.now() / minute * minute
+	for _, mode := range []string{Paper, Live} {
+		p, err := r.b.store.Points(ctx, mode, at-minute, at+minute, 10)
+		if r.must(err); len(p) == 0 || p[0].Mode != mode {
+			t.Fatalf("%s has no history: %+v", mode, p)
+		}
+	}
+	r.must(r.b.Stop(ctx, true))
+	r.until("an empty account", func(s *State) bool {
+		return s.Phase == Stopped && s.Money.HXMRUSD < 10 && math.Abs(s.Money.Perp) < 0.03
+	})
+	r.must(r.b.GoPaper(ctx, false))
+	before("on paper again", -30)
 }
 
 // Everything runs on the exchange's clock, so it does not matter what this computer
@@ -809,6 +963,27 @@ func TestStrongerNews(t *testing.T) {
 			t.Fatalf("%s: %q, want %q", step.id, got, step.want)
 		}
 	}
+
+	// At this setting the press can do as much as an official source, but it does not
+	// speak for one. A report that was wrong covers nothing.
+	c.News = "fast"
+	r.must(r.b.Set(ctx, c, false))
+	hack := func(id string, tier int, want string) {
+		t.Helper()
+		r.must(r.b.React(ctx, []store.News{{ID: id, Time: time.Now().UnixMilli(), Tier: tier, Weight: Critical, Kind: "hack", Source: "Test", Title: id}}))
+		n, err := r.b.store.NewsItem(ctx, id)
+		if r.must(err); !strings.HasPrefix(n.Did, want) {
+			t.Fatalf("%s: %q, want %q", id, n.Did, want)
+		}
+	}
+	hack("press 1", Press, doing[KindPause])
+	hack("press 2", Press, "Nothing more")
+	_, err := r.b.Judge(ctx, engine.Agent, "press 1", Harmless, "It is about another service.")
+	r.must(err)
+	hack("press 3", Press, doing[KindPause])
+	hack("official 1", Official, doing[KindPause])
+	hack("official 2", Official, "Nothing more")
+	hack("press 4", Press, "Nothing more")
 }
 
 func TestWake(t *testing.T) {
@@ -912,24 +1087,3 @@ func TestPlain(t *testing.T) {
 		}
 	}
 }
-
-	// At this setting the press can do as much as an official source, but it does not
-	// speak for one. A report that was wrong covers nothing.
-	c.News = "fast"
-	r.must(r.b.Set(ctx, c, false))
-	hack := func(id string, tier int, want string) {
-		t.Helper()
-		r.must(r.b.React(ctx, []store.News{{ID: id, Time: time.Now().UnixMilli(), Tier: tier, Weight: Critical, Kind: "hack", Source: "Test", Title: id}}))
-		n, err := r.b.store.NewsItem(ctx, id)
-		if r.must(err); !strings.HasPrefix(n.Did, want) {
-			t.Fatalf("%s: %q, want %q", id, n.Did, want)
-		}
-	}
-	hack("press 1", Press, doing[KindPause])
-	hack("press 2", Press, "Nothing more")
-	_, err := r.b.Judge(ctx, engine.Agent, "press 1", Harmless, "It is about another service.")
-	r.must(err)
-	hack("press 3", Press, doing[KindPause])
-	hack("official 1", Official, doing[KindPause])
-	hack("official 2", Official, "Nothing more")
-	hack("press 4", Press, "Nothing more")
