@@ -59,7 +59,7 @@
 <p>Setup detects Claude Code, Codex, OpenCode, Cursor, Claude Desktop, VS Code, Zed, Gemini CLI, Antigravity, Copilot CLI, Qwen Code, Amp, Goose, Factory Droid, Kiro, Cline, Devin, Grok Build, Hermes and OpenClaw. It registers WagyuBot in their settings, backing up each modified file to a file with the suffix <code>.before-wagyubot</code> before first modifying it. It also enables WagyuBot's tools in Claude Code to avoid repeated permission prompts. Other MCP clients can access WagyuBot by being allowed to run <code>wagyubot mcp</code>.</p>
 <p>If you prefer to opt out of some of this, you can pass <code>wagyubot setup --no-agents</code> or <code>wagyubot setup --no-service</code>. Either one also removes what an earlier setup added. WagyuBot will remember your preference until you pass <code>--no-agents=false</code> or <code>--no-service=false</code>.</p>
 <h3>Upgrade it or remove it</h3>
-<p><code>wagyubot upgrade</code> can be used to install an updated version, after verifying its signature. Updates are flagged on the dashboard. <code>wagyubot uninstall</code> uninstalls WagyuBot and its background service and unregisters it from AI agents, while leaving data in place (unless you pass <code>--purge</code>). It refuses to uninstall if the live account still owns HXMR.</p>
+<p><code>wagyubot upgrade</code> can be used to install an updated version, after verifying its signature. Updates are flagged on the dashboard. <code>wagyubot uninstall</code> uninstalls WagyuBot and its background service and unregisters it from AI agents, while leaving data in place (unless you pass <code>--purge</code>). It refuses to uninstall if the live account still owns HXMR, or if its orders may still be in the market.</p>
 
 <h2 id="paper">The first days</h2>
 <p>You can view the dashboard by running <code>wagyubot</code>. WagyuBot will trade $1,000 of paper money in the live market. Paper orders are only executed if a real order is filled at their price, after their prior orders in the book are filled, and they incur real fees and experience real latency in reaching the market. They do not show how others would have reacted to them.</p>
@@ -94,9 +94,9 @@
 <h2 id="live">Real money</h2>
 <p>Wait until you have observed the bot operate on paper for a few days and are familiar with its behaviour. Then dip your toe in the water with this experimental feature: it has been tried on a copy of the exchange but not with real funds.</p>
 <ol class="numbered">
-  <li><b>Make an account for the bot.</b> To do so, create a fresh wallet address and fund it with at least $100 of USDC on Hyperliquid. This money is all at risk: only transfer what you are prepared to lose. If the account has existing positions or orders, the bot will reject it.</li>
+  <li><b>Make an account for the bot.</b> To do so, create a fresh wallet address and fund it with at least $100 of USDC on Hyperliquid. This money is all at risk: only transfer what you are prepared to lose. If the account has existing positions or orders, or HXMR without enough USDC to hedge it, the bot will reject it.</li>
   <li><b>Press "Go live with real money".</b> Connect the wallet or enter its address. Alternatively, run <code>wagyubot live</code> in a terminal.</li>
-  <li><b>Give the bot a key.</b> Sign a message in your wallet creating a new key. This is free. This key will be able to create and cancel orders, but will be unable to withdraw funds. It will expire in 180 days; the bot will notify you in advance. If you do not have a browser wallet, create an API wallet at <a href="https://app.hyperliquid.xyz/API">app.hyperliquid.xyz/API</a> and enter its private key.</li>
+  <li><b>Give the bot a key.</b> Sign a message in your wallet creating a new key. This is free. This key will be able to create and cancel orders, but will be unable to withdraw funds. It will expire in 180 days; the bot will notify you in advance, and on the last day it sells its HXMR and closes the hedge unless you have approved a new key. If you do not have a browser wallet, create an API wallet at <a href="https://app.hyperliquid.xyz/API">app.hyperliquid.xyz/API</a> and enter its private key.</li>
   <li><b>Choose the budget and the risk.</b> You will see what this corresponds to in terms of HXMR and stop levels in dollars. Re-enter the budget to begin.</li>
 </ol>
 <p>For the first day, the bot will operate with a quarter of the budget, but at least $100.</p>
@@ -110,7 +110,7 @@
 <p>Between $100 and $25,000. Hyperliquid requires orders to be at least $10 in value; hence the minimum of $100. The maximum of $25,000 reflects limited additional returns due to the size of the market.</p>
 <h3>Risk</h3>
 <div class="scroll"><table>
-  <tr><th></th><th>Calm</th><th>Steady</th><th>Bold</th></tr>
+  <tr><td></td><th>Calm</th><th>Steady</th><th>Bold</th></tr>
   <tr><th>Most HXMR that it holds</th><td>25% of the budget</td><td>40%</td><td>60%</td></tr>
   <tr><th>One order</th><td>10%</td><td>15%</td><td>20%</td></tr>
   <tr><th>Buys no more after a loss within 24 hours of</th><td>1%</td><td>2%</td><td>4%</td></tr>
@@ -120,7 +120,7 @@
 <h3>Attention to news</h3>
 <p>News is taken from exchange announcements, Monero's and Hyperliquid's own channels, cryptocurrency media, and headlines that anybody can write. Each is classified according to fixed criteria. The effects of an item are as follows:</p>
 <div class="scroll"><table>
-  <tr><th></th><th>Guard</th><th>Balanced</th><th>Fast</th></tr>
+  <tr><td></td><th>Guard</th><th>Balanced</th><th>Fast</th></tr>
   <tr><th>Critical, from an official source</th><td>no orders for 1 hour</td><td>the same</td><td>the same</td></tr>
   <tr><th>Critical, from the press</th><td>no buying for 1 hour</td><td>the same</td><td>no orders for 1 hour</td></tr>
   <tr><th>Serious, from an official source</th><td>nothing</td><td>no buying for 2 hours</td><td>the same</td></tr>
@@ -146,6 +146,7 @@
   <tr><td>The bot cannot get its hedge done</td><td>Buys no more until it is done.</td></tr>
   <tr><td>A loss limit is reached</td><td>Buys no more until the loss is less than half of the limit. If the total loss stays above its limit for half an hour, it sells and stops. <b>Waits for you.</b></td></tr>
   <tr><td>The market data stop</td><td>Takes its orders down until they are back.</td></tr>
+  <tr><td>The bot's key ends within a day</td><td>Sells its HXMR and closes the hedge. It trades again when you approve a new key.</td></tr>
 </table></div>
 <p>If an alarm is waiting on you, then it will continue to be raised until you hit the "Check and clear" button or run <code>wagyubot clear</code>. Before clearing the alarm, find out what is going on. For the Wagyu alarms, check Wagyu's channels to see if a wallet move was announced. (You can have your agents do this.)</p>
 <p>If there seems to be a problem with the software, try running <code>wagyubot doctor</code> which will test your connectivity, system time, service status, files and AI integrations and offer remediation.</p>
@@ -161,7 +162,7 @@
   <tr><td><code>wagyubot clear</code></td><td>Ends the alarms that wait for you.</td></tr>
   <tr><td><code>wagyubot live</code>, <code>paper</code></td><td>Real money, or back to play money.</td></tr>
   <tr><td><code>wagyubot agent</code></td><td>Which AI agent the bot may start. <code>agent run</code> starts it once, now.</td></tr>
-  <tr><td><code>wagyubot service restart</code></td><td>Restarts the background service. Also <code>start</code>, <code>stop</code> and <code>status</code>.</td></tr>
+  <tr><td><code>wagyubot service restart</code></td><td>Restarts the background service. Also <code>start</code>, <code>stop</code> and <code>status</code>. After a <code>stop</code>, your agent's tools do not start it again.</td></tr>
   <tr><td><code>wagyubot doctor</code></td><td>Finds what is wrong and says how to fix it.</td></tr>
 </table></div>
 <p>To learn about the various commands, run <code>wagyubot help</code> [command]. These commands support a <code>--json</code> flag: <code>status</code>, <code>trades</code>, <code>news</code>, <code>log</code>, <code>wait</code>, <code>agent</code>, <code>doctor</code> and <code>version</code>.</p>
