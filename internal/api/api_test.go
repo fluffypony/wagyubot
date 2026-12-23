@@ -187,7 +187,8 @@ func TestOtherWebsitesStayOut(t *testing.T) {
 		"another host name": {"GET", "/api/state", map[string]string{"Authorization": me, "Host": "evil.example"}, 421},
 		"another website":   {"POST", "/api/stop", map[string]string{"Authorization": me, "Origin": "https://evil.example", "Content-Type": "application/json"}, 403},
 		"a form":            {"POST", "/api/stop", map[string]string{"Authorization": me, "Content-Type": "text/plain"}, 415},
-		"a wrong code":      {"GET", "/login?code=1", nil, 200}, // shows the page, but opens no session
+		"the old login":     {"GET", "/login?code=1", nil, 404},
+		"a cookie":          {"GET", "/api/state", map[string]string{"Cookie": "wagyubot=" + string(token)}, 401},
 		"no such call":      {"GET", "/api/withdraw", map[string]string{"Authorization": me}, 404},
 		"an unknown field":  {"POST", "/api/stop", map[string]string{"Authorization": me, "Content-Type": "application/json"}, 200},
 		"the page":          {"GET", "/", nil, 200},
@@ -201,35 +202,166 @@ func TestOtherWebsitesStayOut(t *testing.T) {
 		}
 	}
 
-	// The browser's way in works once.
+}
+
+// The browser's way in: a code in the address, after the #, which works once and
+// becomes a session that the page sends itself.
+func TestSessions(t *testing.T) {
+	dir, port := start(t)
+	base := "http://127.0.0.1:" + strconv.Itoa(port)
 	person, _ := client.Person(dir, port)
 	url, err := person.Login(ctx)
-	if err != nil || !strings.HasPrefix(url, base+"/login?code=") {
+	code, ok := strings.CutPrefix(url, base+"/#code=")
+	if err != nil || !ok {
 		t.Fatal(url, err)
 	}
-	res := send("GET", strings.TrimPrefix(url, base), nil)
-	if len(res.Cookies()) != 1 || !res.Cookies()[0].HttpOnly || res.Cookies()[0].SameSite != http.SameSiteStrictMode {
-		t.Fatalf("%+v", res.Cookies())
+
+	open := func(code string, h map[string]string) (*http.Response, string) {
+		t.Helper()
+		r, _ := http.NewRequest("POST", base+"/api/session", strings.NewReader(`{"code":"`+code+`"}`))
+		r.Header.Set("Content-Type", "application/json")
+		for k, v := range h {
+			r.Header.Set(k, v)
+		}
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var out struct{ Session string }
+		_ = json.NewDecoder(res.Body).Decode(&out)
+		return res, out.Session
 	}
-	c := res.Cookies()[0]
-	if again := send("GET", strings.TrimPrefix(url, base), nil); len(again.Cookies()) != 0 {
-		t.Fatal("a code works twice")
-	}
-	if res := send("GET", "/api/state", map[string]string{"Cookie": c.Name + "=" + c.Value}); res.StatusCode != 200 {
-		t.Fatal(res.Status)
-	}
-	end, sum, _ := strings.Cut(c.Value, ".")
-	later, _ := strconv.ParseInt(end, 10, 64)
-	for name, v := range map[string]string{"one that lasts longer": strconv.FormatInt(later+1, 10) + "." + sum, "one without an end": sum, "one that is over": "1." + sum} {
-		if res := send("GET", "/api/state", map[string]string{"Cookie": c.Name + "=" + v}); res.StatusCode != 401 {
-			t.Errorf("a forged session, %s: %s", name, res.Status)
+	for name, h := range map[string]map[string]string{"another website": {"Origin": "https://evil.example"}, "a form": {"Content-Type": "text/plain"}} {
+		if res, _ := open(code, h); res.StatusCode == 200 {
+			t.Fatal("a session for " + name)
 		}
 	}
-	res = send("GET", "/api/stream", map[string]string{"Cookie": c.Name + "=" + c.Value})
-	line, err := bufio.NewReader(res.Body).ReadString('\n')
+	if res, id := open("1", nil); res.StatusCode != 401 || id != "" {
+		t.Fatal("a wrong code opened a session", res.Status)
+	}
+	res, id := open(code, nil)
+	if res.StatusCode != 200 || len(id) != 64 || len(res.Cookies()) != 0 {
+		t.Fatal(res.Status, id, res.Cookies())
+	}
+	if res, again := open(code, nil); res.StatusCode != 401 || again != "" {
+		t.Fatal("a code works twice")
+	}
+
+	get := func(base, path, id string) *http.Response {
+		t.Helper()
+		r, _ := http.NewRequest("GET", base+path, nil)
+		r.Header.Set("Authorization", "Bearer "+id)
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { res.Body.Close() })
+		return res
+	}
+	if res := get(base, "/api/state", id); res.StatusCode != 200 {
+		t.Fatal(res.Status)
+	}
+	line, err := bufio.NewReader(get(base, "/api/stream", id).Body).ReadString('\n')
 	var s bot.State
 	if err != nil || json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &s) != nil || s.Version != "test" {
 		t.Fatal(line, err)
+	}
+
+	// A bot that starts again knows no session of the one before.
+	dir2, port2 := start(t)
+	for _, name := range []string{api.PersonToken, api.AgentToken} {
+		b, _ := os.ReadFile(filepath.Join(dir, name))
+		if err := os.WriteFile(filepath.Join(dir2, name), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if res := get("http://127.0.0.1:"+strconv.Itoa(port2), "/api/state", id); res.StatusCode != 401 {
+		t.Fatal("a session outlived its bot: ", res.Status)
+	}
+}
+
+func TestHello(t *testing.T) {
+	dir, port := start(t)
+	person, _ := os.ReadFile(filepath.Join(dir, api.PersonToken))
+	agent, _ := os.ReadFile(filepath.Join(dir, api.AgentToken))
+	ask := func(nonce string) (int, api.Hello) {
+		t.Helper()
+		res, err := http.Get("http://127.0.0.1:" + strconv.Itoa(port) + "/api/hello?nonce=" + nonce)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var h api.Hello
+		_ = json.NewDecoder(res.Body).Decode(&h)
+		return res.StatusCode, h
+	}
+	nonce := strings.Repeat("0a", 16)
+	code, h := ask(nonce)
+	if code != 200 || h.Person != api.Proof(string(person), port, nonce) || h.Agent != api.Proof(string(agent), port, nonce) {
+		t.Fatal(code, h)
+	}
+	for _, bad := range []string{"", "0a0a", strings.Repeat("0a", 65), strings.Repeat("zz", 16)} {
+		if code, h := ask(bad); code != 400 || h.Person != "" {
+			t.Errorf("%q: %d %+v", bad, code, h)
+		}
+	}
+}
+
+// Another user holds a port that a command takes for the bot's, has the real bot on
+// its own port make the proof, and waits for what the command sends next.
+func TestAProofFromAnotherPortIsNoProof(t *testing.T) {
+	dir, port := start(t)
+	in, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	got := make(chan string, 1)
+	go func() {
+		var next []byte
+		defer func() { got <- string(next) }()
+		c, err := in.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		r := bufio.NewReader(c)
+		hello, err := http.ReadRequest(r)
+		if err != nil {
+			return
+		}
+		real := "127.0.0.1:" + strconv.Itoa(port)
+		bot, err := net.Dial("tcp", real)
+		if err != nil {
+			return
+		}
+		defer bot.Close()
+		hello.Host = real
+		if hello.Write(bot) != nil {
+			return
+		}
+		res, err := http.ReadResponse(bufio.NewReader(bot), hello)
+		if err != nil || res.StatusCode != http.StatusOK || res.Write(c) != nil {
+			return
+		}
+		_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		next = make([]byte, 4096)
+		n, _ := r.Read(next)
+		next = next[:n]
+	}()
+
+	stranger := in.Addr().(*net.TCPAddr).Port
+	p, err := client.Person(dir, stranger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var other *client.Stranger
+	if _, err := p.State(ctx); !errors.As(err, &other) {
+		t.Error("the relay was taken for the bot: ", err)
+	}
+	if sent := <-got; sent != "" {
+		t.Fatal("the relay was sent: ", sent)
 	}
 }
 

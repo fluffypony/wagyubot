@@ -174,13 +174,17 @@ func (c *cli) budget(ctx context.Context, cl *client.Client, now engine.Controls
 	}
 
 	c.line()
-	c.means(x)
+	c.means(x, k.HXMRUSD)
 	c.line()
 	c.line("Before you start:")
+	inHXMR := fmt.Sprintf("Up to %s of it sits in HXMR, a claim on Wagyu.", usd(x.Params().Cap*x.Budget))
+	if k.HXMRUSD >= x.Params().Cap*x.Budget+1 {
+		inHXMR = fmt.Sprintf("%s of it sits in HXMR now, a claim on Wagyu. That is more than the bot buys up to.", usd(k.HXMRUSD))
+	}
 	for _, fact := range []string{
 		fmt.Sprintf("On the first day the bot uses %s: a quarter of the budget, but at least %s.", usd(math.Max(x.Budget/4, math.Min(x.Budget, engine.MinBudget))), usd(engine.MinBudget)),
 		fmt.Sprintf("The most you can lose is the whole balance of this account, %s.", usd(have)),
-		fmt.Sprintf("Up to %s of it sits in HXMR, a claim on Wagyu.", usd(x.Params().Cap*x.Budget)),
+		inHXMR,
 		"Hyperliquid's fees are paid from the profit.",
 		"Live trading is new, so start small.",
 	} {
@@ -196,9 +200,14 @@ func (c *cli) budget(ctx context.Context, cl *client.Client, now engine.Controls
 	}
 	within, stop := context.WithTimeout(ctx, answerIn)
 	defer stop()
-	if x.Risk != now.Risk {
+	// The settings may have changed while the questions were answered.
+	s, err := cl.State(within)
+	if err != nil {
+		return err
+	}
+	if x.Risk != s.Controls.Risk {
 		// Still paper money here, so no second yes is needed.
-		if _, err := cl.Set(within, engine.Controls{Budget: now.Budget, Risk: x.Risk, News: now.News}, false); err != nil {
+		if _, err := cl.Set(within, engine.Controls{Budget: s.Controls.Budget, Risk: x.Risk, News: s.Controls.News}, false); err != nil {
 			return err
 		}
 	}

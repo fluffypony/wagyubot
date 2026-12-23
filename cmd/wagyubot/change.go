@@ -66,11 +66,16 @@ func (c *cli) agree(ctx context.Context, flagged bool, question, what string) er
 	return ask(what + ". That needs a person's yes: run it in a terminal, or add --yes if the user asked for it")
 }
 
-// means says what settings allow, in dollars.
-func (c *cli) means(x engine.Controls) {
+// means says what settings allow, in dollars. held is the HXMR in the account now,
+// which can be more than they let the bot buy: then that is what is at stake.
+func (c *cli) means(x engine.Controls, held float64) {
 	loss := x.Losses()
 	c.say("With budget %s and risk %s:", usd(x.Budget), x.Risk)
-	c.wrapped("  ", fmt.Sprintf("It holds at most %s of HXMR. That is what you lose if HXMR becomes worthless.", usd(x.Params().Cap*x.Budget)))
+	holds := fmt.Sprintf("It holds at most %s of HXMR.", usd(x.Params().Cap*x.Budget))
+	if held >= x.Params().Cap*x.Budget+1 {
+		holds = fmt.Sprintf("It buys HXMR up to %s, but the account holds %s now.", usd(x.Params().Cap*x.Budget), usd(held))
+	}
+	c.wrapped("  ", holds+" That is what you lose if HXMR becomes worthless.")
 	c.wrapped("  ", fmt.Sprintf("After a loss of %s within a day it buys no more HXMR for a day.", usd(loss.Day*x.Budget)))
 	c.wrapped("  ", fmt.Sprintf("After a loss of %s from its best point it buys no more. If that lasts half an hour, it sells and stops.", usd(loss.Total*x.Budget)))
 }
@@ -116,16 +121,20 @@ func (c *cli) setCmd(f *flag.FlagSet) func(context.Context, []string) error {
 		if err != nil {
 			return err
 		}
-		old, x := s.Controls, s.Controls
-		if want.Budget != 0 {
-			x.Budget = want.Budget
+		// Only what was typed changes; the rest stays as the bot has it.
+		over := func(x engine.Controls) engine.Controls {
+			if want.Budget != 0 {
+				x.Budget = want.Budget
+			}
+			if want.Risk != "" {
+				x.Risk = want.Risk
+			}
+			if want.News != "" {
+				x.News = want.News
+			}
+			return x
 		}
-		if want.Risk != "" {
-			x.Risk = want.Risk
-		}
-		if want.News != "" {
-			x.News = want.News
-		}
+		old, x := s.Controls, over(s.Controls)
 		if x == old {
 			c.line("It is set like that already.")
 			return nil
@@ -141,7 +150,7 @@ func (c *cli) setCmd(f *flag.FlagSet) func(context.Context, []string) error {
 			c.row("", newsMeans[x.News])
 		}
 		if x.Budget != old.Budget || x.Risk != old.Risk {
-			c.means(x)
+			c.means(x, s.Money.HXMRUSD)
 		}
 		risky := x.Riskier(old)
 		if risky != "" && s.Mode == bot.Live {
@@ -151,7 +160,12 @@ func (c *cli) setCmd(f *flag.FlagSet) func(context.Context, []string) error {
 		}
 		ctx, stop := context.WithTimeout(ctx, answerIn)
 		defer stop()
-		_, err = cl.Set(ctx, x, risky != "" && s.Mode == bot.Live)
+		// Somebody may have changed another setting while the question stood.
+		now, err := cl.State(ctx)
+		if err != nil {
+			return err
+		}
+		_, err = cl.Set(ctx, over(now.Controls), risky != "" && s.Mode == bot.Live)
 		var refused *client.Refused
 		if errors.As(err, &refused) && refused.Confirm != "" {
 			return ask(refused.Text) // it went live a moment ago

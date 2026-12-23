@@ -30,6 +30,8 @@ export function toast(message, bad = false) {
 
 /** Runs a command, keeps its button from being pressed twice, and says what went wrong. */
 export async function run(button, command) {
+  const held = button && document.activeElement === button;
+  const home = button?.closest("section");
   if (button) button.disabled = true;
   try {
     return await command();
@@ -37,5 +39,18 @@ export async function run(button, command) {
     toast(error.message, true);
   } finally {
     if (button) button.disabled = false;
+    if (held) giveBack(button, home);
   }
+}
+
+// A button that is off loses the focus. It gets it back, or else its section does
+// when the command took the button away.
+function giveBack(button, home) {
+  // A closed dialog can hold it for as long as it takes to fade.
+  const on = document.activeElement;
+  if (on !== document.body && !on.closest("dialog:not([open])")) return;
+  const to = [button, home, $("power")].find((el) => el?.isConnected && el.getClientRects().length);
+  if (!to) return;
+  if (to === home) to.tabIndex = -1;
+  to.focus({ preventScroll: true });
 }

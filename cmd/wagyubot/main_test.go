@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/fluffypony/wagyubot/internal/bot"
+	"github.com/fluffypony/wagyubot/internal/engine"
 	"github.com/fluffypony/wagyubot/internal/fakehl"
 	"github.com/fluffypony/wagyubot/internal/feed"
 	"github.com/fluffypony/wagyubot/internal/harness"
@@ -584,5 +585,78 @@ func TestText(t *testing.T) {
 	}
 	if got := sentence("wagyubot: see /tmp/x"); got != "wagyubot: see /tmp/x." {
 		t.Error(got)
+	}
+}
+
+// The address that opens the dashboard holds a one-time code, which other users must
+// not find in the list of processes.
+func TestTheCodeIsNoArgument(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only macOS can take the address on standard input")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\necho \"$*\" > " + bin + "/args\ncat > " + bin + "/input\n"
+	for _, name := range []string{"open", "osascript"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+":/bin:/usr/bin")
+	address := "http://127.0.0.1:11193/#code=0123456789abcdef"
+	if err := openBrowser(address); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(filepath.Join(bin, "args"))
+	input, _ := os.ReadFile(filepath.Join(bin, "input"))
+	if strings.Contains(string(args), "0123456789abcdef") || string(input) != "open location \""+address+"\"\n" {
+		t.Fatalf("arguments %q, input %q", args, input)
+	}
+}
+
+// An account can hold more HXMR than the settings let the bot buy; then that is what
+// the user can lose.
+func TestWhatIsAtStake(t *testing.T) {
+	for held, want := range map[float64]string{
+		100: "It holds at most $250 of HXMR.",
+		900: "It buys HXMR up to $250, but the account holds $900 now.",
+	} {
+		var out bytes.Buffer
+		(&cli{out: &out, width: 200}).means(engine.Controls{Budget: 1000, Risk: "calm", News: "off"}, held)
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("holding %v:\n%s", held, out.String())
+		}
+	}
+}
+
+// later gives the answer to a question only after something else has happened.
+type later struct {
+	first  func()
+	answer *strings.Reader
+}
+
+func (l *later) Read(p []byte) (int, error) {
+	if l.first != nil {
+		l.first()
+		l.first = nil
+	}
+	return l.answer.Read(p)
+}
+
+func TestSetLeavesOtherSettingsAlone(t *testing.T) {
+	w := newWorld(t)
+	w.start()
+	w.until("paper orders", trading)
+	w.goLive()
+	w.until("live", func(s *bot.State) bool { return s.Mode == bot.Live })
+	t.Cleanup(func() { w.command(false, "", "service", "stop") })
+	// The news level changes elsewhere while the question about the budget stands.
+	var out bytes.Buffer
+	c := &cli{dir: w.dir, port: w.port, out: &out, errs: &out, term: true, width: 80,
+		in: &later{first: func() { w.must(done, "set", "news", "fast") }, answer: strings.NewReader("y\n")}}
+	if code := c.run(context.Background(), []string{"set", "budget", "700"}); code != done {
+		t.Fatal(out.String())
+	}
+	if s := w.state(); s.Controls.Budget != 700 || s.Controls.News != "fast" {
+		t.Fatalf("%+v", s.Controls)
 	}
 }
