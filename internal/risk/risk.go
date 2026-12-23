@@ -339,11 +339,16 @@ type Money struct {
 	Bare       float64 // Monero exposure without a hedge, 1 is as much as is normal
 }
 
-// Account applies the money rules.
+// Account applies the money rules. A loss limit that was reached counts until the loss
+// is below half of it: otherwise it would come and go with every move of the price.
 func (g *Guard) Account(now int64, a Money, lim Losses) {
 	noBids := strategy.Limits{NoBids: true}
-	g.set(now, "day", a.Day > lim.Day*a.Budget, 0, 0,
-		fmt.Sprintf("The bot lost %.1f%% of its budget within a day. It buys no more HXMR until that is a day ago.", 100*a.Day/a.Budget), noBids)
+	most := lim.Day
+	if g.alarms["day"] != nil {
+		most /= 2
+	}
+	g.set(now, "day", a.Day > most*a.Budget, 0, 0,
+		fmt.Sprintf("The bot lost %.1f%% of its budget within a day. It buys no more HXMR until that is less than %g%%.", 100*a.Day/a.Budget, 50*lim.Day), noBids)
 
 	over := a.Total > lim.Total*a.Budget
 	lasts := g.held(now, "total", over)

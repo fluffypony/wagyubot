@@ -243,8 +243,14 @@ func TestMoneyRules(t *testing.T) {
 	if k := at(2*minute, 21, 21, 9, 0.5); k != "day" || !g.Limits().NoBids || g.Limits().Exit != strategy.Stay {
 		t.Fatalf("%q %+v", k, g.Limits())
 	}
-	if k := at(3*minute, 0, 21, 9, 0.5); k != "" {
-		t.Fatal("the daily rule must end with the day")
+	if k := at(3*minute, 11, 21, 9, 0.5); k != "day" {
+		t.Fatal("the daily rule comes and goes with the price")
+	}
+	if k := at(4*minute, 9, 21, 9, 0.5); k != "" {
+		t.Fatal("more than half of the loss is gone, and the bot still waits")
+	}
+	if k := at(4*minute, 19, 21, 9, 0.5); k != "" {
+		t.Fatal("the daily rule starts too early the second time")
 	}
 
 	at(4*minute, 0, 61, 9, 0.5)
