@@ -228,7 +228,7 @@ spoken($("#crowd"), ["In all bots together", "A day per $1,000"], results.crowd.
 const drawLadder = columns($("#ladder"), () => results.rungs.map(([edge, v]) => ({ edge, v })), {
   gap: 18,
   label: (s, x, cx, y, h, w) =>
-    s.append(svg("text", { x: cx, y: y - 7, "text-anchor": "middle" }, dollars(x.v, w < 350 ? 0 : 2)), svg("text", { x: cx, y: h - 4, "text-anchor": "middle" }, innerWidth < 700 ? x.edge : `${x.edge} swings`)),
+    s.append(svg("text", { x: cx, y: y - 7, "text-anchor": "middle" }, dollars(x.v, w < 350 ? 0 : 2)), svg("text", { x: cx, y: h - 4, "text-anchor": "middle" }, innerWidth < 700 ? x.edge : `${x.edge} ${x.edge === 1 ? "swing" : "swings"}`)),
 });
 drawLadder();
 spoken($("#ladder"), ["Distance in swings", "A day per $1,000"], results.rungs.map(([edge, v]) => [edge, dollars(v)]));
@@ -261,7 +261,8 @@ const drawBook = figure($("#book"), (s, w, h) => {
     d += `H${edge}`;
     s.append(svg("path", { d: d + `V${base}z`, class: "area-" + name }), svg("path", { d, class: "line-" + name }));
     const all = p.at(-1)[1];
-    s.append(svg("text", { x: edge, y: y(all) - 9, "text-anchor": edge ? "end" : "start" }, `$${Math.round(all / 1000)}k${narrow ? "" : name === "buy" ? " wait to buy" : " wait to sell"}`));
+    // The bot's second order stands near the edge, 34 pixels high. The text stays above it.
+    s.append(svg("text", { x: edge, y: Math.min(y(all) - 9, base - 42), "text-anchor": edge ? "end" : "start" }, `$${Math.round(all / 1000)}k${narrow ? "" : name === "buy" ? " wait to buy" : " wait to sell"}`));
   }
   s.append(svg("line", { x1: 0, x2: w, y1: base, y2: base, class: "axis" }), svg("line", { x1: w / 2, x2: w / 2, y1: 22, y2: base + 5, class: "fair" }));
   s.append(svg("text", { x: w / 2, y: 13, "text-anchor": "middle", class: "mine-text" }, `Fair price ${price(q.fair)}`));
