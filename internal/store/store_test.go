@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -15,6 +16,26 @@ func open(t *testing.T, path string) *Store {
 		t.Fatal(err)
 	}
 	return s
+}
+
+func TestOnlyTheOwnerReads(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "50% #1?")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Skip("this system does not allow such a name:", err)
+	}
+	s := open(t, filepath.Join(dir, "a.db"))
+	defer s.Close()
+	s.Put("x", 1)
+	s.Flush()
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 3 {
+		t.Fatalf("%d files instead of the database and its two helpers: %v", len(files), err)
+	}
+	for _, f := range files {
+		if i, err := f.Info(); err != nil || i.Mode().Perm() != 0o600 {
+			t.Errorf("%s has mode %v, error %v", f.Name(), i.Mode(), err)
+		}
+	}
 }
 
 func TestStoreRemembers(t *testing.T) {
