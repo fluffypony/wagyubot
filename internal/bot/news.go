@@ -61,7 +61,8 @@ func reaction(setting string, tier, weight int) (kind string, minutes int64) {
 const (
 	// oldNews does nothing: whoever was going to act on it has done so.
 	oldNews = 3 * hour
-	// sameNews is how long a second report of the same kind of event does nothing.
+	// sameNews is how long a second report of the same kind of event does nothing, unless
+	// it calls for more.
 	sameNews = 6 * hour
 )
 
@@ -76,13 +77,13 @@ func (b *Bot) React(ctx context.Context, items []store.News) error {
 			switch {
 			case kind == "" || now-n.Time > oldNews || n.Time > now+hour || b.blocked[n.ID]:
 			case n.Tier != Official && b.mem.NewsTime.used(now) >= maxHeld:
-			case b.stories(now, n.Kind):
+			case b.answered(now, n.Kind, kind):
 				n.Did = "Nothing more: the bot reacted to this already."
 			default:
 				until := now + minutes*minute
 				b.hold(engine.News, kind, until, n.Source+": "+n.Title, n.ID)
 				b.e.Holds[len(b.e.Holds)-1].Firm = n.Tier == Official
-				b.mem.Stories[n.Kind] = now
+				b.mem.Stories[n.Kind+" "+kind] = now
 				n.Did = fmt.Sprintf("%s for %d minutes.", doing[kind], minutes)
 				b.note(store.Notice, engine.News, "news", fmt.Sprintf("%s (%s) %s", n.Title, n.Source, n.Did))
 			}
@@ -95,8 +96,12 @@ func (b *Bot) React(ctx context.Context, items []store.News) error {
 	})
 }
 
-// stories says whether an event of this kind was answered a short while ago.
-func (b *Bot) stories(now int64, kind string) bool {
+// stronger lists the reactions, the weakest first.
+var stronger = []string{KindCareful, KindNoBuying, KindPause}
+
+// answered says whether the bot reacted to such an event a short while ago, and at
+// least as strongly as it would now. A rumour must not cover the official report.
+func (b *Bot) answered(now int64, event, kind string) bool {
 	if b.mem.Stories == nil {
 		b.mem.Stories = map[string]int64{}
 	}
@@ -105,7 +110,12 @@ func (b *Bot) stories(now int64, kind string) bool {
 			delete(b.mem.Stories, k)
 		}
 	}
-	return b.mem.Stories[kind] != 0
+	for _, k := range stronger[slices.Index(stronger, kind):] {
+		if b.mem.Stories[event+" "+k] != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // Verdicts on a news item.

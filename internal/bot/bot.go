@@ -91,7 +91,7 @@ type memory struct {
 	Harness   string           `json:"harness"` // the one that the bot wakes, or ""
 	WokenAt   []int64          `json:"wokenAt"`
 	Reported  string           `json:"reported"` // the day of the last daily report
-	Stories   map[string]int64 `json:"stories"`  // kinds of news that the bot reacted to, and when
+	Stories   map[string]int64 `json:"stories"`  // what the bot reacted to and how, and when
 
 	Market market.Memory   `json:"market"`
 	Ladder engine.Ladder   `json:"ladder"`

@@ -435,6 +435,36 @@ func TestNews(t *testing.T) {
 	r.refused(err, "no news item")
 }
 
+// A rumour makes the bot careful. The official report of the same event must still
+// pause it, and a second rumour must do nothing.
+func TestStrongerNews(t *testing.T) {
+	r := run(t, exchange(t), t.TempDir())
+	r.until("orders", trading)
+	c := r.b.State().Controls
+	c.News = "balanced"
+	r.must(r.b.Set(ctx, c, false))
+	did := func(id string, tier, weight int) string {
+		r.must(r.b.React(ctx, []store.News{{ID: id, Time: time.Now().UnixMilli(), Tier: tier, Weight: weight, Kind: "delisting", Source: "Test", Title: id}}))
+		n, err := r.b.store.NewsItem(ctx, id)
+		r.must(err)
+		return n.Did
+	}
+	for _, step := range []struct {
+		id           string
+		tier, weight int
+		want         string
+	}{
+		{"rumour", Rumour, Critical, doing[KindCareful]},
+		{"another rumour", Rumour, Critical, "Nothing more"},
+		{"exchange", Official, Critical, doing[KindPause]},
+		{"press", Press, Critical, "Nothing more"},
+	} {
+		if got := did(step.id, step.tier, step.weight); !strings.HasPrefix(got, step.want) {
+			t.Fatalf("%s: %q, want %q", step.id, got, step.want)
+		}
+	}
+}
+
 func TestWake(t *testing.T) {
 	woken := make(chan string, 10)
 	fail := make(chan error, 10)
