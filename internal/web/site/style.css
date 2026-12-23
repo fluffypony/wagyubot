@@ -528,6 +528,8 @@ dialog .buttons.start { justify-content: flex-start; margin: 12px 0; }
 }
 
 @media (max-width: 380px) {
+  /* Seven distances in 288px: the unit goes under the number. */
+  .rung-away { white-space: normal; line-height: 1.2; }
   .name span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
