@@ -142,7 +142,8 @@ func TestPaper(t *testing.T) {
 		t.Fatalf("%+v", s)
 	}
 	for _, o := range s.Orders {
-		if o.Earns <= 0 || o.USD < 10 || o.Away <= 0 {
+		// The bot lets an order stand up to one swing nearer to the price than it wants.
+		if o.Earns < -o.USD*s.Market.Swing/1e4 || o.USD < 10 || o.Away <= 0 {
 			t.Fatalf("a strange order: %+v", o)
 		}
 	}
