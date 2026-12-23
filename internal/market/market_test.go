@@ -77,22 +77,38 @@ func TestSeedFromCandles(t *testing.T) {
 
 func TestSwingFromCandles(t *testing.T) {
 	r := rand.New(rand.NewPCG(5, 6))
-	var spot, perp []core.Candle
-	truth := New()
-	truth.Seed(0)
-	prem := 0.0
-	for i := range int64(2000) { // the premium wanders; candles see its last trade, on either side of the spread
-		prem = prem*0.97 + r.NormFloat64()*8
-		perp = append(perp, core.Candle{Time: i * 60_000, Close: 350, Volume: 1})
-		spot = append(spot, core.Candle{Time: i * 60_000, Close: 350 * (1 + (prem+float64(1-2*r.IntN(2))*6)/1e4), Volume: float64(r.IntN(2))})
-		run(truth, 1_000_000+i*60, 60, flat(350), flat(prem))
+	// The premium wanders; candles see its last trade, on either side of the spread.
+	learn := func(move float64) (m, truth *Market) {
+		var spot, perp []core.Candle
+		m, truth = New(), New()
+		truth.Seed(0)
+		prem := 0.0
+		for i := range int64(2000) {
+			prem = prem*0.97 + r.NormFloat64()*move
+			perp = append(perp, core.Candle{Time: i * 60_000, Close: 350, Volume: 1})
+			spot = append(spot, core.Candle{Time: i * 60_000, Close: 350 * (1 + (prem+float64(1-2*r.IntN(2))*6)/1e4), Volume: float64(r.IntN(2))})
+			run(truth, 1_000_000+i*60, 60, flat(350), flat(prem))
+		}
+		m.Apply(1, core.CandlesEvent{Coin: core.HXMR, Candles: spot})
+		m.Apply(1, core.CandlesEvent{Coin: core.XMR, Candles: perp})
+		return m, truth
 	}
-	m := New()
-	m.Apply(1, core.CandlesEvent{Coin: core.HXMR, Candles: spot})
-	m.Apply(1, core.CandlesEvent{Coin: core.XMR, Candles: perp})
-	if q := m.Swing() / truth.Swing(); q < 0.5 || q > 2 { // a rough guess is all we need for the first hour
-		t.Fatalf("candles say %.1f, the live model says %.1f", m.Swing(), truth.Swing())
+	for _, move := range []float64{20, 8, 5} { // a rough guess is all we need for the first hour
+		m, truth := learn(move)
+		if q := m.Swing() / truth.Swing(); q < 0.6 || q > 1.6 {
+			t.Errorf("moves of %g: candles say %.1f, the live model says %.1f", move, m.Swing(), truth.Swing())
+		}
 	}
+
+	m, truth := learn(5)
+	m.premVar *= 9 // a guess that is three times too large
+	for i := range int64(180) {
+		run(m, 1_000_000+i*60, 60, flat(350), flat(0))
+	}
+	if q := m.Swing() / truth.Swing(); q > 1.6 {
+		t.Errorf("three hours later a wrong guess still counts: %.1f instead of %.1f", m.Swing(), truth.Swing())
+	}
+
 	again := New()
 	again.Recall(truth.Memory())
 	if again.Swing() != truth.Swing() || again.Slow != truth.Slow {

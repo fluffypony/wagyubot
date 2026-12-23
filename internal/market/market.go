@@ -204,14 +204,19 @@ func (m *Market) seed() {
 		return
 	}
 	m.Slow, m.seeded = slow, true
-	if m.premN < swingHalf && variance > 0 {
-		m.premVar, m.premN = variance*candleSwing*candleSwing, swingHalf
+	if m.premN < candleWorth && variance > 0 {
+		m.premVar, m.premN = variance*candleSwing*candleSwing, candleWorth
 	}
 }
 
-// candleSwing corrects a swing that was measured on one-minute candles. Over the 30
-// days before release the real one was 1.3 to 1.7 times as large.
-const candleSwing = 1.5
+const (
+	// candleSwing corrects a swing that was measured on one-minute candles. They close
+	// at a buyer's or a seller's price, and that jump looks like movement. Over the 29
+	// days before release the real swing was 0.7 times as large, give or take a quarter.
+	candleSwing = 0.7
+	// candleWorth is how many minutes of real measurements such a guess is worth.
+	candleWorth = 60
+)
 
 // Seed sets the usual premium directly, for tests and tapes.
 func (m *Market) Seed(slow float64) { m.Slow, m.seeded = slow, true }
