@@ -363,6 +363,9 @@ func (b *Bot) GoLive(ctx context.Context, budget float64) error {
 		m := &b.mem
 		m.Mode, m.Account, m.Since, m.LiveAt, m.KeyEnds, m.KeyTold = Live, k.Account, now, now, k.Ends, 0
 		m.LiveBooks, m.LiveUpTo = engine.Saved{}, live.Memory{Since: now, Paid: now}
+		if b.mem.Mode == Live { // somebody was faster
+			return errors.New("the bot is live already")
+		}
 		ctl := m.Controls
 		ctl.Budget = budget
 		b.apply(ctl)

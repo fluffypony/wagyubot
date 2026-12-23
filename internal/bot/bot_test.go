@@ -915,6 +915,33 @@ func TestANewCountLasts(t *testing.T) {
 	same("a restart")
 }
 
+// Two people start it at the same moment, one on the dashboard and one in a terminal.
+func TestGoingLiveTwice(t *testing.T) {
+	x := exchange(t)
+	x.SetStill(true)
+	x.AddUser(wallet, "0xnobody", 1000)
+	r := run(t, x, t.TempDir())
+	r.until("a market", func(s *State) bool { return s.Market.Ready })
+	r.approve()
+	x.SetChaos(fakehl.Chaos{Delay: 400 * time.Millisecond})
+	budgets, errs := []float64{200, 1000}, make([]error, 2)
+	var both sync.WaitGroup
+	for i, usd := range budgets {
+		both.Go(func() { errs[i] = r.b.GoLive(ctx, usd) })
+		time.Sleep(5 * time.Millisecond) // the exchange takes each millisecond once per key
+	}
+	both.Wait()
+	won := 0
+	if errs[0] != nil {
+		won = 1
+	}
+	r.must(errs[won])
+	r.refused(errs[1-won], "live already")
+	if got := r.b.State().Controls.Budget; got != budgets[won] {
+		t.Fatalf("a budget of %.0f, not %.0f", got, budgets[won])
+	}
+}
+
 // When the key is dead the bot can close nothing, so it must say what it would leave.
 func TestPaperWithADeadKey(t *testing.T) {
 	defer func(d time.Duration) { downIn = d }(downIn)
