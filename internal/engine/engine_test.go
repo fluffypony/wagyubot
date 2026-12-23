@@ -214,6 +214,9 @@ func TestTheLastRestGoesAtOnce(t *testing.T) {
 		w.run(60, nil)
 		tr.Venue.(*paper.Account).Bal = core.Balance{USDC: Steady.Budget, Perp: -0.024, PerpEntry: 350}
 		tr.Resize(w.e.Market, budget)
+		if e := tr.Equity(w.e.Market); math.Abs(e-budget) > 1 {
+			t.Errorf("with a budget of %.0f dollars the account has %.2f", budget, e)
+		}
 		w.e.Holds = []Hold{{From: You, Limits: strategy.Limits{Exit: strategy.Orderly}}}
 		quota := tr.Venue.Quota()
 		w.run(600, nil)
