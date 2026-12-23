@@ -1,0 +1,628 @@
+// Package bot is the running program: it feeds the engine, remembers everything
+// across restarts, keeps the books of who asked for what, and shows one State.
+//
+// One goroutine, the loop, owns all of it. Everybody else reads the published State
+// or hands the loop a command.
+package bot
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/fluffypony/wagyubot/internal/core"
+	"github.com/fluffypony/wagyubot/internal/engine"
+	"github.com/fluffypony/wagyubot/internal/feed"
+	"github.com/fluffypony/wagyubot/internal/hl"
+	"github.com/fluffypony/wagyubot/internal/live"
+	"github.com/fluffypony/wagyubot/internal/market"
+	"github.com/fluffypony/wagyubot/internal/paper"
+	"github.com/fluffypony/wagyubot/internal/risk"
+	"github.com/fluffypony/wagyubot/internal/store"
+	"github.com/fluffypony/wagyubot/internal/strategy"
+)
+
+// Modes.
+const (
+	Paper = "paper"
+	Live  = "live"
+)
+
+const mainnetWS = "wss://api.hyperliquid.xyz/ws"
+
+// Times in ms.
+const (
+	second = 1000
+	minute = 60 * second
+	hour   = 60 * minute
+	day    = 24 * hour
+)
+
+// Options say where the bot runs.
+type Options struct {
+	Version string
+	Dir     string // holds the database, the key and the tokens
+	API     string // Hyperliquid's HTTP address
+	WS      string // and its WebSocket address
+	// Feeds starts the public data. The default is the real thing.
+	Feeds func(ctx context.Context, b *Bot, user string)
+	// Wake starts the user's AI agent because something needs judgement. It may be nil.
+	Wake func(reason string)
+	// Wakes names the harness behind Wake.
+	Wakes string
+	// Alert tells the user something urgent, on the desktop for example. It may be nil.
+	Alert func(text string)
+}
+
+// memory is everything that survives a restart, saved as one value once a minute.
+type memory struct {
+	Mode     string          `json:"mode"`
+	Since    int64           `json:"since"` // when the books of this mode began
+	Born     int64           `json:"born"`  // when the paper twins began
+	Controls engine.Controls `json:"controls"`
+	Secret   []byte          `json:"secret"` // marks our orders
+	Spot     hl.Market       `json:"spot"`
+	Perp     hl.Market       `json:"perp"`
+
+	Holds     []engine.Hold    `json:"holds"`
+	HoldID    int64            `json:"holdId"`
+	Alarms    []risk.Alarm     `json:"alarms"`
+	Losses    []risk.Alarm     `json:"losses"`
+	ClearedAt int64            `json:"clearedAt"`
+	AgentTime spell            `json:"agentTime"`
+	NewsTime  spell            `json:"newsTime"`
+	WokenAt   []int64          `json:"wokenAt"`
+	Stories   map[string]int64 `json:"stories"` // kinds of news that the bot reacted to, and when
+
+	Market market.Memory   `json:"market"`
+	Ladder engine.Ladder   `json:"ladder"`
+	Fees   core.Fees       `json:"fees"`
+	Twins  map[string]twin `json:"twins"`
+
+	// The live account.
+	Account   string       `json:"account"`
+	KeyEnds   int64        `json:"keyEnds"`
+	LiveAt    int64        `json:"liveAt"`    // when it began to trade
+	LiveSince int64        `json:"liveSince"` // its books are complete up to here
+	LiveBooks engine.Saved `json:"liveBooks"`
+}
+
+type twin struct {
+	Account paper.Saved  `json:"account"`
+	Books   engine.Saved `json:"books"`
+}
+
+// Bot is the running program.
+type Bot struct {
+	opt    Options
+	store  *store.Store
+	client *hl.Client
+
+	in    chan feed.Raw
+	cmds  chan func()
+	ready chan struct{} // closed once the loop runs
+	state atomic.Pointer[State]
+
+	mu       sync.Mutex
+	watchers map[chan struct{}]bool // told about every new state
+
+	// The rest belongs to the loop.
+	ctx    context.Context
+	e      *engine.Engine
+	paper  *engine.Trader // the paper account; it is the main one in paper mode
+	alone  *engine.Trader // its twin without agent and news
+	acc    *live.Account  // the live account, or nil
+	wire   *live.Wire
+	unplug context.CancelFunc // ends the live connection
+	unfeed context.CancelFunc // ends the data feeds
+	mem    memory
+	scale  float64 // budget of the paper accounts
+
+	learned   bool  // the market was usable at least once
+	latest    int64 // last journal entry
+	lastSec   int64
+	lastMin   int64
+	lag       float64 // ms from the exchange to us
+	dayAgo    float64 // profit then
+	weekAgo   float64
+	alarms    map[string]risk.Alarm
+	phase     Phase
+	phaseAt   int64
+	told      Phase // the phase that the journal knows
+	trouble   string
+	troubleAt int64
+	newer     string
+	caller    caller
+	pending   *approval
+	blocked   map[string]bool // news items that must not hold the bot back again
+}
+
+// caller is what we know about the agent that uses the bot.
+type caller struct {
+	name  string
+	seen  int64
+	calls [24]int
+	hour  int64
+}
+
+// New opens the bot's memory. Run starts it.
+func New(opt Options) (*Bot, error) {
+	if opt.API == "" {
+		opt.API, opt.WS = hl.MainnetURL, mainnetWS
+	}
+	if opt.Feeds == nil {
+		opt.Feeds = realFeeds
+	}
+	db, err := store.Open(filepath.Join(opt.Dir, "wagyubot.db"))
+	if err != nil {
+		return nil, err
+	}
+	b := &Bot{opt: opt, store: db, client: hl.NewClient(opt.API), in: make(chan feed.Raw, 10_000), cmds: make(chan func()),
+		ready: make(chan struct{}), watchers: map[chan struct{}]bool{}, alarms: map[string]risk.Alarm{}, blocked: map[string]bool{}, lag: 400}
+	if _, err := db.Get("bot", &b.mem); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("the bot's memory is damaged: %w", err)
+	}
+	now := time.Now().UnixMilli()
+	if b.mem.Mode == "" {
+		b.mem = memory{Mode: Paper, Since: now, Born: now, Controls: engine.Defaults, Fees: core.BaseFees, Secret: make([]byte, 32)}
+		_, _ = rand.Read(b.mem.Secret)
+	}
+	if b.mem.Twins == nil {
+		b.mem.Twins = map[string]twin{}
+	}
+	b.state.Store(&State{Version: opt.Version, Time: now, Mode: b.mem.Mode, Since: b.mem.Since, Controls: b.mem.Controls, Phase: Starting,
+		Headline: "Connecting to Hyperliquid.", Orders: []Quote{}, Limits: []Limit{}, Needs: []Need{}})
+	return b, nil
+}
+
+func realFeeds(ctx context.Context, b *Bot, user string) {
+	go feed.Hyperliquid(ctx, b.opt.WS, user, risk.Wagyu.Watched(), b.Put)
+	go feed.Venues(ctx, b.Put)
+	go feed.Wagyu(ctx, b.Put)
+	go feed.Signers(ctx, b.client, risk.Wagyu.Reserve, b.Put)
+}
+
+// Put hands the bot one raw message.
+func (b *Bot) Put(r feed.Raw) {
+	select {
+	case b.in <- r:
+	case <-b.done():
+	}
+}
+
+func (b *Bot) done() <-chan struct{} {
+	select {
+	case <-b.ready:
+		return b.ctx.Done()
+	default:
+		return nil
+	}
+}
+
+// Run trades until the context ends. Then it takes the live orders down, saves
+// everything and returns.
+func (b *Bot) Run(ctx context.Context) error {
+	defer b.store.Close()
+	if err := b.markets(ctx); err != nil {
+		return err
+	}
+	b.assemble()
+	loop, stop := context.WithCancel(ctx)
+	defer stop()
+	b.ctx = loop
+	close(b.ready)
+
+	b.note(store.Info, "bot", "start", "WagyuBot "+b.opt.Version+" started.")
+	if b.mem.Mode == Live {
+		if err := b.plug(); err != nil {
+			b.trouble = err.Error()
+			b.note(store.Urgent, "bot", "trouble", b.trouble)
+		}
+	} else {
+		b.follow("")
+	}
+	if !b.fresh() {
+		go b.learn(loop)
+	}
+
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			b.quit()
+			return nil
+		case r := <-b.in:
+			b.step(r)
+		case f := <-b.cmds:
+			f()
+			b.publish(time.Now().UnixMilli())
+		case t := <-tick.C:
+			now := t.UnixMilli()
+			b.step(feed.Raw{T: now, Src: "tick"})
+			b.routine(now)
+		}
+	}
+}
+
+// markets looks the two markets up. The answer hardly ever changes, so an old one
+// is good enough when Hyperliquid does not answer.
+func (b *Bot) markets(ctx context.Context) error {
+	for wait := time.Second; ; wait = min(2*wait, time.Minute) {
+		try, stop := context.WithTimeout(ctx, 20*time.Second)
+		spot, err := b.client.SpotMarket(try, core.HXMRToken)
+		if err == nil {
+			var perp hl.Market
+			if perp, err = b.client.PerpMarket(try, core.XMR); err == nil {
+				b.mem.Spot, b.mem.Perp = spot, perp
+			}
+		}
+		stop()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err == nil || b.mem.Spot.Asset != 0 {
+			return nil
+		}
+		slog.Warn("cannot reach Hyperliquid", "err", err, "retry", wait)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
+	}
+}
+
+func (b *Bot) grids() strategy.Grids { return strategy.Grids{Spot: b.mem.Spot, Perp: b.mem.Perp} }
+
+// fresh says whether what the market model learned before is still true.
+func (b *Bot) fresh() bool {
+	return b.mem.Market.Samples > 30 && time.Now().UnixMilli()-b.mem.Market.At < 6*hour
+}
+
+// learn reads recent history until it succeeds.
+func (b *Bot) learn(ctx context.Context) {
+	for wait := time.Second; ctx.Err() == nil; wait = min(2*wait, time.Minute) {
+		err := feed.History(ctx, b.client, b.Put)
+		if err == nil {
+			return
+		}
+		slog.Warn("cannot read the recent prices", "err", err, "retry", wait)
+		select {
+		case <-ctx.Done():
+		case <-time.After(wait):
+		}
+	}
+}
+
+// Order IDs carry these numbers, so that no two accounts share one.
+const (
+	idLive  = 1
+	idPaper = 2
+	idAlone = 3
+	idRung  = 10
+)
+
+// assemble builds the engine and its paper accounts from memory.
+func (b *Bot) assemble() {
+	b.e = engine.New()
+	b.scale = b.mem.Controls.Budget
+	p := b.mem.Controls.Params()
+	b.paper = b.twin("paper", idPaper, p)
+	b.paper.Bound, b.paper.Supervised, b.paper.Follows = true, true, true
+	b.alone = b.twin("alone", idAlone, p)
+	b.alone.Bound, b.alone.Follows = true, true
+	b.e.Ladder = engine.NewLadder(p, func(i int, q strategy.Params) *engine.Trader {
+		return b.twin(fmt.Sprintf("rung%d", i), byte(idRung+i), q)
+	})
+	b.e.Ladder.Recall(b.mem.Ladder)
+	b.e.Traders = b.papers()
+	b.e.Main = b.paper
+	b.paper.Params.Edge, b.alone.Params.Edge = b.e.Ladder.Edge(), b.e.Ladder.Edge()
+	b.e.Losses = b.mem.Controls.Losses()
+	b.e.Holds = b.mem.Holds
+	b.e.Guard.ClearedAt = b.mem.ClearedAt
+	b.e.Guard.Restore(b.mem.Alarms)
+	b.e.Purse.Restore(b.mem.Losses)
+	for _, a := range append(b.e.Guard.Alarms(), b.e.Purse.Alarms()...) {
+		b.alarms[a.Key] = a // the journal has them already
+	}
+	b.e.OnFill = b.filled
+	if b.fresh() {
+		b.e.Market.Recall(b.mem.Market)
+	}
+}
+
+// twin starts a paper account, with its old books if there are any.
+func (b *Bot) twin(name string, id byte, p strategy.Params) *engine.Trader {
+	v := paper.New(p.Budget, b.mem.Fees, 500)
+	old, ok := b.mem.Twins[name]
+	if ok {
+		v.Load(old.Account)
+	}
+	t := engine.NewTrader(name, id, p, v, b.grids())
+	if ok {
+		t.Load(old.Books)
+	}
+	t.StartAt(uint64(time.Now().UnixMilli()))
+	return t
+}
+
+func (b *Bot) step(r feed.Raw) {
+	if err := b.e.Step(r); err != nil {
+		slog.Warn("cannot use a message", "src", r.Src, "err", err)
+	}
+	b.measure(r)
+}
+
+// measure learns how long a book takes from the exchange to us. The paper accounts
+// must wait just as long.
+func (b *Bot) measure(r feed.Raw) {
+	if r.Src != "hl.l2" && r.Src != "hl.l2Book" {
+		return
+	}
+	at := b.e.Market.Perp.Time
+	if at == 0 {
+		return
+	}
+	d := float64(r.T + b.client.Ahead().Milliseconds() - at)
+	if d > 0 && d < 5*second {
+		b.lag += (d - b.lag) * 0.01
+	}
+}
+
+// routine does what happens by the clock.
+func (b *Bot) routine(now int64) {
+	if s := now / second; s != b.lastSec {
+		b.lastSec = s
+		b.everySecond(now)
+		if m := now / minute; m != b.lastMin {
+			b.lastMin = m
+			b.everyMinute(now)
+		}
+		b.publish(now)
+	}
+}
+
+func (b *Bot) everySecond(now int64) {
+	if b.e.Market.Problem() == "" {
+		b.learned = true
+		b.budget(now)
+	}
+	if b.acc != nil {
+		// The account forgets its trouble when it tries again, so wait before we
+		// believe that it is over.
+		if t := b.acc.Trouble; t != "" {
+			if t != b.trouble {
+				b.note(store.Urgent, "bot", "trouble", t)
+			}
+			b.trouble, b.troubleAt = t, now
+		} else if b.trouble != "" && now-b.troubleAt > 3*minute {
+			b.trouble = ""
+			b.note(store.Notice, "bot", "trouble", "Hyperliquid takes the bot's orders again.")
+		}
+	}
+	b.watch(now)
+}
+
+func (b *Bot) everyMinute(now int64) {
+	b.spells(now)
+	fees := b.e.Main.Venue.Rates()
+	if fees != (core.Fees{}) {
+		b.mem.Fees = fees
+	}
+	seen := int64(math.Min(math.Max(b.lag, 100), 2000))
+	for _, t := range b.e.Traders {
+		if v, ok := t.Venue.(*paper.Account); ok {
+			// An order travels as long as a book does, and then waits for a block.
+			v.Fees, v.Seen, v.Latency = b.mem.Fees, seen, seen+100
+		}
+	}
+	if m := b.e.Market; m.Problem() == "" && b.e.Main.Venue.Ready() {
+		profit := b.e.Main.Score.Profit(b.e.Main.Equity(m))
+		worth := b.paper.Score.Profit(b.paper.Equity(m)) - b.alone.Score.Profit(b.alone.Equity(m))
+		b.store.AddPoint(store.Point{Time: now / minute * minute, Mode: b.mem.Mode, Profit: profit, Alone: profit - worth,
+			XMR: m.Price(), Premium: m.Fast, Held: b.e.Main.Venue.Balance().HXMR * m.Fair()})
+	}
+	b.dayAgo, _, _ = b.store.ProfitAt(b.mem.Mode, now-day)
+	b.weekAgo, _, _ = b.store.ProfitAt(b.mem.Mode, now-7*day)
+	b.save()
+	if now/minute%(24*60) == 0 {
+		b.store.Thin(now)
+	}
+}
+
+// ramp is the part of the budget that a live account uses on its first day.
+const ramp = 0.25
+
+// budget keeps the accounts at the size that the user set, or less when the live
+// account is smaller than that.
+func (b *Bot) budget(now int64) {
+	want := b.mem.Controls.Budget
+	if b.acc != nil && b.acc.Ready() {
+		if have := b.e.Main.Equity(b.e.Market); have < 0.98*want {
+			want = math.Max(have, engine.MinBudget)
+		}
+	}
+	// Small changes are not worth a new set of orders.
+	if want == b.mem.Controls.Budget || math.Abs(want/b.scale-1) > 0.05 {
+		b.scale = want
+	}
+	for _, t := range b.e.Traders {
+		t.Resize(b.e.Market, b.scale)
+	}
+	if b.acc != nil {
+		b.e.Main.Params.Budget = b.scale
+		if now-b.mem.LiveAt < day {
+			b.e.Main.Params.Budget = math.Max(ramp*b.scale, math.Min(b.scale, engine.MinBudget))
+		}
+	}
+}
+
+func (b *Bot) filled(t *engine.Trader, f core.Fill) {
+	if t != b.e.Main {
+		return
+	}
+	fair := b.e.Market.Fair()
+	if f.Coin == core.XMR {
+		fair = b.e.Market.Price()
+	}
+	b.store.AddFill(store.Fill{Mode: b.mem.Mode, Fill: f, Gain: f.Side.F() * f.Sz * (fair - f.Px)})
+}
+
+// save writes the memory down.
+func (b *Bot) save() {
+	m := &b.mem
+	m.Holds, m.Alarms, m.Losses, m.ClearedAt = b.e.Holds, b.e.Guard.Latched(), b.e.Purse.Latched(), b.e.Guard.ClearedAt
+	if b.e.Market.Problem() == "" {
+		m.Market = b.e.Market.Memory()
+	}
+	m.Ladder = *b.e.Ladder
+	for _, t := range b.e.Traders {
+		if v, ok := t.Venue.(*paper.Account); ok {
+			m.Twins[t.Name] = twin{v.Save(), t.Save()}
+		}
+	}
+	if b.acc != nil && b.acc.Ready() {
+		m.LiveBooks, m.LiveSince = b.e.Main.Save(), b.acc.Since()
+	}
+	b.store.Put("bot", m)
+}
+
+// quit ends everything in good order.
+func (b *Bot) quit() {
+	b.note(store.Info, "bot", "start", "WagyuBot stopped.")
+	b.save() // before the live account goes; what is filled after this is booked at the next start
+	if b.acc != nil {
+		b.pull()
+	}
+}
+
+// note writes a line in the journal.
+func (b *Bot) note(l store.Level, who, kind, text string) {
+	e := b.store.Log(store.Entry{Time: time.Now().UnixMilli(), Level: l, Who: who, Kind: kind, Text: text})
+	b.latest = e.ID
+	if l == store.Urgent && b.opt.Alert != nil {
+		go b.opt.Alert(text)
+	}
+}
+
+// watch writes down what changed by itself: alarms, the ladder and the phase.
+func (b *Bot) watch(now int64) {
+	active := map[string]bool{}
+	for _, a := range append(b.e.Guard.Alarms(), b.e.Purse.Alarms()...) {
+		active[a.Key] = true
+		old, known := b.alarms[a.Key]
+		b.alarms[a.Key] = a
+		if known && old.Latched == a.Latched || a.Key == "data" {
+			continue
+		}
+		l := store.Level(levelOf(a))
+		if a.Key == "fast" {
+			l = store.Info
+		}
+		b.note(l, "bot", "alarm", a.Text)
+		if a.Key != "fast" && a.Key != "margin" && a.Key != "day" {
+			b.wake("An alarm of the bot went off: " + a.Text)
+		}
+	}
+	for k := range b.alarms {
+		if !active[k] {
+			if k != "data" && k != "fast" {
+				b.note(store.Info, "bot", "alarm", "Over: "+b.alarms[k].Text)
+			}
+			delete(b.alarms, k)
+		}
+	}
+
+	if l := b.e.Ladder; l.At != b.mem.Ladder.At || l.Rest != b.mem.Ladder.Rest {
+		if b.mem.Ladder.Rungs != nil {
+			switch {
+			case l.Rest && !b.mem.Ladder.Rest:
+				b.note(store.Notice, "bot", "ladder", "At no distance does trading pay at the moment. The bot rests and keeps testing on paper.")
+			case !l.Rest && b.mem.Ladder.Rest:
+				b.note(store.Notice, "bot", "ladder", "Trading pays again, so the bot is back.")
+			default:
+				b.note(store.Info, "bot", "ladder", fmt.Sprintf("Orders now stand %g swings from the usual price. On paper that pays %.0f bps of the budget a day.", l.Edge(), l.Rungs[l.At].Pay()))
+			}
+		}
+		b.mem.Ladder = *l
+	}
+
+	if p := b.State().Phase; p != b.phase {
+		b.phase, b.phaseAt = p, now
+	}
+	// Only what lasts is worth a line.
+	if b.phase != b.told && now-b.phaseAt > 2*minute {
+		if b.phase == Blind {
+			b.note(store.Notice, "bot", "trouble", b.State().Headline)
+		} else if b.told == Blind {
+			b.note(store.Notice, "bot", "trouble", "The connection is good again.")
+		}
+		b.told = b.phase
+	}
+}
+
+// publish shows a new state to everybody.
+func (b *Bot) publish(now int64) {
+	b.state.Store(b.build(now))
+	b.mu.Lock()
+	for c := range b.watchers {
+		select {
+		case c <- struct{}{}:
+		default:
+		}
+	}
+	b.mu.Unlock()
+}
+
+// State is the latest state. Nobody may change it.
+func (b *Bot) State() *State { return b.state.Load() }
+
+// Store gives read access to the history.
+func (b *Bot) Store() *store.Store { return b.store }
+
+// Watch returns a channel that gets a value when there is a new state. Call the
+// function when done.
+func (b *Bot) Watch() (<-chan struct{}, func()) {
+	c := make(chan struct{}, 1)
+	b.mu.Lock()
+	b.watchers[c] = true
+	b.mu.Unlock()
+	return c, func() {
+		b.mu.Lock()
+		delete(b.watchers, c)
+		b.mu.Unlock()
+	}
+}
+
+// ErrStarting means that the bot cannot take commands yet.
+var ErrStarting = errors.New("WagyuBot is still connecting to Hyperliquid. Try again in a moment")
+
+// do runs a command in the loop and waits for it.
+func (b *Bot) do(ctx context.Context, f func() error) error {
+	select {
+	case <-b.ready:
+	case <-time.After(5 * time.Second):
+		return ErrStarting
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	res := make(chan error, 1)
+	select {
+	case b.cmds <- func() { res <- f() }:
+		return <-res
+	case <-b.ctx.Done():
+		return errors.New("WagyuBot is shutting down")
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}

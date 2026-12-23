@@ -1,0 +1,478 @@
+package bot
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"math"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fluffypony/wagyubot/internal/core"
+	"github.com/fluffypony/wagyubot/internal/engine"
+	"github.com/fluffypony/wagyubot/internal/fakehl"
+	"github.com/fluffypony/wagyubot/internal/feed"
+	"github.com/fluffypony/wagyubot/internal/hl"
+	"github.com/fluffypony/wagyubot/internal/store"
+	"github.com/fluffypony/wagyubot/internal/strategy"
+)
+
+type rig struct {
+	t    *testing.T
+	x    *fakehl.Exchange
+	b    *Bot
+	dir  string
+	stop func()
+}
+
+func exchange(t *testing.T) *fakehl.Exchange {
+	t.Helper()
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if os.Getenv("VERBOSE") != "" {
+		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	}
+	x := fakehl.New(1)
+	done := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-time.After(30 * time.Millisecond):
+				x.Step()
+			}
+		}
+	}()
+	t.Cleanup(func() { close(done); x.Close() })
+	return x
+}
+
+func run(t *testing.T, x *fakehl.Exchange, dir string) *rig {
+	t.Helper()
+	b, err := New(Options{Version: "test", Dir: dir, API: x.URL, WS: x.WS(), Feeds: func(ctx context.Context, b *Bot, user string) {
+		go feed.Hyperliquid(ctx, x.WS(), user, nil, b.Put)
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan error, 1)
+	go func() { ended <- b.Run(ctx) }()
+	r := &rig{t: t, x: x, b: b, dir: dir}
+	stopped := false
+	r.stop = func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		cancel()
+		if err := <-ended; err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(r.stop)
+	return r
+}
+
+func (r *rig) until(what string, ok func(*State) bool) *State {
+	r.t.Helper()
+	end := time.Now().Add(20 * time.Second)
+	for time.Now().Before(end) {
+		if s := r.b.State(); ok(s) {
+			return s
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	s, _ := json.MarshalIndent(r.b.State(), "", " ")
+	r.t.Fatalf("waited in vain for: %s\n%s", what, s)
+	return nil
+}
+
+func (r *rig) must(err error) {
+	r.t.Helper()
+	if err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// refused checks that something fails, and that the reason mentions why.
+func (r *rig) refused(err error, why string) {
+	r.t.Helper()
+	if err == nil || !strings.Contains(err.Error(), why) {
+		r.t.Fatalf("got %v, want an error about %q", err, why)
+	}
+}
+
+func (r *rig) kinds() string {
+	var s []string
+	for _, l := range r.b.State().Limits {
+		s = append(s, l.From+":"+l.Kind)
+	}
+	return strings.Join(s, " ")
+}
+
+var ctx = context.Background()
+
+func trading(s *State) bool { return s.Phase == Trading && len(s.Orders) >= 2 }
+
+func TestPaper(t *testing.T) {
+	r := run(t, exchange(t), t.TempDir())
+	if s := r.b.State(); s.Phase != Starting || s.Headline == "" {
+		t.Fatalf("%+v", s)
+	}
+	s := r.until("orders on both sides", trading)
+	if s.Mode != Paper || s.Money.Equity < 990 || s.Money.Cap != 400 || s.Market.Fair < 100 || len(s.Ladder.Rungs) != len(engine.Rungs) {
+		t.Fatalf("%+v", s)
+	}
+	for _, o := range s.Orders {
+		if o.Earns <= 0 || o.USD < 10 || o.Away <= 0 {
+			t.Fatalf("a strange order: %+v", o)
+		}
+	}
+
+	// The agent may hold the bot back, but not for long, not without a reason, and
+	// it cannot sell or touch what the user did.
+	_, err := r.b.Hold(ctx, engine.Agent, KindSell, 30, "sell it all")
+	r.refused(err, "kind must be")
+	_, err = r.b.Hold(ctx, engine.Agent, KindPause, 1000, "for ever")
+	r.refused(err, "minutes")
+	_, err = r.b.Hold(ctx, engine.Agent, KindPause, 30, " \u200b ")
+	r.refused(err, "why")
+	_, err = r.b.Hold(ctx, "news", KindPause, 30, "x")
+	r.refused(err, "only a person")
+	h, err := r.b.Hold(ctx, engine.Agent, KindPause, 30, "The bridge looks odd.")
+	r.must(err)
+	s = r.until("a pause", func(s *State) bool { return s.Phase == Paused && len(s.Orders) == 0 })
+	if !strings.Contains(s.Headline, "The bridge looks odd.") {
+		t.Fatal(s.Headline)
+	}
+	r.must(r.b.do(ctx, func() error {
+		if len(r.b.alone.Venue.Open()) == 0 {
+			t.Error("the twin must not obey the agent")
+		}
+		return nil
+	}))
+	_, err = r.b.Hold(ctx, engine.Agent, KindCareful, 30, "Better now.")
+	r.must(err)
+	if k := r.kinds(); k != "agent:careful" {
+		t.Fatalf("a new hold replaces the old one, got %s", k)
+	}
+	r.refused(r.b.Release(ctx, engine.Agent, h.ID), "no such hold")
+	r.must(r.b.Stop(ctx, false))
+	r.until("the stop", func(s *State) bool { return s.Phase == Stopped && len(s.Orders) == 0 })
+	id := r.b.State().Limits[0].ID
+	r.refused(r.b.Release(ctx, engine.Agent, id), "its own")
+	r.must(r.b.Start(ctx))
+	r.until("careful trading", func(s *State) bool { return s.Phase == Careful && len(s.Orders) >= 2 })
+	r.must(r.b.Release(ctx, engine.You, r.b.State().Limits[0].ID))
+	r.until("normal trading", trading)
+
+	// Too much of the agent's caution ends by itself.
+	r.must(r.b.do(ctx, func() error {
+		m := time.Now().UnixMilli() / minute
+		r.b.mem.AgentTime.Spans = [][2]int64{{m - 3000, m - 2000}, {m - 600, m - 600 + maxHeld - 2}}
+		r.b.hold(engine.Agent, KindPause, time.Now().UnixMilli()+hour, "again", "")
+		r.b.spells(time.Now().UnixMilli())
+		return nil
+	}))
+	if k := r.kinds(); k != "" {
+		t.Fatalf("the agent may not hold longer, but there is %s", k)
+	}
+	_, err = r.b.Hold(ctx, engine.Agent, KindPause, 30, "and again")
+	r.refused(err, "only a person can")
+	r.b.Store().Flush()
+	j, err := r.b.Store().Journal(ctx, 0, store.Urgent, 5)
+	r.must(err)
+	if len(j) != 1 || !strings.Contains(j[0].Text, "agent") {
+		t.Fatalf("%+v", j)
+	}
+}
+
+func TestControls(t *testing.T) {
+	r := run(t, exchange(t), t.TempDir())
+	r.until("orders", trading)
+	c := r.b.State().Controls
+	c.Budget = 5
+	r.refused(r.b.Set(ctx, c, true), "budget")
+	c = engine.Controls{Budget: 3000, Risk: "bold", News: "off"}
+	r.must(r.b.Set(ctx, c, false)) // it is only paper
+	s := r.until("the new size", func(s *State) bool { return s.Money.Cap == 1800 && trading(s) })
+	if math.Abs(s.Money.Equity-3000) > 30 || math.Abs(s.Money.Profit) > 20 {
+		t.Fatalf("a larger budget is not profit: %+v", s.Money)
+	}
+	if p := s.Money.Parts; math.Abs(p.Capture+p.Premium+p.Price+p.Hedge+p.Funding+p.Fees-s.Money.Profit) > 0.01 {
+		t.Fatalf("the parts do not add up: %+v", s.Money)
+	}
+	r.must(r.b.do(ctx, func() error {
+		for _, x := range r.b.e.Traders {
+			if x.Params.Budget != 3000 || x.Params.Cap != 0.6 {
+				t.Errorf("%s: %+v", x.Name, x.Params)
+			}
+		}
+		if a, b := r.b.e.Ladder.Traders[0].Params.Edge, r.b.e.Ladder.Traders[1].Params.Edge; a == b {
+			t.Error("the rungs lost their distances")
+		}
+		return nil
+	}))
+}
+
+func TestRestart(t *testing.T) {
+	x, dir := exchange(t), t.TempDir()
+	r := run(t, x, dir)
+	r.until("orders", trading)
+	r.must(r.b.Set(ctx, engine.Controls{Budget: 2000, Risk: "calm", News: "fast"}, false))
+	_, err := r.b.Hold(ctx, engine.Agent, KindNoBuying, 60, "Wait for the vote.")
+	r.must(err)
+	r.must(r.b.do(ctx, func() error {
+		r.b.e.Guard.Latch(time.Now().UnixMilli(), "issuer", "HXMR left the reserve.", strategy.Limits{Exit: strategy.Urgent})
+		r.b.e.Ladder.At = 4
+		r.b.alone.Ledger.Fills = 77
+		return nil
+	}))
+	r.until("the alarm", func(s *State) bool { return s.Phase == Leaving || s.Phase == Paused })
+	r.stop()
+
+	r = run(t, x, dir)
+	s := r.until("the same state", func(s *State) bool { return len(s.Limits) == 2 && s.Market.Ready })
+	if s.Controls != (engine.Controls{Budget: 2000, Risk: "calm", News: "fast"}) || s.Ladder.At != 4 || math.Abs(s.Money.Equity-2000) > 20 {
+		t.Fatalf("%+v", s)
+	}
+	if len(s.Needs) != 1 || s.Needs[0].Kind != "clear" || !s.Limits[0].Stays || s.Limits[0].Kind != KindSell {
+		t.Fatalf("the alarm must wait for the user: %+v %+v", s.Needs, s.Limits)
+	}
+	if r.b.alone.Ledger.Fills < 77 {
+		t.Fatal("the twin lost its books")
+	}
+	r.must(r.b.Clear(ctx))
+	r.until("careful trading", func(s *State) bool { return s.Phase == Careful && len(s.Needs) == 0 })
+}
+
+const wallet = "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf" // the address of private key 1
+
+func (r *rig) wallet() *hl.Key {
+	k, err := hl.ParseKey(fmt.Sprintf("%064x", 1))
+	r.must(err)
+	if k.Address() != wallet {
+		r.t.Fatal(k.Address())
+	}
+	return k
+}
+
+// approve does what the dashboard and the user's wallet do together.
+func (r *rig) approve() {
+	r.t.Helper()
+	raw, err := r.b.Approval(ctx, wallet, 42161)
+	r.must(err)
+	var msg struct {
+		Domain  struct{ ChainID uint64 }
+		Message struct {
+			HyperliquidChain, AgentAddress, AgentName string
+			Nonce                                     uint64
+		}
+	}
+	r.must(json.Unmarshal(raw, &msg))
+	if strings.Contains(strings.ToLower(string(raw)), "wagyu") {
+		r.t.Fatal("the public name of the key tells what the user runs")
+	}
+	sig, err := hl.ApproveAgent{Type: "approveAgent", SignatureChainID: fmt.Sprintf("0x%x", msg.Domain.ChainID), HyperliquidChain: msg.Message.HyperliquidChain,
+		AgentAddress: msg.Message.AgentAddress, AgentName: msg.Message.AgentName, Nonce: msg.Message.Nonce}.Sign(r.wallet())
+	r.must(err)
+	r.must(r.b.Approve(ctx, sig.R+sig.S[2:]+fmt.Sprintf("%02x", sig.V)))
+}
+
+func TestLive(t *testing.T) {
+	x, dir := exchange(t), t.TempDir()
+	a := x.AddUser(wallet, "0xnobody", 800)
+	a.Mode = "default"
+	r := run(t, x, dir)
+	r.until("orders", trading)
+	r.refused(r.b.GoLive(ctx, 500), "no key")
+	c, err := r.b.CheckAccount(ctx, "0x"+strings.Repeat("12", 20))
+	r.must(err)
+	if len(c.Blocks) != 1 {
+		t.Fatalf("%+v", c)
+	}
+	_, err = r.b.CheckAccount(ctx, "wallet")
+	r.refused(err, "address")
+	c, err = r.b.CheckAccount(ctx, strings.ToUpper(wallet[2:])[:0]+wallet)
+	r.must(err)
+	if len(c.Blocks) != 0 || len(c.Notes) != 1 || c.USDC != 800 {
+		t.Fatalf("%+v", c)
+	}
+	r.refused(r.b.Approve(ctx, "0x00"), "waits for a signature")
+	r.approve()
+	if i, err := os.Stat(r.b.keyPath()); err != nil || i.Mode().Perm() != 0o600 {
+		t.Fatal(i, err)
+	}
+	r.refused(r.b.GoLive(ctx, 900), "less than the budget")
+	r.must(r.b.GoLive(ctx, 600))
+	s := r.until("live orders", func(s *State) bool { return s.Mode == Live && trading(s) })
+	if s.Money.Budget != 150 || s.Full == 0 || s.Money.Account != wallet || math.Abs(s.Money.Equity-800) > 5 || math.Abs(s.Money.Profit) > 5 {
+		t.Fatalf("%+v", s.Money)
+	}
+	x.See(wallet, func(a *fakehl.Account) {
+		if a.Mode != unified || a.Leverage != leverage {
+			t.Errorf("%+v", a)
+		}
+	})
+
+	// More risk with real money needs a second word; less does not.
+	r.refused(r.b.Set(ctx, engine.Controls{Budget: 600, Risk: "bold", News: "guard"}, false), "more risk")
+	r.must(r.b.Set(ctx, engine.Controls{Budget: 600, Risk: "calm", News: "guard"}, false))
+	r.must(r.b.Set(ctx, engine.Controls{Budget: 600, Risk: "bold", News: "guard"}, true))
+	r.refused(r.b.GoLive(ctx, 600), "live already")
+
+	// When the bot ends, nothing stays on the exchange; when it comes back, it goes on.
+	r.until("orders again", trading)
+	r.stop()
+	x.See(wallet, func(a *fakehl.Account) {
+		if len(a.Orders) != 0 {
+			t.Errorf("orders left behind: %+v", a.Orders)
+		}
+		a.HXMR += 0.5 // somebody sends HXMR while the bot is off
+	})
+	r = run(t, x, dir)
+	s = r.until("the gift, with a hedge", func(s *State) bool { return s.Mode == Live && s.Money.HXMR >= 0.4 && s.Money.Perp < -0.3 })
+	if math.Abs(s.Money.Start-975) > 5 || math.Abs(s.Money.Profit) > 5 {
+		t.Fatalf("what came from outside is not profit: %+v", s.Money)
+	}
+
+	// Leaving: only when the account is empty.
+	r.refused(r.b.GoPaper(ctx), "still holds")
+	r.must(r.b.Stop(ctx, true))
+	r.until("an empty account", func(s *State) bool {
+		return s.Phase == Stopped && s.Money.HXMRUSD < 10 && math.Abs(s.Money.Perp) < 0.03
+	})
+	r.must(r.b.GoPaper(ctx))
+	s = r.until("paper", func(s *State) bool { return s.Mode == Paper && trading(s) })
+	if _, err := os.Stat(r.b.keyPath()); !os.IsNotExist(err) {
+		t.Fatal("the key is still there")
+	}
+	if s.Money.Account != "" || s.Full != 0 {
+		t.Fatalf("%+v", s)
+	}
+	x.See(wallet, func(a *fakehl.Account) {
+		if len(a.Orders) != 0 {
+			t.Errorf("orders left behind: %+v", a.Orders)
+		}
+	})
+}
+
+func TestAccountsThatAreNotForTheBot(t *testing.T) {
+	x := exchange(t)
+	a := x.AddUser(wallet, "0xa", 50)
+	a.Perp, a.Entry = 1, 350
+	a.Orders = []*fakehl.Order{{Oid: 1, Coin: core.HXMR, Side: core.Buy, Px: 100, Sz: 1, Orig: 1}}
+	r := run(t, x, t.TempDir())
+	r.until("orders", trading)
+	c, err := r.b.CheckAccount(ctx, wallet)
+	r.must(err)
+	if len(c.Blocks) != 3 {
+		t.Fatalf("orders, a position and too little money: %q", c.Blocks)
+	}
+	// The key of the account itself is refused, whatever the user says.
+	r.refused(r.b.UseKey(ctx, wallet, r.wallet().Hex()), "Never give that to anybody")
+	k, _ := hl.NewKey()
+	r.refused(r.b.UseKey(ctx, wallet, "12"), "not a private key")
+	x.See(wallet, func(a *fakehl.Account) { a.Agents[k.Address()] = true })
+	r.must(r.b.UseKey(ctx, wallet, k.Hex()))
+	r.refused(r.b.GoLive(ctx, 100), "open orders")
+	r.refused(r.b.UseKey(ctx, "0x"+strings.Repeat("ab", 20), k.Hex()), "another account")
+}
+
+func TestNews(t *testing.T) {
+	r := run(t, exchange(t), t.TempDir())
+	r.until("orders", trading)
+	now := time.Now().UnixMilli()
+	item := func(id string, tier, weight int, kind string) store.News {
+		return store.News{ID: id, Time: now, Tier: tier, Weight: weight, Kind: kind, Source: "Test", Title: "Something\u202e  happened\n<b>now</b>"}
+	}
+	r.must(r.b.React(ctx, []store.News{item("a", Rumour, Critical, "hack"), item("b", Press, Serious, "delisting")}))
+	if k := r.kinds(); k != "" {
+		t.Fatalf("at the setting guard this does nothing, got %s", k)
+	}
+	old := item("c", Official, Critical, "bridge")
+	old.Time = now - 5*hour
+	r.must(r.b.React(ctx, []store.News{old, item("d", Press, Critical, "hack"), item("e", Press, Critical, "hack")}))
+	if k := r.kinds(); k != "news:no_buying" {
+		t.Fatalf("one press report of a hack: got %s", k)
+	}
+	if l := r.b.State().Limits[0]; l.News != "d" || strings.ContainsAny(l.Text, "\u202e\n") {
+		t.Fatalf("%+v", l)
+	}
+	res, err := r.b.Judge(ctx, engine.Agent, "d", Harmless, "It is from 2021.")
+	r.must(err)
+	if k := r.kinds(); k != "" || !strings.Contains(res, "normally") {
+		t.Fatal(k, res)
+	}
+	r.must(r.b.React(ctx, []store.News{item("f", Official, Critical, "outage")}))
+	if k := r.kinds(); k != "news:pause" {
+		t.Fatal(k)
+	}
+	_, err = r.b.Judge(ctx, engine.Agent, "f", Harmless, "")
+	r.refused(err, "official")
+	until := r.b.State().Limits[0].Until
+	_, err = r.b.Judge(ctx, engine.Agent, "f", Real, "Hyperliquid confirmed it.")
+	r.must(err)
+	if l := r.b.State().Limits[0]; l.Until <= until {
+		t.Fatal("a real event must last longer")
+	}
+	_, err = r.b.Judge(ctx, engine.You, "f", Harmless, "")
+	r.must(err)
+	if k := r.kinds(); k != "" {
+		t.Fatal(k)
+	}
+	_, err = r.b.Judge(ctx, engine.Agent, "nope", Real, "")
+	r.refused(err, "no news item")
+}
+
+func TestReactions(t *testing.T) {
+	strict := map[string]int{"": 0, KindCareful: 1, KindNoBuying: 2, KindPause: 3}
+	for tier := Official; tier <= Rumour; tier++ {
+		for weight := Noise; weight <= Critical; weight++ {
+			last := 0
+			for _, s := range engine.NewsLevels {
+				kind, minutes := reaction(s, tier, weight)
+				if s == "off" && kind != "" || weight == Noise && kind != "" || kind == KindSell || minutes > 120 {
+					t.Errorf("%s %d %d: %s %d", s, tier, weight, kind, minutes)
+				}
+				if strict[kind] < last {
+					t.Errorf("%s reacts less than the setting before it (tier %d, weight %d)", s, tier, weight)
+				}
+				last = strict[kind]
+			}
+		}
+	}
+}
+
+func TestSpell(t *testing.T) {
+	var s spell
+	now := int64(5000 * minute)
+	for i := range int64(100) {
+		s.mark(now + i*minute)
+	}
+	s.mark(now + 99*minute)
+	if n := s.used(now + 99*minute); n != 100 || len(s.Spans) != 1 {
+		t.Fatal(n, s)
+	}
+	if n := s.used(now + (24*60+49)*minute); n != 50 {
+		t.Fatal(n)
+	}
+	if n := s.used(now + 3*day); n != 0 || len(s.Spans) != 0 {
+		t.Fatal(n, s)
+	}
+}
+
+func TestPlain(t *testing.T) {
+	for in, want := range map[string]string{
+		"  a\n\tb  ": "a b", "x\u200b\u202ey\u0007": "xy", "": "", strings.Repeat("é", 30): strings.Repeat("é", 9) + "…", "a\U000E0041b": "ab",
+	} {
+		if got := Plain(in, 10); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
