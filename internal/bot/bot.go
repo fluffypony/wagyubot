@@ -513,8 +513,8 @@ func (b *Bot) everyMinute(now int64) {
 	}
 }
 
-// ramp is the part of the budget that a live account uses on its first day.
-const ramp = 0.25
+// first is how much of the budget a live account uses on its first day.
+func first(budget float64) float64 { return math.Max(budget/4, math.Min(budget, engine.MinBudget)) }
 
 // budget keeps the accounts at the size that the user set, or less when the live
 // account is smaller than that.
@@ -535,7 +535,7 @@ func (b *Bot) budget(now int64) {
 	if b.acc != nil {
 		b.e.Main.Params.Budget = b.scale
 		if now-b.mem.LiveAt < day {
-			b.e.Main.Params.Budget = math.Max(ramp*b.scale, math.Min(b.scale, engine.MinBudget))
+			b.e.Main.Params.Budget = first(b.scale)
 		}
 	}
 }

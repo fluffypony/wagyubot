@@ -363,8 +363,10 @@ func (b *Bot) GoLive(ctx context.Context, budget float64) error {
 		ctl.Budget = budget
 		b.apply(ctl)
 		b.e.Purse.Clear(now)
-		b.note(store.Notice, engine.You, "mode", fmt.Sprintf("Live with %.0f dollars on %s. On the first day the bot uses a quarter of that.", budget, short(k.Account)))
-		err := b.plug()
+		b.note(store.Notice, engine.You, "mode", fmt.Sprintf("Live with %.0f dollars on %s. On the first day the bot uses %.0f of that.", budget, short(k.Account), first(budget)))
+		if err := b.plug(); err != nil {
+			b.trouble = err.Error()
+		}
 		b.save()
 		return err
 	})
