@@ -1342,6 +1342,9 @@ func TestStrongerNews(t *testing.T) {
 }
 
 func TestWake(t *testing.T) {
+	lookEvery = 100 * time.Millisecond
+	t.Cleanup(func() { lookEvery = time.Minute })
+	asked := 0
 	woken := make(chan string, 10)
 	fail := make(chan error, 10)
 	r := run(t, exchange(t), t.TempDir(), func(o *Options) {
@@ -1350,7 +1353,12 @@ func TestWake(t *testing.T) {
 			woken <- id + ": " + reason
 			return <-fail
 		}
-		o.Newest = func(context.Context) (string, error) { return "9.9.9", nil }
+		o.Newest = func(context.Context) (string, error) {
+			if asked++; asked == 1 {
+				return "", errors.New("no network yet")
+			}
+			return "9.9.9", nil
+		}
 	})
 	s := r.until("the harnesses", func(s *State) bool { return trading(s) && len(s.Agent.Can) == 1 && len(s.Needs) == 1 })
 	if s.Needs[0].Kind != "upgrade" || !strings.Contains(s.Needs[0].Text, "9.9.9") {

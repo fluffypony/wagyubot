@@ -258,7 +258,7 @@ func (b *Bot) Run(ctx context.Context) error {
 	if !b.fresh() {
 		go b.learn(loop)
 	}
-	go b.look(loop)
+	go b.look(loop, lookEvery)
 
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
@@ -329,22 +329,27 @@ func (b *Bot) learn(ctx context.Context) {
 	}
 }
 
-// look finds out from time to time which harnesses there are, and whether there is a
-// new version of the bot.
-func (b *Bot) look(ctx context.Context) {
-	for i := 0; ctx.Err() == nil; i++ {
+// lookEvery is the time between two looks. Tests make it shorter.
+var lookEvery = time.Minute
+
+// look finds out from time to time which harnesses there are, and twice a day whether
+// there is a new version of the bot.
+func (b *Bot) look(ctx context.Context, every time.Duration) {
+	for ask := 0; ctx.Err() == nil; ask-- {
 		found := b.seek()
 		_ = b.do(ctx, func() error { b.harnesses = found; return nil })
-		if b.opt.Newest != nil && i%(12*60) == 0 {
+		if b.opt.Newest != nil && ask == 0 {
+			ask = 12 * 60
 			if v, err := b.opt.Newest(ctx); err != nil {
 				slog.Warn("cannot ask for a new version", "err", err)
+				ask = 10 // a computer that has just started may have no network yet
 			} else if v != "" {
 				_ = b.do(ctx, func() error { b.newer = v; return nil })
 			}
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(time.Minute):
+		case <-time.After(every):
 		}
 	}
 }
