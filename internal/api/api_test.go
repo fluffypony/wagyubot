@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -229,5 +230,52 @@ func TestOtherWebsitesStayOut(t *testing.T) {
 	var s bot.State
 	if err != nil || json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &s) != nil || s.Version != "test" {
 		t.Fatal(line, err)
+	}
+}
+
+// Whoever asks again after the last answer sees every entry, however many there are.
+func TestWaitSkipsNothing(t *testing.T) {
+	dir, port := start(t)
+	person, err := client.Person(dir, port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; ; i++ {
+		if s, err := person.State(ctx); err != nil {
+			t.Fatal(err)
+		} else if s.Market.Ready {
+			break
+		} else if i > 200 {
+			t.Fatal("no market")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	const many = 120
+	for i := range many {
+		if err := person.Report(ctx, fmt.Sprint("line ", i), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next, after := 0, int64(0)
+	for next < many {
+		w, err := person.Wait(ctx, after, store.Info, 2*time.Second)
+		if err != nil || len(w.Entries) == 0 || w.Latest <= after {
+			t.Fatalf("stuck at line %d: %+v %v", next, w, err)
+		}
+		for _, e := range w.Entries {
+			if e.ID <= after {
+				t.Fatalf("entry %d twice", e.ID)
+			}
+			if after = e.ID; e.Kind == "note" {
+				if e.Text != fmt.Sprint("line ", next) {
+					t.Fatalf("%q instead of line %d", e.Text, next)
+				}
+				next++
+			}
+		}
+		after = w.Latest
+	}
+	if w, err := person.Wait(ctx, after, store.Urgent, 0); err != nil || len(w.Entries) != 0 || w.Latest < after {
+		t.Fatalf("%+v %v", w, err)
 	}
 }

@@ -476,6 +476,9 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// waitMost is how many entries one answer holds.
+const waitMost = 50
+
 // wait returns as soon as the journal has something new of a level, or when time is up.
 func (s *Server) wait(ctx context.Context, after int64, least store.Level, long time.Duration) (*Wait, error) {
 	news, stop := s.bot.Watch()
@@ -485,13 +488,13 @@ func (s *Server) wait(ctx context.Context, after int64, least store.Level, long 
 	for {
 		if latest := s.bot.State().Latest; latest > seen {
 			seen = latest
-			found, err := s.bot.Store().Journal(ctx, after, least, 50)
+			found, err := s.bot.Store().After(ctx, after, least, waitMost)
 			if err != nil {
 				return nil, err
 			}
-			if len(found) > 0 {
-				for i, j := 0, len(found)-1; i < j; i, j = i+1, j-1 {
-					found[i], found[j] = found[j], found[i]
+			if n := len(found); n > 0 {
+				if n == waitMost {
+					latest = found[n-1].ID // the next call goes on from here
 				}
 				return &Wait{Entries: found, Latest: latest, State: s.bot.State()}, nil
 			}
