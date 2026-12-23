@@ -107,6 +107,26 @@ func TestTheSmallestAccountTrades(t *testing.T) {
 	}
 }
 
+// Away is what the dashboard shows for a distance. It must be where the orders of a
+// balanced account stand, also in a market that hardly moves.
+func TestAwayIsWhereTheOrdersStand(t *testing.T) {
+	m := setup(400, 20, 20, core.Book{Bids: []core.Level{{Px: 380, Sz: 9}}, Asks: []core.Level{{Px: 420, Sz: 9}}})
+	if m.Swing() >= minSwing {
+		t.Fatal("this market must be a quiet one")
+	}
+	p := params
+	p.Give = 0
+	half := p.Cap * p.Budget / 2 / m.Worth()
+	for _, edge := range []float64{1, 3.5, 14} {
+		p.Edge = edge
+		q := Want(m, core.Balance{USDC: 1000, HXMR: half}, core.BaseFees, grids, p, Limits{})
+		want := m.Fair() - Away(m, core.BaseFees, edge)/1e4*m.Price()
+		if len(q.Orders) == 0 || math.Abs(q.Orders[0].Px-want) > 0.02 {
+			t.Fatalf("distance %g: want a bid at %.3f, got %+v", edge, want, q.Orders)
+		}
+	}
+}
+
 func TestPauseAndExitTakeQuotesAway(t *testing.T) {
 	m := setup(350, 0, 0, randomBook(rand.New(rand.NewPCG(3, 4)), 350))
 	bal := core.Balance{USDC: 800, HXMR: 0.5}

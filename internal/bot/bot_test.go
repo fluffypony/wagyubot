@@ -227,24 +227,6 @@ func TestControls(t *testing.T) {
 	}))
 }
 
-// The ladder must name the distance at which the orders really stand, also when the
-// market hardly moves.
-func TestTheLadderSaysWhereTheOrdersStand(t *testing.T) {
-	x := exchange(t)
-	x.SetStill(true)
-	r := run(t, x, t.TempDir())
-	s := r.until("orders", trading)
-	near := math.Inf(1)
-	for _, o := range s.Orders {
-		near = math.Min(near, o.Away)
-	}
-	near += s.Controls.Params().Skew * 1.5 // an empty account leans towards buying
-	// Orders stand a little further away when nobody else is that close.
-	if g := s.Ladder.Rungs[s.Ladder.At]; s.Market.Swing >= 1.5 || near-g.Away < -1 || near-g.Away > 4 {
-		t.Fatalf("swing %.2f: the ladder says %.1f bps, the orders stand at %.1f", s.Market.Swing, g.Away, near)
-	}
-}
-
 // Less risk has smaller loss limits. What was lost before must not pass them at once:
 // the bot would sell because its user wanted to be careful.
 func TestLessRiskStopsNothing(t *testing.T) {
