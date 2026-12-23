@@ -1,0 +1,332 @@
+// Package store keeps what the bot must not forget in one SQLite file. Writing never
+// holds up the caller: a goroutine collects the changes and commits them together.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	_ "modernc.org/sqlite" // the driver, in pure Go
+
+	"github.com/fluffypony/wagyubot/internal/core"
+)
+
+const schema = `
+CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS fills (
+	id INTEGER PRIMARY KEY, time INTEGER NOT NULL, mode TEXT NOT NULL, coin TEXT NOT NULL, side INTEGER NOT NULL,
+	px REAL NOT NULL, sz REAL NOT NULL, maker INTEGER NOT NULL, fee REAL NOT NULL, gain REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS fills_time ON fills (time);
+CREATE TABLE IF NOT EXISTS journal (
+	id INTEGER PRIMARY KEY, time INTEGER NOT NULL, level INTEGER NOT NULL, who TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS points (
+	time INTEGER PRIMARY KEY, mode TEXT NOT NULL, profit REAL NOT NULL, alone REAL NOT NULL, xmr REAL NOT NULL, premium REAL NOT NULL, held REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS news (
+	id TEXT PRIMARY KEY, time INTEGER NOT NULL, seen INTEGER NOT NULL, source TEXT NOT NULL, tier INTEGER NOT NULL, title TEXT NOT NULL,
+	url TEXT NOT NULL, kind TEXT NOT NULL, weight INTEGER NOT NULL, did TEXT NOT NULL, verdict TEXT NOT NULL, note TEXT NOT NULL) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS news_seen ON news (seen);
+`
+
+// Fill is one execution of the user's account.
+type Fill struct {
+	ID   int64  `json:"id"`
+	Mode string `json:"mode"` // paper or live
+	core.Fill
+	// Gain is what the fill was worth at that moment, in USD: its price against the
+	// fair one, before fees.
+	Gain float64 `json:"gain"`
+}
+
+// Level says how much an entry matters.
+type Level int
+
+const (
+	Info   Level = iota // for the record
+	Notice              // something changed that a supervisor should know
+	Urgent              // a person or the agent should look now
+)
+
+// Entry is one line of the journal.
+type Entry struct {
+	ID    int64  `json:"id"`
+	Time  int64  `json:"time"`
+	Level Level  `json:"level"`
+	Who   string `json:"who"`  // bot, you, agent or news
+	Kind  string `json:"kind"` // start, mode, setting, hold, alarm, ladder, news, trouble, note
+	Text  string `json:"text"`
+}
+
+// Point is the state of the account at one minute.
+type Point struct {
+	Time    int64   `json:"time"`
+	Mode    string  `json:"mode"`
+	Profit  float64 `json:"profit"` // USD since the start of this mode
+	Alone   float64 `json:"alone"`  // the same for the twin that no agent and no news steer
+	XMR     float64 `json:"xmr"`    // price
+	Premium float64 `json:"premium"`
+	Held    float64 `json:"held"` // USD of HXMR
+}
+
+// News is one item with what the bot and the agent made of it.
+type News struct {
+	ID      string `json:"id"`
+	Time    int64  `json:"time"` // when the source says it was published
+	Seen    int64  `json:"seen"` // when we first saw it; only this counts
+	Source  string `json:"source"`
+	Tier    int    `json:"tier"` // 1 official, 2 press, 3 rumour
+	Title   string `json:"title"`
+	URL     string `json:"url"`
+	Kind    string `json:"kind"`   // what the fixed rules take it for, or ""
+	Weight  int    `json:"weight"` // 0 none, 1 worth knowing, 2 serious, 3 critical
+	Did     string `json:"did"`    // what the bot did because of it, or ""
+	Verdict string `json:"verdict"`
+	Note    string `json:"note"` // why the agent judged so
+}
+
+// Store is safe for concurrent use.
+type Store struct {
+	db   *sql.DB
+	ops  chan op
+	done chan struct{}
+	once sync.Once
+	last int64 // highest journal ID handed out
+	mu   sync.Mutex
+}
+
+type op struct {
+	query string
+	args  []any
+	flush chan struct{}
+}
+
+// Open opens or creates the file.
+func Open(path string) (*Store, error) {
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("cannot open %s: %w", path, err)
+	}
+	s := &Store{db: db, ops: make(chan op, 4096), done: make(chan struct{})}
+	if err := db.QueryRow(`SELECT coalesce(max(id), 0) FROM journal`).Scan(&s.last); err != nil {
+		db.Close()
+		return nil, err
+	}
+	go s.write()
+	return s, nil
+}
+
+func (s *Store) write() {
+	defer close(s.done)
+	for first := range s.ops {
+		batch := []op{first}
+		if first.flush == nil {
+			wait := time.After(500 * time.Millisecond)
+		collect:
+			for len(batch) < 500 {
+				select {
+				case o, ok := <-s.ops:
+					if !ok {
+						break collect
+					}
+					batch = append(batch, o)
+					if o.flush != nil {
+						break collect
+					}
+				case <-wait:
+					break collect
+				}
+			}
+		}
+		if err := s.commit(batch); err != nil {
+			slog.Error("cannot write to the store", "err", err)
+		}
+		for _, o := range batch {
+			if o.flush != nil {
+				close(o.flush)
+			}
+		}
+	}
+}
+
+func (s *Store) commit(batch []op) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, o := range batch {
+		if o.query == "" {
+			continue
+		}
+		if _, err := tx.Exec(o.query, o.args...); err != nil {
+			return fmt.Errorf("%s: %w", o.query, err)
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) do(query string, args ...any) { s.ops <- op{query: query, args: args} }
+
+// Flush waits until everything handed over so far is on disk.
+func (s *Store) Flush() {
+	done := make(chan struct{})
+	s.ops <- op{flush: done}
+	<-done
+}
+
+// Close writes what is left and closes the file. No method may be called after it.
+func (s *Store) Close() error {
+	s.once.Do(func() { close(s.ops) })
+	<-s.done
+	return s.db.Close()
+}
+
+// Put remembers a value under a key.
+func (s *Store) Put(key string, v any) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		slog.Error("cannot encode", "key", key, "err", err)
+		return
+	}
+	s.do(`INSERT INTO kv VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, string(b))
+}
+
+// Get reads a value and reports whether there was one.
+func (s *Store) Get(key string, v any) (bool, error) {
+	var b string
+	err := s.db.QueryRow(`SELECT value FROM kv WHERE key = ?`, key).Scan(&b)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, json.Unmarshal([]byte(b), v)
+}
+
+// AddFill records an execution.
+func (s *Store) AddFill(f Fill) {
+	s.do(`INSERT INTO fills (time, mode, coin, side, px, sz, maker, fee, gain) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		f.Time, f.Mode, f.Coin, int(f.Side), f.Px, f.Sz, f.Maker, f.FeeUSD, f.Gain)
+}
+
+// Fills returns the newest executions, newest first.
+func (s *Store) Fills(ctx context.Context, n int) ([]Fill, error) {
+	return query(ctx, s.db, func(r *sql.Rows) (f Fill, err error) {
+		err = r.Scan(&f.ID, &f.Time, &f.Mode, &f.Coin, &f.Side, &f.Px, &f.Sz, &f.Maker, &f.FeeUSD, &f.Gain)
+		f.Fill.ID = 0
+		return
+	}, `SELECT id, time, mode, coin, side, px, sz, maker, fee, gain FROM fills ORDER BY id DESC LIMIT ?`, n)
+}
+
+// Log writes a line in the journal and returns it with its number.
+func (s *Store) Log(e Entry) Entry {
+	s.mu.Lock()
+	s.last++
+	e.ID = s.last
+	s.mu.Unlock()
+	s.do(`INSERT INTO journal VALUES (?, ?, ?, ?, ?, ?)`, e.ID, e.Time, int(e.Level), e.Who, e.Kind, e.Text)
+	return e
+}
+
+// Journal returns the newest entries after an ID that are at least of a level,
+// newest first.
+func (s *Store) Journal(ctx context.Context, after int64, least Level, n int) ([]Entry, error) {
+	return query(ctx, s.db, func(r *sql.Rows) (e Entry, err error) {
+		err = r.Scan(&e.ID, &e.Time, &e.Level, &e.Who, &e.Kind, &e.Text)
+		return
+	}, `SELECT * FROM journal WHERE id > ? AND level >= ? ORDER BY id DESC LIMIT ?`, after, int(least), n)
+}
+
+// AddPoint records the state of a minute.
+func (s *Store) AddPoint(p Point) {
+	s.do(`INSERT OR REPLACE INTO points VALUES (?, ?, ?, ?, ?, ?, ?)`, p.Time, p.Mode, p.Profit, p.Alone, p.XMR, p.Premium, p.Held)
+}
+
+// Points returns the history of a mode since a time, oldest first, thinned to about
+// n points.
+func (s *Store) Points(ctx context.Context, mode string, since, now int64, n int) ([]Point, error) {
+	step := max((now-since)/int64(max(n, 1)), 60_000)
+	return query(ctx, s.db, func(r *sql.Rows) (p Point, err error) {
+		err = r.Scan(&p.Time, &p.Mode, &p.Profit, &p.Alone, &p.XMR, &p.Premium, &p.Held)
+		return
+	}, `SELECT p.* FROM points p JOIN (SELECT max(time) AS t FROM points WHERE mode = ? AND time >= ? GROUP BY time / ?) ON p.time = t ORDER BY p.time`, mode, since, step)
+}
+
+// ProfitAt is the profit of a mode at a time, from the last minute before it.
+func (s *Store) ProfitAt(mode string, at int64) (profit, alone float64, ok bool) {
+	err := s.db.QueryRow(`SELECT profit, alone FROM points WHERE mode = ? AND time <= ? ORDER BY time DESC LIMIT 1`, mode, at).Scan(&profit, &alone)
+	return profit, alone, err == nil
+}
+
+// Thin keeps one point an hour of what is older than two weeks, and forgets news
+// that is older than three months.
+func (s *Store) Thin(now int64) {
+	s.do(`DELETE FROM points WHERE time < ? AND time NOT IN (SELECT max(time) FROM points GROUP BY mode, time / 3600000)`, now-14*86_400_000)
+	s.do(`DELETE FROM news WHERE seen < ?`, now-90*86_400_000)
+}
+
+// AddNews records an item. A known ID changes nothing.
+func (s *Store) AddNews(n News) {
+	s.do(`INSERT OR IGNORE INTO news VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		n.ID, n.Time, n.Seen, n.Source, n.Tier, n.Title, n.URL, n.Kind, n.Weight, n.Did, n.Verdict, n.Note)
+}
+
+// Judge records what the agent made of an item.
+func (s *Store) Judge(id, verdict, note string) {
+	s.do(`UPDATE news SET verdict = ?, note = ? WHERE id = ?`, verdict, note, id)
+}
+
+// News returns items seen since a time with at least a weight, newest first.
+func (s *Store) News(ctx context.Context, since int64, weight, n int) ([]News, error) {
+	return query(ctx, s.db, scanNews, `SELECT * FROM news WHERE seen >= ? AND weight >= ? ORDER BY seen DESC, id LIMIT ?`, since, weight, n)
+}
+
+// NewsItem returns one item.
+func (s *Store) NewsItem(ctx context.Context, id string) (News, error) {
+	l, err := query(ctx, s.db, scanNews, `SELECT * FROM news WHERE id = ?`, id)
+	if err == nil && len(l) == 0 {
+		err = fmt.Errorf("no news item %q", id)
+	}
+	if err != nil {
+		return News{}, err
+	}
+	return l[0], nil
+}
+
+// Known reports whether an item was seen before.
+func (s *Store) Known(id string) bool {
+	var one int
+	return s.db.QueryRow(`SELECT 1 FROM news WHERE id = ?`, id).Scan(&one) == nil
+}
+
+func scanNews(r *sql.Rows) (n News, err error) {
+	err = r.Scan(&n.ID, &n.Time, &n.Seen, &n.Source, &n.Tier, &n.Title, &n.URL, &n.Kind, &n.Weight, &n.Did, &n.Verdict, &n.Note)
+	return
+}
+
+func query[T any](ctx context.Context, db *sql.DB, scan func(*sql.Rows) (T, error), q string, args ...any) ([]T, error) {
+	rows, err := db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []T{}
+	for rows.Next() {
+		v, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
