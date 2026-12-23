@@ -128,6 +128,28 @@ func TestRejects(t *testing.T) {
 	}
 }
 
+// Beyond its quota an account gets one action every ten seconds, and cancels.
+func TestQuota(t *testing.T) {
+	a := setup()
+	a.used = 10_000
+	a.Submit(100_000, []core.Action{place("one", core.Buy, 99, 1), place("two", core.Buy, 98, 1)})
+	a.Submit(109_000, []core.Action{place("three", core.Buy, 97, 1)})
+	a.Submit(110_000, []core.Action{place("four", core.Buy, 96, 1)})
+	a.Handle(112_000, core.TickEvent{})
+	var got string
+	for _, o := range a.Open() {
+		got += o.Cloid + " "
+	}
+	if got != "one four " {
+		t.Fatal(got)
+	}
+	a.Submit(113_000, []core.Action{{Cancel: "one"}, {Cancel: "four"}})
+	a.Handle(115_000, core.TickEvent{})
+	if n := len(a.Open()); n != 0 {
+		t.Fatalf("%d orders left", n)
+	}
+}
+
 func TestTakerAndFunding(t *testing.T) {
 	a := New(10_000, core.BaseFees, lat)
 	const hour = 3_600_000

@@ -33,8 +33,14 @@ type Venue interface {
 const (
 	// reserve is the part of the action quota kept for hedges and exits.
 	reserve = 500
-	// slowly: an account without quota may still send one action in this time, ms.
+	// slowly: an account without quota may still send one action in this time, ms, and
+	// it may always cancel.
 	slowly = 10_000
+	// steady is what we may spend in an hour whatever the quota is. It is two thirds
+	// of what an account without quota gets.
+	steady = 240
+	// loosest is how far the governor may go.
+	loosest = 3
 )
 
 // Trader runs the strategy on one account.
@@ -186,11 +192,7 @@ func (t *Trader) Decide(now int64, m *market.Market, lim strategy.Limits) {
 		t.send(now, out)
 		return
 	}
-	// When actions run short, orders may lag further behind the price, so they start
-	// further out. The least that a fill can earn stays the same.
-	p := t.Params
-	p.Edge += p.TolIn * (t.tol - 1)
-	t.Quotes = strategy.Want(m, bal, t.Venue.Rates(), t.grids, p, lim)
+	t.Quotes = strategy.Want(m, bal, t.Venue.Rates(), t.grids, t.Params, lim)
 	want := t.Quotes.Orders
 
 	quotesOpen := false
@@ -215,6 +217,9 @@ func (t *Trader) Decide(now int64, m *market.Market, lim strategy.Limits) {
 
 	for i := range want {
 		w := &want[i]
+		if !t.fit(w, open, bal) {
+			continue
+		}
 		urgent := 0.0
 		if w.Slot == "h" || w.Slot == "x" {
 			urgent = rankHedge
@@ -241,6 +246,30 @@ func (t *Trader) Decide(now int64, m *market.Market, lim strategy.Limits) {
 		}
 	}
 	t.send(now, out)
+}
+
+// fit cuts a HXMR order to what the other orders on its side leave free, because the
+// exchange refuses one that needs more. It reports whether enough is left to order.
+func (t *Trader) fit(w *core.Order, open []core.Order, bal core.Balance) bool {
+	if w.Coin != core.HXMR {
+		return true
+	}
+	free := bal.HXMR
+	if w.Side == core.Buy {
+		free = bal.USDC / w.Px
+	}
+	for _, o := range open {
+		if o.Coin != core.HXMR || o.Side != w.Side || o.Slot == w.Slot {
+			continue
+		}
+		if o.Side == core.Buy {
+			free -= o.Sz * o.Px / w.Px
+		} else {
+			free -= o.Sz
+		}
+	}
+	w.Sz = math.Min(w.Sz, t.grids.Spot.RoundSz(free))
+	return w.Sz*w.Px >= core.MinOrderUSD
 }
 
 // off reports whether an order is far enough from what we want to spend an action on
@@ -282,27 +311,16 @@ func (t *Trader) governor(now int64) {
 		used += n
 	}
 	// Spread what is left over two days; trading earns more on the way.
-	perHour := float64(max(t.Venue.Quota()-reserve, 0)) / 48
-	if float64(used) > perHour {
-		t.tol = math.Min(t.tol*1.05, 4)
-	} else {
-		t.tol = math.Max(t.tol*0.97, 1)
-	}
+	perHour := math.Max(float64(t.Venue.Quota()-reserve)/48, steady)
+	// An order that may stray twice as far moves about a quarter as often. The count is
+	// of the whole last hour, so change slowly.
+	need := math.Pow(math.Max(float64(used)/perHour, 0.1), 1.0/60)
+	t.tol = math.Min(math.Max(t.tol*need, 1), loosest)
 }
 
 func (t *Trader) send(now int64, out []change) {
-	left := t.Venue.Quota()
-	if left < reserve { // few actions left: the important ones first, the others one at a time
-		slices.SortStableFunc(out, func(a, b change) int { return cmp.Compare(b.rank, a.rank) })
-		n := 0
-		for n < len(out) && out[n].rank >= rankHedge/2 && int64(n) < left {
-			n++
-		}
-		if n < len(out) && now-t.slowAt >= slowly {
-			t.slowAt = now
-			n++
-		}
-		out = out[:n]
+	if left := t.Venue.Quota(); left < reserve {
+		out = t.ration(now, left, out)
 	}
 	if len(out) == 0 {
 		return
@@ -313,6 +331,29 @@ func (t *Trader) send(now int64, out []change) {
 	}
 	t.sent[t.minute%60] += len(acts)
 	t.Venue.Submit(now, acts)
+}
+
+// ration chooses what to send when few actions are left: cancels, which are always
+// possible, then hedges and exits, and one of the others every ten seconds.
+func (t *Trader) ration(now, left int64, out []change) []change {
+	slices.SortStableFunc(out, func(a, b change) int { return cmp.Compare(b.rank, a.rank) })
+	keep := out[:0]
+	for _, c := range out {
+		switch {
+		case c.Cancel != "":
+		case c.rank >= rankHedge/2 && left > 0:
+			left--
+		case now-t.slowAt >= slowly:
+			t.slowAt = now
+		case c.Modify != nil && c.rank > 2*t.Params.TolIn*t.Quotes.Swing:
+			// Far too generous and it cannot move now, so take it down.
+			c = change{core.Action{Cancel: c.Modify.Cloid}, rankCancel}
+		default:
+			continue
+		}
+		keep = append(keep, c)
+	}
+	return keep
 }
 
 // PaperMark is the mark of simulated orders.

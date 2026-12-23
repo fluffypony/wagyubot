@@ -60,6 +60,7 @@ type Account struct {
 	hour    int64
 	fillID  int64
 	used    int64   // actions sent
+	extraAt int64   // the last action beyond the quota
 	volume  float64 // USD traded
 	// Funding collects the funding received since the start, in USD.
 	Funding float64
@@ -96,8 +97,14 @@ func (a *Account) Scale(r float64) {
 // Submit takes orders at a local time. Results come back from Handle.
 func (a *Account) Submit(now int64, acts []core.Action) {
 	at := now + a.Latency
-	a.used += int64(len(acts))
 	for _, act := range acts {
+		a.used++
+		if act.Cancel == "" && a.Quota() < 0 { // the exchange takes one of these every 10 s
+			if now-a.extraAt < 10_000 {
+				continue
+			}
+			a.extraAt = now
+		}
 		switch {
 		case act.Place != nil:
 			a.orders = append(a.orders, &order{Order: *act.Place, from: at})

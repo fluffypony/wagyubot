@@ -209,6 +209,71 @@ func TestLowQuota(t *testing.T) {
 	}
 }
 
+func TestRation(t *testing.T) {
+	tr := account("main", 1, Steady)
+	tr.Quotes.Swing = 5
+	quote := func(slot string, generous float64) change {
+		return change{core.Action{Modify: &core.Order{Cloid: slot, Slot: slot}}, generous}
+	}
+	hedge := change{core.Action{Place: &core.Order{Slot: "h"}}, rankHedge + rankPlace}
+	all := func() []change {
+		return []change{quote("near", 6), quote("far", -20), {core.Action{Cancel: "old"}, rankCancel}, quote("bad", 40), hedge, quote("worse", 50)}
+	}
+	names := func(out []change) (s string) {
+		for _, c := range out {
+			switch {
+			case c.Cancel != "":
+				s += "-" + c.Cancel + " "
+			case c.Modify != nil:
+				s += c.Modify.Slot + " "
+			default:
+				s += c.Place.Slot + " "
+			}
+		}
+		return s
+	}
+	// The hedge and the cancel always go. One quote may move, the most generous one.
+	// The next one is dangerous where it is and comes down. The others wait.
+	if got := names(tr.ration(100_000, 300, all())); got != "h -old worse -bad " {
+		t.Fatal(got)
+	}
+	if got := names(tr.ration(101_000, 300, all())); got != "h -old -worse -bad " {
+		t.Fatal(got)
+	}
+	// Without any quota the hedge waits for its turn as well, but it is first.
+	if got := names(tr.ration(102_000, 0, all())); got != "-old -worse -bad " {
+		t.Fatal(got)
+	}
+	if got := names(tr.ration(110_000, 0, all())); got != "h -old -worse -bad " {
+		t.Fatal(got)
+	}
+}
+
+// Two offers may never need more HXMR than there is, also while one of them still has
+// its old size. The exchange would refuse the second one every second.
+func TestOffersFitTheBalance(t *testing.T) {
+	tr := account("main", 1, Steady)
+	bal := core.Balance{USDC: 100, HXMR: 0.4998}
+	open := []core.Order{{Slot: "a1", Coin: core.HXMR, Side: core.Sell, Px: 356.4, Sz: 0.07879}, {Slot: "b0", Coin: core.HXMR, Side: core.Buy, Px: 350, Sz: 0.2}}
+	w := core.Order{Slot: "a0", Coin: core.HXMR, Side: core.Sell, Px: 355.9, Sz: 0.4215}
+	if !tr.fit(&w, open, bal) || w.Sz != 0.42101 {
+		t.Fatalf("offers %v of %v", w.Sz, bal.HXMR-0.07879)
+	}
+	w = core.Order{Slot: "a1", Coin: core.HXMR, Side: core.Sell, Px: 356.4, Sz: 0.0783}
+	if !tr.fit(&w, open, bal) || w.Sz != 0.0783 {
+		t.Fatal("its own old size must not count")
+	}
+	w = core.Order{Slot: "b1", Coin: core.HXMR, Side: core.Buy, Px: 300, Sz: 0.3}
+	if !tr.fit(&w, open, bal) || w.Sz != 0.1 {
+		t.Fatalf("bids %v with 30 dollars", w.Sz)
+	}
+	open[0].Sz = 0.49
+	w = core.Order{Slot: "a0", Coin: core.HXMR, Side: core.Sell, Px: 355.9, Sz: 0.4215}
+	if tr.fit(&w, open, bal) {
+		t.Fatal("too little is left for an order")
+	}
+}
+
 func TestLadder(t *testing.T) {
 	w := newWorld(8)
 	w.run(1200, nil)
