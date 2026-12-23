@@ -51,6 +51,7 @@ When you receive an alarm, `status` says what happened and what the bot did. Che
 | Hyperliquid's Monero price against other exchanges | What does Monero cost on the large exchanges now? |
 | Losses | `history`: did they come from Monero's price, the premium, the hedges or the fees? |
 | The hedge | `status`: is the hedge in place, and is there enough USDC? |
+| The bot's key | Nothing. Only the user can approve a new one, on the dashboard. |
 
 Alarms requiring a user response remain until the user dismisses them from the dashboard. Report what you have checked and your proposed action to make the decision straightforward.
 
@@ -78,7 +79,7 @@ When running under `/goal`, `/loop` or cron, check the `status` and `history` si
 
 ## The command line
 
-If you have access to a shell, you can also use `wagyubot status`, `wagyubot log`, `wagyubot trades`, `wagyubot news`, `wagyubot wait --for 8h` and `wagyubot doctor` to get data; `--json` will provide complete details.
+If you have access to a shell, you can also use `wagyubot status`, `wagyubot log`, `wagyubot trades`, `wagyubot wait --for 8h` and `wagyubot doctor` to get data; `--json` will provide complete details. Read the news only with the `news` tool.
 
 `wagyubot set budget|risk|news`, `stop`, `start`, `clear`, `agent`, `live`, `paper`, `setup`, `service`, `upgrade` and `uninstall` will modify the user's setup; only do so if the user has requested that change in the current conversation, and only use `--yes` if the user has explicitly agreed to that change. You can restrict the bot on your own initiative with `limit`.
 
