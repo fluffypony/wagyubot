@@ -184,7 +184,6 @@ func TestPaper(t *testing.T) {
 	}
 	_, err = r.b.Hold(ctx, engine.Agent, KindPause, 30, "and again")
 	r.refused(err, "only a person can")
-	r.b.Store().Flush()
 	j, err := r.b.Store().Journal(ctx, 0, store.Urgent, 5)
 	r.must(err)
 	if len(j) != 1 || !strings.Contains(j[0].Text, "agent") {

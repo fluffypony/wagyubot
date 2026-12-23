@@ -176,7 +176,7 @@ func (s *Store) commit(batch []op) error {
 
 func (s *Store) do(query string, args ...any) { s.ops <- op{query: query, args: args} }
 
-// Flush waits until everything handed over so far is on disk.
+// Flush waits until everything handed over so far is in the file.
 func (s *Store) Flush() {
 	done := make(chan struct{})
 	s.ops <- op{flush: done}
@@ -221,7 +221,7 @@ func (s *Store) AddFill(f Fill) {
 
 // Fills returns the newest executions, newest first.
 func (s *Store) Fills(ctx context.Context, n int) ([]Fill, error) {
-	return query(ctx, s.db, func(r *sql.Rows) (f Fill, err error) {
+	return query(ctx, s, func(r *sql.Rows) (f Fill, err error) {
 		err = r.Scan(&f.ID, &f.Time, &f.Mode, &f.Coin, &f.Side, &f.Px, &f.Sz, &f.Maker, &f.FeeUSD, &f.Gain)
 		f.Fill.ID = 0
 		return
@@ -241,7 +241,7 @@ func (s *Store) Log(e Entry) Entry {
 // Journal returns the newest entries after an ID that are at least of a level,
 // newest first.
 func (s *Store) Journal(ctx context.Context, after int64, least Level, n int) ([]Entry, error) {
-	return query(ctx, s.db, func(r *sql.Rows) (e Entry, err error) {
+	return query(ctx, s, func(r *sql.Rows) (e Entry, err error) {
 		err = r.Scan(&e.ID, &e.Time, &e.Level, &e.Who, &e.Kind, &e.Text)
 		return
 	}, `SELECT * FROM journal WHERE id > ? AND level >= ? ORDER BY id DESC LIMIT ?`, after, int(least), n)
@@ -256,7 +256,7 @@ func (s *Store) AddPoint(p Point) {
 // n points.
 func (s *Store) Points(ctx context.Context, mode string, since, now int64, n int) ([]Point, error) {
 	step := max((now-since)/int64(max(n, 1)), 60_000)
-	return query(ctx, s.db, func(r *sql.Rows) (p Point, err error) {
+	return query(ctx, s, func(r *sql.Rows) (p Point, err error) {
 		err = r.Scan(&p.Time, &p.Mode, &p.Profit, &p.Alone, &p.XMR, &p.Premium, &p.Held)
 		return
 	}, `SELECT p.* FROM points p JOIN (SELECT max(time) AS t FROM points WHERE mode = ? AND time >= ? GROUP BY time / ?) ON p.time = t ORDER BY p.time`, mode, since, step)
@@ -288,12 +288,12 @@ func (s *Store) Judge(id, verdict, note string) {
 
 // News returns items seen since a time with at least a weight, newest first.
 func (s *Store) News(ctx context.Context, since int64, weight, n int) ([]News, error) {
-	return query(ctx, s.db, scanNews, `SELECT * FROM news WHERE seen >= ? AND weight >= ? ORDER BY seen DESC, id LIMIT ?`, since, weight, n)
+	return query(ctx, s, scanNews, `SELECT * FROM news WHERE seen >= ? AND weight >= ? ORDER BY seen DESC, id LIMIT ?`, since, weight, n)
 }
 
 // NewsItem returns one item.
 func (s *Store) NewsItem(ctx context.Context, id string) (News, error) {
-	l, err := query(ctx, s.db, scanNews, `SELECT * FROM news WHERE id = ?`, id)
+	l, err := query(ctx, s, scanNews, `SELECT * FROM news WHERE id = ?`, id)
 	if err == nil && len(l) == 0 {
 		err = fmt.Errorf("no news item %q", id)
 	}
@@ -314,8 +314,10 @@ func scanNews(r *sql.Rows) (n News, err error) {
 	return
 }
 
-func query[T any](ctx context.Context, db *sql.DB, scan func(*sql.Rows) (T, error), q string, args ...any) ([]T, error) {
-	rows, err := db.QueryContext(ctx, q, args...)
+// query reads rows, including those that were handed over a moment ago.
+func query[T any](ctx context.Context, s *Store, scan func(*sql.Rows) (T, error), q string, args ...any) ([]T, error) {
+	s.Flush()
+	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
