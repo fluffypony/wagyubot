@@ -49,8 +49,8 @@ const (
 	halfSpread = 6   // bps, of the drawn HXMR book
 )
 
-// tape plays trades between two Unix times and calls day at each UTC midnight.
-func tape(dir string, from, to int64, e *engine.Engine, day func(now int64)) (first, last int64) {
+// tape plays trades between two Unix times and calls report every so many seconds.
+func tape(dir string, from, to int64, e *engine.Engine, every int64, report func(now int64)) (first, last int64) {
 	var perp, trades [][]float64
 	rows(filepath.Join(dir, "perp.csv"), func(v []float64) { perp = append(perp, v) })
 	rows(filepath.Join(dir, "trades.csv"), func(v []float64) { trades = append(trades, v) })
@@ -102,8 +102,8 @@ func tape(dir string, from, to int64, e *engine.Engine, day func(now int64)) (fi
 			first = ms
 		}
 		last = ms
-		if s%86400 == 0 {
-			day(ms)
+		if s%every == 0 {
+			report(ms)
 		}
 		e.Apply(ms+delay, []core.Event{core.TickEvent{}})
 		e.Apply(ms+delay, []core.Event{core.BookEvent{Coin: core.XMR, Book: book(ms, p, 1, 5000, 20000)}})

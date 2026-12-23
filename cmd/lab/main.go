@@ -36,7 +36,7 @@ func main() {
 	guard := flag.Bool("guard", true, "apply the safety rules")
 	adapt := flag.Bool("adapt", false, "add an account that follows the edge ladder")
 	short := flag.Bool("short", false, "print only the result of each account")
-	daily := flag.Bool("daily", false, "print every day")
+	each := flag.Duration("each", 0, "print the result of every such period, for example 24h")
 	flag.Parse()
 	for kv := range strings.SplitSeq(*set, ",") {
 		apply(&base, kv)
@@ -64,7 +64,30 @@ func main() {
 		open("ladder", base).Follows = true
 		e.Ladder = engine.NewLadder(base, func(i int, p strategy.Params) *engine.Trader { return open("rung", p) })
 	}
-	var first, last int64
+	var before []float64
+	report := func(now int64) {
+		if *each > 0 && before != nil {
+			fmt.Print(time.UnixMilli(now - 1).UTC().Format("01-02 15:04"))
+		}
+		for i, t := range e.Traders {
+			eq := t.Equity(e.Market)
+			if e.Market.Price() == 0 {
+				eq = *budget
+			}
+			if len(before) <= i {
+				before = append(before, eq)
+				continue
+			}
+			if *each > 0 {
+				fmt.Printf(" %8.1f", (eq-before[i]) / *budget * 1e4)
+			}
+			before[i] = eq
+		}
+		if *each > 0 {
+			fmt.Printf("  | vol %5.1f swing %5.1f usual %6.1f now %6.1f\n", e.Market.Vol(), e.Market.Swing(), e.Market.Slow, e.Market.Fast)
+		}
+	}
+	var first, last, next int64
 	start := time.Now()
 	for _, f := range flag.Args() {
 		if err := feed.ReadFile(f, func(r feed.Raw) error {
@@ -75,37 +98,19 @@ func main() {
 			if err := e.Step(r); err != nil {
 				fmt.Fprintln(os.Stderr, r.Src, err)
 			}
+			if *each > 0 && r.T >= next {
+				report(r.T)
+				next = r.T - r.T%each.Milliseconds() + each.Milliseconds()
+			}
 			return nil
 		}); err != nil {
 			log.Fatal(err)
 		}
 	}
 	if *dir != "" {
-		var before []float64
 		a, _ := time.Parse(time.DateOnly, *from)
 		b, _ := time.Parse(time.DateOnly, *to)
-		first, last = tape(*dir, a.Unix(), b.Unix(), e, func(now int64) {
-			if *daily && before != nil {
-				fmt.Print(time.UnixMilli(now - 1).UTC().Format("01-02"))
-			}
-			for i, t := range e.Traders {
-				eq := t.Equity(e.Market)
-				if e.Market.Price() == 0 {
-					eq = *budget
-				}
-				if before == nil || len(before) <= i {
-					before = append(before, eq)
-					continue
-				}
-				if *daily {
-					fmt.Printf(" %8.1f", (eq-before[i]) / *budget * 1e4)
-				}
-				before[i] = eq
-			}
-			if *daily {
-				fmt.Printf("  | vol %5.1f swing %5.1f slow %6.1f\n", e.Market.Vol(), e.Market.Swing(), e.Market.Slow)
-			}
-		})
+		first, last = tape(*dir, a.Unix(), b.Unix(), e, max(each.Milliseconds()/1000, 3600), report)
 	}
 	days := float64(last-first) / 86_400_000
 	if *short {
