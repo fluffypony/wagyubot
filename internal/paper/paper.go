@@ -5,7 +5,9 @@
 //     and we learn of a fill only when the public trade reaches us;
 //   - an order joins the back of the queue at its price, and size that is cancelled
 //     is assumed to come from behind us;
-//   - we are filled only by volume that really traded at or beyond our price;
+//   - we are filled only by volume that really traded at or beyond our price, or when
+//     somebody offers a better price than ours: on the exchange that order would have
+//     met ours first, and it is never good news;
 //   - a post-only order that would cross is rejected, as on the exchange.
 //
 // One thing it cannot know is how other traders would have reacted to our order.
@@ -14,6 +16,7 @@ package paper
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/fluffypony/wagyubot/internal/core"
 )
@@ -23,9 +26,20 @@ type order struct {
 	from  int64   // active for trades at or after this exchange time
 	until int64   // not active for trades at or after this exchange time, 0 = open end
 	ahead float64 // size in front of us, valid once queued
+	went  []gone  // size that a book already showed as gone, most recent last
 	ready bool    // checked against the book and queued
 	next  *order  // the order that replaces this one when it is gone
 }
+
+// gone is size in front of us that disappeared from the book of an exchange time.
+// The trade that took it may reach us only afterwards, and must not count twice.
+type gone struct {
+	at int64
+	sz float64
+}
+
+// late is how long after a book we still expect the trades that explain it, ms.
+const late = 3_000
 
 // Account is a simulated account. It is not safe for concurrent use.
 type Account struct {
@@ -35,6 +49,9 @@ type Account struct {
 	// Seen is the delay from an exchange event to our knowledge of it, measured
 	// from the feed; IOC orders execute on the book as it is after this delay.
 	Seen int64
+	// Drawn says that the book is not a real one, so that nothing follows from an
+	// order that crosses it. Only the lab's tapes need this.
+	Drawn bool
 
 	books   map[string]*core.Book
 	orders  []*order
@@ -65,7 +82,9 @@ type Saved struct {
 func (a *Account) Save() Saved { return Saved{a.Bal, a.Funding, a.used, a.volume} }
 
 // Load brings back a saved account.
-func (a *Account) Load(s Saved) { a.Bal, a.Funding, a.used, a.volume = s.Balance, s.Funding, s.Used, s.Volume }
+func (a *Account) Load(s Saved) {
+	a.Bal, a.Funding, a.used, a.volume = s.Balance, s.Funding, s.Used, s.Volume
+}
 
 // Submit takes orders at a local time. Results come back from Handle.
 func (a *Account) Submit(now int64, acts []core.Action) {
@@ -106,6 +125,7 @@ func (a *Account) Handle(now int64, ev core.Event) []core.Event {
 		a.books[e.Coin] = &b
 		out = a.settle(b.Time, now, e.Coin)
 		a.shrink(e.Coin)
+		out = append(out, a.crossed(e.Coin)...)
 	case core.TradeEvent:
 		out = a.settle(e.Time, now, e.Coin)
 		out = append(out, a.trade(e)...)
@@ -170,22 +190,25 @@ func (a *Account) arrive(o *order, book *core.Book, now int64) ([]core.Event, bo
 		return reject("below the 10 USD minimum")
 	}
 	if o.Coin == core.HXMR { // resting spot orders hold their balance
-		held := o.Sz
+		coins, usd := o.Sz, o.Sz*o.Px
 		for _, x := range a.orders {
 			if x != o && x.Coin == core.HXMR && x.Side == o.Side && x.ready && x.Cloid != o.Cloid {
-				held += x.Sz
+				coins += x.Sz
+				usd += x.Sz * x.Px
 			}
 		}
-		if o.Side == core.Sell && held > a.Bal.HXMR+1e-9 || o.Side == core.Buy && held*o.Px > a.Bal.USDC {
+		if o.Side == core.Sell && coins > a.Bal.HXMR+1e-9 || o.Side == core.Buy && usd > a.Bal.USDC {
 			return reject("not enough balance")
 		}
 	}
-	if o.Tif == core.Taker {
-		sz := o.Sz
-		if o.ReduceOnly {
-			sz = math.Min(sz, math.Max(0, -o.Side.F()*a.Bal.Perp))
+	if o.Coin == core.XMR && !o.ReduceOnly {
+		size := math.Abs(a.Bal.Perp + o.Side.F()*o.Sz)
+		if size > math.Abs(a.Bal.Perp) && size*o.Px/leverage > a.Bal.USDC+a.Bal.Perp*(o.Px-a.Bal.PerpEntry) {
+			return reject("not enough margin")
 		}
-		avg, filled := book.Take(o.Side, sz, o.Px)
+	}
+	if o.Tif == core.Taker {
+		avg, filled := book.Take(o.Side, a.room(o, o.Sz), o.Px)
 		if filled <= 0 {
 			return reject("no match")
 		}
@@ -201,6 +224,17 @@ func (a *Account) arrive(o *order, book *core.Book, now int64) ([]core.Event, bo
 	return []core.Event{core.OrderEvent{Cloid: o.Cloid, Status: "open", Left: o.Sz}}, true
 }
 
+// leverage is what the XMR perp allows.
+const leverage = 5
+
+// room cuts a size to what a reduce-only order may still do.
+func (a *Account) room(o *order, sz float64) float64 {
+	if o.ReduceOnly {
+		return math.Min(sz, math.Max(0, -o.Side.F()*a.Bal.Perp))
+	}
+	return sz
+}
+
 func first(l []core.Level) core.Level {
 	if len(l) == 0 {
 		return core.Level{}
@@ -213,10 +247,51 @@ func first(l []core.Level) core.Level {
 func (a *Account) shrink(coin string) {
 	b := a.books[coin]
 	for _, o := range a.orders {
-		if o.Coin == coin && o.ready {
-			o.ahead = math.Min(o.ahead, b.SizeAt(o.Side, o.Px))
+		if o.Coin != coin || !o.ready {
+			continue
+		}
+		for len(o.went) > 0 && b.Time-o.went[0].at > late {
+			o.went = o.went[1:]
+		}
+		if shown := b.SizeAt(o.Side, o.Px); shown < o.ahead {
+			o.went = append(o.went, gone{b.Time, o.ahead - shown})
+			o.ahead = shown
 		}
 	}
+}
+
+// crossed fills orders that somebody would have met on the way to a better price.
+func (a *Account) crossed(coin string) []core.Event {
+	var out []core.Event
+	if a.Drawn {
+		return nil
+	}
+	b := a.books[coin]
+	for _, o := range slices.Clone(a.orders) {
+		if o.Coin != coin || !o.ready || b.Time < o.from || o.until != 0 && b.Time >= o.until {
+			continue
+		}
+		if _, sz := b.Take(o.Side, o.Sz, o.Px); sz > 0 {
+			out = append(out, a.hit(o, sz, b.Time+a.Seen)...)
+		}
+	}
+	return out
+}
+
+// hit fills a resting order at its own price.
+func (a *Account) hit(o *order, sz float64, at int64) []core.Event {
+	var out []core.Event
+	if q := a.room(o, sz); q > 0 {
+		o.Sz -= q
+		out = append(out, a.fill(o, o.Px, q, at, true))
+	} else {
+		o.Sz = 0 // reduce-only with nothing to reduce: the exchange cancels it
+	}
+	if o.Sz <= 1e-9 {
+		a.drop(o)
+		return append(out, core.OrderEvent{Cloid: o.Cloid, Status: "filled"})
+	}
+	return append(out, core.OrderEvent{Cloid: o.Cloid, Status: "open", Left: o.Sz})
 }
 
 // trade lets a public trade hit our orders, best price first.
@@ -240,6 +315,13 @@ func (a *Account) trade(t core.TradeEvent) []core.Event {
 			break
 		}
 		if core.SamePx(best.Px, t.Px) { // others at this price go first
+			for i := range best.went { // a book was faster than this trade
+				if g := &best.went[i]; g.at >= t.Time {
+					used := math.Min(g.sz, left)
+					g.sz -= used
+					left -= used
+				}
+			}
 			used := math.Min(best.ahead, left)
 			best.ahead -= used
 			left -= used
@@ -249,14 +331,7 @@ func (a *Account) trade(t core.TradeEvent) []core.Event {
 		}
 		q := math.Min(best.Sz, left)
 		left -= q
-		best.Sz -= q
-		out = append(out, a.fill(best, best.Px, q, t.Time+a.Seen, true))
-		if best.Sz <= 1e-9 {
-			out = append(out, core.OrderEvent{Cloid: best.Cloid, Status: "filled"})
-			a.drop(best)
-		} else {
-			out = append(out, core.OrderEvent{Cloid: best.Cloid, Status: "open", Left: best.Sz})
-		}
+		out = append(out, a.hit(best, q, t.Time+a.Seen)...)
 	}
 	return out
 }

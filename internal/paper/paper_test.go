@@ -164,3 +164,70 @@ func TestTradeSizeIsShared(t *testing.T) {
 		t.Fatalf("%d fills, %v", n, sz)
 	}
 }
+
+// The numbers are from a recording: a book update came before the trade it already
+// contained. The 1.77302 in front of us were cut to 0.73142 by a trade of 1.0416,
+// so nothing is left for us.
+func TestBookBeforeItsTradeCountsOnce(t *testing.T) {
+	a := New(10_000, core.BaseFees, lat)
+	a.Bal.HXMR = 10
+	a.Handle(1400, book(1000, 354, 5, 354.81, 1.77302))
+	a.Submit(2000, []core.Action{place("a", core.Sell, 354.81, 0.4)})
+	a.Handle(3000, core.TickEvent{})
+	a.Handle(3900, book(3500, 354, 5, 354.81, 0.73142))
+	if _, sz := fills(a.Handle(3901, trade(3500, core.Buy, 354.81, 1.0416))); sz != 0 {
+		t.Fatalf("filled %v from size that was already gone", sz)
+	}
+	// The rest of the queue and then ours, by one trade that comes before its book.
+	if _, sz := fills(a.Handle(4900, trade(4500, core.Buy, 354.81, 0.83142))); math.Abs(sz-0.1) > 1e-9 {
+		t.Fatalf("filled %v, want 0.1", sz)
+	}
+	// A trade much later than a cancelled queue is new volume.
+	b := New(10_000, core.BaseFees, lat)
+	b.Bal.HXMR = 10
+	b.Handle(1400, book(1000, 354, 5, 354.81, 2))
+	b.Submit(2000, []core.Action{place("a", core.Sell, 354.81, 0.4)})
+	b.Handle(3000, core.TickEvent{})
+	b.Handle(3900, book(3500, 354, 5, 354.81, 1))
+	if _, sz := fills(b.Handle(4500, trade(4100, core.Buy, 354.81, 1.3))); math.Abs(sz-0.3) > 1e-9 {
+		t.Fatalf("filled %v, want 0.3", sz)
+	}
+}
+
+func TestCrossedOrderIsFilled(t *testing.T) {
+	a := setup()
+	a.Submit(2000, []core.Action{place("b", core.Buy, 100, 2)})
+	a.Handle(3000, core.TickEvent{})
+	// Somebody offers at 99.5: on the exchange they would have sold to us at 100.
+	_, sz := fills(a.Handle(3500, book(3000, 99, 5, 99.5, 1.2)))
+	if math.Abs(sz-1.2) > 1e-9 {
+		t.Fatalf("filled %v, want 1.2", sz)
+	}
+	if o := a.Open(); len(o) != 1 || math.Abs(o[0].Sz-0.8) > 1e-9 {
+		t.Fatalf("%+v", o)
+	}
+	// A book from before our order arrived says nothing about it.
+	b := setup()
+	b.Submit(2000, []core.Action{place("b", core.Buy, 100, 2)})
+	if n, _ := fills(b.Handle(2500, book(2100, 99, 5, 99.5, 1.2))); n != 0 {
+		t.Fatal("filled before it arrived")
+	}
+}
+
+func TestPerpNeedsMargin(t *testing.T) {
+	a := New(100, core.BaseFees, lat)
+	a.Handle(1400, core.BookEvent{Coin: core.XMR, Book: core.Book{Time: 1000, Bids: []core.Level{{Px: 100, Sz: 50}}, Asks: []core.Level{{Px: 101, Sz: 50}}}})
+	short := func(id string, sz float64, reduce bool) []core.Event {
+		a.Submit(2000, []core.Action{{Place: &core.Order{Cloid: id, Slot: "h", Coin: core.XMR, Side: core.Sell, Px: 99, Sz: sz, Tif: core.Taker, ReduceOnly: reduce}}})
+		return a.Handle(3000, core.TickEvent{})
+	}
+	if s := status(short("1", 6, false), "1"); !strings.Contains(s, "margin") {
+		t.Fatalf("600 USD on 100 USD of margin: %q", s)
+	}
+	if s := status(short("2", 1, true), "2"); !strings.Contains(s, "match") {
+		t.Fatalf("reduce-only opened a position: %q", s)
+	}
+	if _, sz := fills(short("3", 4, false)); sz != 4 {
+		t.Fatalf("filled %v, want 4", sz)
+	}
+}

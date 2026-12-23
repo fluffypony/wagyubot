@@ -28,7 +28,7 @@ func main() {
 	base := engine.Steady
 	budget := flag.Float64("budget", 1000, "USD per account")
 	latency := flag.Int64("latency", 450, "ms to the exchange")
-	set := flag.String("set", "", "overrides, for example rho=0.3,give=0")
+	set := flag.String("set", "", "overrides, for example cap=0.3,give=0")
 	sweep := flag.String("sweep", "edge=3:4:5:6:7:8:10:13", "one parameter and its values")
 	dir := flag.String("tape", "", "folder with perp.csv and trades.csv")
 	from := flag.String("from", "2026-12-19", "first day of the tape")
@@ -44,15 +44,20 @@ func main() {
 	base.Budget = *budget
 	name, list, _ := strings.Cut(*sweep, "=")
 	e := engine.New()
+	account := func(usd float64) *paper.Account {
+		a := paper.New(usd, core.BaseFees, *latency)
+		a.Drawn = *dir != ""
+		return a
+	}
 	e.Unguarded = !*guard
 	for i, v := range strings.Split(list, ":") {
 		p := base
 		apply(&p, name+"="+v)
-		e.Traders = append(e.Traders, engine.NewTrader(name+" "+v, byte(i), p, paper.New(*budget, core.BaseFees, *latency), grids))
+		e.Traders = append(e.Traders, engine.NewTrader(name+" "+v, byte(i), p, account(*budget), grids))
 	}
 	if *adapt {
 		open := func(name string, p strategy.Params) *engine.Trader {
-			t := engine.NewTrader(name, byte(100+len(e.Traders)), p, paper.New(p.Budget, core.BaseFees, *latency), grids)
+			t := engine.NewTrader(name, byte(100+len(e.Traders)), p, account(p.Budget), grids)
 			e.Traders = append(e.Traders, t)
 			return t
 		}
@@ -147,8 +152,6 @@ func apply(p *strategy.Params, kv string) {
 		p.Edge = x
 	case "skew":
 		p.Skew = x
-	case "rho":
-		p.Rho = x
 	case "give":
 		p.Give = x
 	case "band":
@@ -157,8 +160,6 @@ func apply(p *strategy.Params, kv string) {
 		p.TolIn = x
 	case "tolout":
 		p.TolOut = x
-	case "monero":
-		p.Monero = x != 0
 	default:
 		log.Fatalf("unknown parameter %q", k)
 	}
