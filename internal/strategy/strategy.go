@@ -178,6 +178,9 @@ func place(b core.Book, g hl.Market, side core.Side, worst, give float64) float6
 // much on average, and far more when the price runs away.
 func Hedge(m *market.Market, bal core.Balance, g Grids, p Params, lim Limits) *core.Order {
 	x := bal.Delta()
+	if lim.Exit != Stay && bal.HXMR*m.Price() < core.MinOrderUSD+1 {
+		x = bal.Perp // that may be too little to sell, so the last order closes the whole hedge
+	}
 	usd := math.Abs(x) * m.Price()
 	if usd < core.MinOrderUSD+1 || lim.Exit == Stay && usd <= p.Band*p.Budget {
 		return nil
