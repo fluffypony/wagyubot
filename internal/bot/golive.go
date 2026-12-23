@@ -18,6 +18,7 @@ import (
 	"github.com/fluffypony/wagyubot/internal/engine"
 	"github.com/fluffypony/wagyubot/internal/hl"
 	"github.com/fluffypony/wagyubot/internal/live"
+	"github.com/fluffypony/wagyubot/internal/risk"
 	"github.com/fluffypony/wagyubot/internal/store"
 )
 
@@ -365,7 +366,8 @@ func (b *Bot) GoLive(ctx context.Context, budget float64) error {
 		ctl := m.Controls
 		ctl.Budget = budget
 		b.apply(ctl)
-		b.e.Purse.Clear(now)
+		b.e.Purse = risk.New(risk.Issuer{})
+		b.compare(now)
 		b.note(store.Notice, engine.You, "mode", fmt.Sprintf("Live with %.0f dollars on %s. On the first day the bot uses %.0f of that.", budget, short(k.Account), first(budget)))
 		if err := b.plug(); err != nil {
 			b.trouble = err.Error()
@@ -420,12 +422,12 @@ func (b *Bot) GoPaper(ctx context.Context, sure bool) error {
 			}
 		}
 		_ = os.Remove(b.keyPath())
-		now := b.now()
 		m := &b.mem
 		m.Mode, m.Account, m.KeyEnds, m.LiveAt, m.Since = Paper, "", 0, 0, m.Born
 		b.trouble = ""
 		b.e.Main, b.e.Live = b.paper, false
-		b.e.Purse.Clear(now)
+		b.e.Purse = risk.New(risk.Issuer{})
+		b.compare(b.now())
 		b.lift(engine.You)
 		b.follow("")
 		b.note(store.Notice, engine.You, "mode", "Back to paper money. The bot has deleted its key.")

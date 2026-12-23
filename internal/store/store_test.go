@@ -163,7 +163,7 @@ func TestPointsAreThinned(t *testing.T) {
 	for i := int64(0); i < 20*1440; i += 5 {
 		s.AddPoint(Point{Time: i * minute, Mode: "paper", Profit: float64(i)})
 	}
-	s.AddPoint(Point{Time: now, Mode: "live", Profit: -1})
+	s.AddPoint(Point{Time: (20*1440 - 5) * minute, Mode: "live", Profit: -1}) // the same minute as the last one
 	s.Flush()
 	p, err := s.Points(ctx, "paper", now-86_400_000, now, 100)
 	if err != nil || len(p) < 90 || len(p) > 110 {
@@ -174,11 +174,13 @@ func TestPointsAreThinned(t *testing.T) {
 			t.Fatal("not in order")
 		}
 	}
-	if v, _, ok := s.ProfitAt("paper", 1003*minute); !ok || v != 1000 {
-		t.Fatal(v, ok)
-	}
-	if _, _, ok := s.ProfitAt("live", 5); ok {
-		t.Fatal("there was no live account then")
+	for _, c := range []struct {
+		mode             string
+		began, at, wants int64
+	}{{"paper", 0, 1003, 1000}, {"paper", 1002, 1003, 0}, {"live", 0, 5, 0}, {"live", 0, 20 * 1440, -1}} {
+		if v := s.ProfitAt(c.mode, c.began*minute, c.at*minute); v != float64(c.wants) {
+			t.Fatalf("%+v: %v", c, v)
+		}
 	}
 	s.Thin(now)
 	s.Flush()

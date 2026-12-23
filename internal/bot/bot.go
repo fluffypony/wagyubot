@@ -497,14 +497,8 @@ func (b *Bot) everyMinute(now int64) {
 			v.Fees, v.Seen, v.Latency = b.mem.Fees, seen, seen+100
 		}
 	}
-	if m := b.e.Market; m.Problem() == "" && b.e.Main.Venue.Ready() {
-		profit := b.e.Main.Score.Profit(b.e.Main.Equity(m))
-		worth := b.paper.Score.Profit(b.paper.Equity(m)) - b.alone.Score.Profit(b.alone.Equity(m))
-		b.store.AddPoint(store.Point{Time: now / minute * minute, Mode: b.mem.Mode, Profit: profit, Alone: profit - worth,
-			XMR: m.Price(), Premium: m.Fast, Held: b.e.Main.Venue.Balance().HXMR * m.Worth()})
-	}
-	b.dayAgo, _, _ = b.store.ProfitAt(b.mem.Mode, now-day)
-	b.weekAgo, _, _ = b.store.ProfitAt(b.mem.Mode, now-7*day)
+	b.record(now)
+	b.compare(now)
 	// Once a day the agent tells the user how it goes.
 	if t := time.UnixMilli(now); b.mem.Harness != "" && t.Hour() >= 9 && b.mem.Reported != t.Format(time.DateOnly) {
 		if b.wake("Write the daily report.") {
@@ -530,6 +524,32 @@ func (b *Bot) everyMinute(now int64) {
 
 // first is how much of the budget a live account uses on its first day.
 func first(budget float64) float64 { return math.Max(budget/4, math.Min(budget, engine.MinBudget)) }
+// record adds this minute to the history. The paper account goes on beside a live one,
+// so its history does too.
+func (b *Bot) record(now int64) {
+	m := b.e.Market
+	if m.Problem() != "" {
+		return
+	}
+	worth := b.paper.Score.Profit(b.paper.Equity(m)) - b.alone.Score.Profit(b.alone.Equity(m))
+	add := func(mode string, t *engine.Trader) {
+		profit := t.Score.Profit(t.Equity(m))
+		b.store.AddPoint(store.Point{Time: now / minute * minute, Mode: mode, Profit: profit, Alone: profit - worth,
+			XMR: m.Price(), Premium: m.Fast, Held: t.Venue.Balance().HXMR * m.Worth()})
+	}
+	add(Paper, b.paper)
+	if b.acc != nil && b.acc.Ready() {
+		add(Live, b.e.Main)
+	}
+}
+
+// compare looks up what the profit was a day and a week ago. Before the books of this
+// mode began there was none.
+func (b *Bot) compare(now int64) {
+	b.dayAgo = b.store.ProfitAt(b.mem.Mode, b.mem.Since, now-day)
+	b.weekAgo = b.store.ProfitAt(b.mem.Mode, b.mem.Since, now-7*day)
+}
+
 
 // budget keeps the accounts at the size that the user set, or less when the live
 // account is smaller than that.

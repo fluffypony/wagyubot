@@ -31,7 +31,8 @@ CREATE INDEX IF NOT EXISTS fills_time ON fills (time);
 CREATE TABLE IF NOT EXISTS journal (
 	id INTEGER PRIMARY KEY, time INTEGER NOT NULL, level INTEGER NOT NULL, who TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS points (
-	time INTEGER PRIMARY KEY, mode TEXT NOT NULL, profit REAL NOT NULL, alone REAL NOT NULL, xmr REAL NOT NULL, premium REAL NOT NULL, held REAL NOT NULL);
+	time INTEGER NOT NULL, mode TEXT NOT NULL, profit REAL NOT NULL, alone REAL NOT NULL, xmr REAL NOT NULL, premium REAL NOT NULL, held REAL NOT NULL,
+	PRIMARY KEY (mode, time)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS news (
 	id TEXT PRIMARY KEY, time INTEGER NOT NULL, seen INTEGER NOT NULL, source TEXT NOT NULL, tier INTEGER NOT NULL, title TEXT NOT NULL,
 	url TEXT NOT NULL, kind TEXT NOT NULL, weight INTEGER NOT NULL, did TEXT NOT NULL, verdict TEXT NOT NULL, note TEXT NOT NULL) WITHOUT ROWID;
@@ -347,13 +348,14 @@ func (s *Store) Points(ctx context.Context, mode string, since, now int64, n int
 	return query(ctx, s, func(r *sql.Rows) (p Point, err error) {
 		err = r.Scan(&p.Time, &p.Mode, &p.Profit, &p.Alone, &p.XMR, &p.Premium, &p.Held)
 		return
-	}, `SELECT p.* FROM points p JOIN (SELECT max(time) AS t FROM points WHERE mode = ? AND time >= ? GROUP BY time / ?) ON p.time = t ORDER BY p.time`, mode, since, step)
+	}, `SELECT * FROM points WHERE mode = ?1 AND time IN (SELECT max(time) FROM points WHERE mode = ?1 AND time >= ?2 GROUP BY time / ?3) ORDER BY time`, mode, since, step)
 }
 
-// ProfitAt is the profit of a mode at a time, from the last minute before it.
-func (s *Store) ProfitAt(mode string, at int64) (profit, alone float64, ok bool) {
-	err := s.db.QueryRow(`SELECT profit, alone FROM points WHERE mode = ? AND time <= ? ORDER BY time DESC LIMIT 1`, mode, at).Scan(&profit, &alone)
-	return profit, alone, err == nil
+// ProfitAt is the profit of a mode at a time, from the last minute before it. It is 0
+// when there is none since the books began.
+func (s *Store) ProfitAt(mode string, began, at int64) (profit float64) {
+	_ = s.db.QueryRow(`SELECT profit FROM points WHERE mode = ? AND time BETWEEN ? AND ? ORDER BY time DESC LIMIT 1`, mode, began, at).Scan(&profit)
+	return profit
 }
 
 // Thin keeps one point an hour of what is older than two weeks, and forgets news
