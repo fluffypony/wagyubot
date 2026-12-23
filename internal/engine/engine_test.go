@@ -75,6 +75,22 @@ func (w *world) run(seconds int, step func()) {
 	}
 }
 
+func TestAClockThatIsSetBackStopsNothing(t *testing.T) {
+	a := account("a", 1, Steady)
+	w := newWorld(1, a)
+	w.run(1200, nil)
+	w.e.last += 600_000 // it made the last decision while the clock was wrong
+	n, last := 0, w.e.last
+	w.run(60, func() {
+		if w.e.last != last {
+			n, last = n+1, w.e.last
+		}
+	})
+	if n < 59 || len(a.Venue.Open()) == 0 {
+		t.Fatalf("decided in %d of 60 seconds, %d orders", n, len(a.Venue.Open()))
+	}
+}
+
 func TestLedgerExplainsEveryCent(t *testing.T) {
 	p := Steady
 	p.Edge = 3

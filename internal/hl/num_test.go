@@ -89,16 +89,21 @@ func TestOneErrorForTheWholeBatch(t *testing.T) {
 }
 
 func TestClockFollowsTheExchange(t *testing.T) {
-	var c Client
-	sent := time.Now()
+	c := NewClient("")
+	sent := c.here()
 	date := func(d time.Duration) string { return sent.Add(d).UTC().Format(http.TimeFormat) }
 	c.learnClock(date(90*time.Second), sent)
-	if a := c.Ahead(); a < 88*time.Second || a > 92*time.Second {
-		t.Fatalf("ahead by %v, want 90 s", a)
+	was := c.ahead.Load()
+	if was < 88_000 || was > 92_000 {
+		t.Fatalf("ahead by %d ms, want 90 s", was)
 	}
 	c.learnClock("nonsense", sent)
+	c.learnClock(date(91*time.Second), sent)
+	if now := c.ahead.Load(); now != was {
+		t.Fatalf("a second of rounding is no difference: %d, and before %d", now, was)
+	}
 	c.learnClock(date(0), sent)
-	if c.Ahead() != 0 {
-		t.Fatalf("a second of rounding is no difference: %v", c.Ahead())
+	if now := c.ahead.Load(); now < -1000 || now > 1000 {
+		t.Fatalf("still %d ms off", now)
 	}
 }

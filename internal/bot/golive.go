@@ -181,7 +181,7 @@ func (b *Bot) Approval(ctx context.Context, addr string, chainID uint64) (json.R
 	}
 	var tail [2]byte
 	_, _ = rand.Read(tail[:])
-	at := b.client.Now().UnixMilli()
+	at := b.now()
 	p := &approval{account: addr, key: key, ends: at + keyLife}
 	// Everybody can read this name, so it does not say what runs here.
 	p.name = "desk-" + hex.EncodeToString(tail[:])
@@ -355,11 +355,10 @@ func (b *Bot) GoLive(ctx context.Context, budget float64) error {
 		return fmt.Errorf("cannot set the leverage: %w", err)
 	}
 	return b.do(ctx, func() error {
-		now := time.Now().UnixMilli()
+		now := b.now()
 		m := &b.mem
 		m.Mode, m.Account, m.Since, m.LiveAt, m.KeyEnds = Live, k.Account, now, now, k.Ends
-		at := b.client.Now().UnixMilli()
-		m.LiveBooks, m.LiveUpTo = engine.Saved{}, live.Memory{Since: at, Paid: at}
+		m.LiveBooks, m.LiveUpTo = engine.Saved{}, live.Memory{Since: now, Paid: now}
 		ctl := m.Controls
 		ctl.Budget = budget
 		b.apply(ctl)
@@ -391,7 +390,7 @@ func (b *Bot) GoPaper(ctx context.Context) error {
 			b.pull()
 		}
 		_ = os.Remove(b.keyPath())
-		now := time.Now().UnixMilli()
+		now := b.now()
 		m := &b.mem
 		m.Mode, m.Account, m.KeyEnds, m.LiveAt, m.Since = Paper, "", 0, 0, m.Born
 		b.trouble = ""
@@ -428,7 +427,7 @@ func (b *Bot) plug() error {
 		t.Load(b.mem.LiveBooks)
 	}
 	t.Mark = mark
-	t.StartAt(uint64(time.Now().UnixMilli()))
+	t.StartAt(uint64(b.now()))
 	t.Bound, t.Supervised, t.Follows = true, true, true
 	b.e.Main, b.e.Live = t, true
 	b.e.Traders = append([]*engine.Trader{t}, b.papers()...)

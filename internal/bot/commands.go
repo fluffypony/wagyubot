@@ -7,7 +7,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -68,7 +67,7 @@ func (b *Bot) apply(c engine.Controls) {
 	}
 	if b.e.Market.Problem() == "" {
 		b.scale = 0 // forget the old size
-		b.budget(time.Now().UnixMilli())
+		b.budget(b.now())
 	}
 }
 
@@ -121,7 +120,7 @@ func (b *Bot) Clear(ctx context.Context) error {
 		if n == 0 {
 			return nil
 		}
-		now := time.Now().UnixMilli()
+		now := b.now()
 		b.e.Guard.Clear(now)
 		b.e.Purse.Clear(now)
 		// The loss limits count from here, or the same alarm would come straight back.
@@ -138,7 +137,7 @@ func (b *Bot) Clear(ctx context.Context) error {
 // replaces its last one.
 func (b *Bot) Hold(ctx context.Context, who, kind string, minutes int, why string) (l Limit, err error) {
 	err = b.do(ctx, func() error {
-		now := time.Now().UnixMilli()
+		now := b.now()
 		length := int64(minutes) * minute
 		why = Plain(why, 300)
 		switch {
@@ -189,7 +188,7 @@ func (b *Bot) Release(ctx context.Context, who string, id int64) error {
 // hold adds a hold. It runs in the loop.
 func (b *Bot) hold(from, kind string, until int64, text, news string) engine.Hold {
 	b.mem.HoldID++
-	h := engine.Hold{ID: b.mem.HoldID, From: from, Kind: kind, Text: text, News: news, Limits: kinds[kind], Since: time.Now().UnixMilli(), Until: until}
+	h := engine.Hold{ID: b.mem.HoldID, From: from, Kind: kind, Text: text, News: news, Limits: kinds[kind], Since: b.now(), Until: until}
 	b.e.Holds = append(b.e.Holds, h)
 	return h
 }
@@ -221,7 +220,7 @@ func (b *Bot) Report(ctx context.Context, who, text string, urgent bool) error {
 // Seen notes that an agent used the bot.
 func (b *Bot) Seen(ctx context.Context, name string) {
 	_ = b.do(ctx, func() error {
-		now := time.Now().UnixMilli()
+		now := b.now()
 		c := &b.caller
 		if name = Plain(name, 40); name != "" {
 			c.name = name
@@ -328,7 +327,7 @@ func (b *Bot) SetHarness(ctx context.Context, id string) error {
 // wake starts the user's agent, if the user wants that and it did not just run. The
 // reason never contains text from outside.
 func (b *Bot) wake(reason string) bool {
-	now := time.Now().UnixMilli()
+	now := b.now()
 	b.mem.WokenAt = slices.DeleteFunc(b.mem.WokenAt, func(t int64) bool { return t < now-day })
 	n := len(b.mem.WokenAt)
 	if b.opt.Wake == nil || b.mem.Harness == "" || n >= wakeMost || n > 0 && now-b.mem.WokenAt[n-1] < wakeEvery {

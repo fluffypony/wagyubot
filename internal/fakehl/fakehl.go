@@ -69,6 +69,7 @@ type Exchange struct {
 	mid    map[string]float64
 	half   map[string]float64 // half spread as a fraction
 	nonces map[string][]uint64
+	ahead  time.Duration
 	last   int64
 	id     int64
 	subs   map[*client]bool
@@ -101,7 +102,13 @@ func New(seed uint64) *Exchange {
 	mux.HandleFunc("POST /info", e.info)
 	mux.HandleFunc("POST /exchange", e.exchange)
 	mux.HandleFunc("/ws", e.ws)
-	e.Server = httptest.NewServer(mux)
+	e.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		e.mu.Lock()
+		now := e.clock()
+		e.mu.Unlock()
+		w.Header().Set("Date", now.UTC().Format(http.TimeFormat))
+		mux.ServeHTTP(w, r)
+	}))
 	return e
 }
 
@@ -113,6 +120,13 @@ func (e *Exchange) SetChaos(c Chaos) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.chaos = c
+}
+
+// SetClock sets the exchange's clock ahead of this computer's, or behind it.
+func (e *Exchange) SetClock(ahead time.Duration) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.ahead, e.last = ahead, 0
 }
 
 // AddUser opens an account with an approved API wallet.
@@ -139,9 +153,11 @@ func (e *Exchange) Mid(coin string) float64 {
 }
 
 func (e *Exchange) now() int64 {
-	e.last = max(e.last+1, time.Now().UnixMilli())
+	e.last = max(e.last+1, e.clock().UnixMilli())
 	return e.last
 }
+
+func (e *Exchange) clock() time.Time { return time.Now().Add(e.ahead) }
 
 func (e *Exchange) next() int64 { e.id++; return e.id }
 
@@ -459,12 +475,12 @@ func (e *Exchange) info(w http.ResponseWriter, r *http.Request) {
 	case "extraAgents":
 		rows := []any{}
 		for x := range a.Agents {
-			rows = append(rows, map[string]any{"name": "WagyuBot", "address": x, "validUntil": time.Now().Add(1000 * time.Hour).UnixMilli()})
+			rows = append(rows, map[string]any{"name": "WagyuBot", "address": x, "validUntil": e.clock().Add(1000 * time.Hour).UnixMilli()})
 		}
 		out = rows
 	case "candleSnapshot":
 		rows := []any{}
-		end := time.Now().UnixMilli() / 60_000 * 60_000
+		end := e.clock().UnixMilli() / 60_000 * 60_000
 		for t := max(q.Req.StartTime/60_000*60_000, end-300*60_000); t < end; t += 60_000 {
 			px := e.mid[q.Req.Coin]
 			if q.Req.Coin == core.HXMR {
@@ -473,6 +489,8 @@ func (e *Exchange) info(w http.ResponseWriter, r *http.Request) {
 			rows = append(rows, map[string]any{"t": t, "T": t + 59_999, "o": num(px), "h": num(px), "l": num(px), "c": num(px), "v": "1"})
 		}
 		out = rows
+	case "exchangeStatus":
+		out = map[string]any{"time": e.now(), "specialStatuses": nil}
 	default:
 		http.Error(w, "unknown type "+q.Type, http.StatusUnprocessableEntity)
 		return
@@ -569,7 +587,7 @@ func (e *Exchange) act(raw json.RawMessage, nonce, expires uint64, sig hl.Signat
 		u.Agents[strings.ToLower(ap.AgentAddress)] = true
 		return nil, nil
 	}
-	now := uint64(time.Now().UnixMilli())
+	now := uint64(e.clock().UnixMilli())
 	if expires != 0 && now > expires {
 		return nil, fmt.Errorf("Action expired")
 	}

@@ -98,7 +98,8 @@ func (e *Engine) Apply(now int64, events []core.Event) {
 			}
 		}
 	}
-	if now-e.last < decideEvery {
+	// A negative difference means that the clock was corrected. That must not stop us.
+	if d := now - e.last; d >= 0 && d < decideEvery {
 		return
 	}
 	e.last = now

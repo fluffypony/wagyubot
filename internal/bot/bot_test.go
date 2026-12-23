@@ -223,6 +223,27 @@ func TestControls(t *testing.T) {
 	}))
 }
 
+// Everything runs on the exchange's clock, so it does not matter what this computer
+// believes. After it slept, the exchange seems to have jumped ahead.
+func TestAWrongClock(t *testing.T) {
+	x := exchange(t)
+	x.SetClock(-10 * time.Minute)
+	r := run(t, x, t.TempDir())
+	near := func(want time.Duration) func(*State) bool {
+		return func(s *State) bool {
+			off := time.Duration(s.Time-time.Now().UnixMilli())*time.Millisecond - want
+			return trading(s) && off.Abs() < 3*time.Second
+		}
+	}
+	r.until("orders by the exchange's clock", near(-10*time.Minute))
+	since := r.b.State().Since
+	if d := time.Until(time.UnixMilli(since)) + 10*time.Minute; d.Abs() > 20*time.Second {
+		t.Fatalf("the first start is noted %v off", d)
+	}
+	x.SetClock(time.Hour)
+	r.until("orders after a sleep", near(time.Hour))
+}
+
 func TestRestart(t *testing.T) {
 	x, dir := exchange(t), t.TempDir()
 	r := run(t, x, dir)

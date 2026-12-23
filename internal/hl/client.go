@@ -42,34 +42,45 @@ type Client struct {
 	URL  string
 	HTTP *http.Client
 
+	began time.Time    // when it was made, on this computer's clock
 	ahead atomic.Int64 // how far the exchange's clock is ahead of ours, ms
 }
 
 // Now is the time on the exchange's clock, as far as we can tell. The exchange judges
 // our orders by its own clock, and computers are sometimes minutes off.
-func (c *Client) Now() time.Time { return time.Now().Add(c.Ahead()) }
+func (c *Client) Now() time.Time {
+	return c.here().Add(time.Duration(c.ahead.Load()) * time.Millisecond)
+}
 
-// Ahead is how far the exchange's clock is ahead of this computer's.
-func (c *Client) Ahead() time.Duration { return time.Duration(c.ahead.Load()) * time.Millisecond }
+// here is this computer's time. It looks at the clock only once and then counts what
+// passes, so it goes on evenly when somebody sets the clock. It stands still while the
+// computer sleeps; the next answer of the exchange repairs that.
+func (c *Client) here() time.Time { return c.began.Add(time.Since(c.began)) }
 
 // learnClock reads the Date header, which has full seconds only. Small differences
-// are delay and rounding, and are ignored.
+// from what we know are delay and rounding, and are ignored, so that our clock does
+// not jump about.
 func (c *Client) learnClock(date string, sent time.Time) {
 	at, err := http.ParseTime(date)
 	if err != nil {
 		return
 	}
-	middle := sent.Add(time.Since(sent) / 2)
-	off := at.Add(500 * time.Millisecond).Sub(middle).Milliseconds()
-	if off > -2000 && off < 2000 {
-		off = 0
+	middle := sent.Add(c.here().Sub(sent) / 2)
+	off := at.Add(500*time.Millisecond).UnixMilli() - middle.UnixMilli()
+	if d := off - c.ahead.Load(); d < -2000 || d > 2000 {
+		c.ahead.Store(off)
 	}
-	c.ahead.Store(off)
+}
+
+// AskTime asks the exchange something small, only to learn what time it is there.
+func (c *Client) AskTime(ctx context.Context) error {
+	var status any
+	return c.info(ctx, &status, "exchangeStatus")
 }
 
 // NewClient returns a client for a base URL such as MainnetURL.
 func NewClient(url string) *Client {
-	return &Client{URL: url, HTTP: &http.Client{Timeout: 10 * time.Second}}
+	return &Client{URL: url, HTTP: &http.Client{Timeout: 10 * time.Second}, began: time.Now()}
 }
 
 // Mainnet reports whether signatures must target mainnet.
@@ -88,7 +99,7 @@ func (c *Client) post(ctx context.Context, path string, body, out any) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	sent := time.Now()
+	sent := c.here()
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return err

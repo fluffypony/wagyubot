@@ -101,7 +101,7 @@ type memory struct {
 	// The live account.
 	Account   string       `json:"account"`
 	KeyEnds   int64        `json:"keyEnds"`
-	LiveAt    int64        `json:"liveAt"`    // when it began to trade
+	LiveAt    int64        `json:"liveAt"` // when it began to trade
 	LiveUpTo  live.Memory  `json:"liveUpTo"`
 	LiveBooks engine.Saved `json:"liveBooks"`
 }
@@ -121,6 +121,7 @@ type Bot struct {
 	cmds  chan func()
 	ready chan struct{} // closed once the loop runs
 	state atomic.Pointer[State]
+	timed atomic.Bool // the bot is asking for the time
 
 	mu       sync.Mutex
 	watchers map[chan struct{}]bool // told about every new state
@@ -142,6 +143,7 @@ type Bot struct {
 	lastSec   int64
 	lastMin   int64
 	lag       float64 // ms from the exchange to us
+	bookAt    int64   // the last book that this was measured with
 	dayAgo    float64 // profit then
 	weekAgo   float64
 	alarms    map[string]risk.Alarm
@@ -183,9 +185,9 @@ func New(opt Options) (*Bot, error) {
 		db.Close()
 		return nil, fmt.Errorf("the bot's memory is damaged: %w", err)
 	}
-	now := time.Now().UnixMilli()
+	now := b.now()
 	if b.mem.Mode == "" {
-		b.mem = memory{Mode: Paper, Since: now, Born: now, Controls: engine.Defaults, Fees: core.BaseFees, Secret: make([]byte, 32)}
+		b.mem = memory{Mode: Paper, Controls: engine.Defaults, Fees: core.BaseFees, Secret: make([]byte, 32)}
 		_, _ = rand.Read(b.mem.Secret)
 	}
 	if b.mem.Twins == nil {
@@ -203,8 +205,13 @@ func realFeeds(ctx context.Context, b *Bot, user string) {
 	go feed.Signers(ctx, b.client, risk.Wagyu.Reserve, b.Put)
 }
 
-// Put hands the bot one raw message.
+// now is the time on the exchange's clock, in Unix ms. All times in the bot are on it,
+// because everything it trades on is, and this computer's clock may be wrong.
+func (b *Bot) now() int64 { return b.client.Now().UnixMilli() }
+
+// Put hands the bot one raw message that arrived just now.
 func (b *Bot) Put(r feed.Raw) {
+	r.T = b.now()
 	select {
 	case b.in <- r:
 	case <-b.done():
@@ -226,6 +233,10 @@ func (b *Bot) Run(ctx context.Context) error {
 	defer b.store.Close()
 	if err := b.markets(ctx); err != nil {
 		return err
+	}
+	if b.mem.Born == 0 { // the first start; only now do we know the time
+		b.mem.Born = b.now()
+		b.mem.Since = b.mem.Born
 	}
 	b.assemble()
 	loop, stop := context.WithCancel(ctx)
@@ -258,8 +269,8 @@ func (b *Bot) Run(ctx context.Context) error {
 			b.step(r)
 		case f := <-b.cmds:
 			f()
-		case t := <-tick.C:
-			now := t.UnixMilli()
+		case <-tick.C:
+			now := b.now()
 			b.step(feed.Raw{T: now, Src: "tick"})
 			b.routine(now)
 		}
@@ -298,7 +309,7 @@ func (b *Bot) grids() strategy.Grids { return strategy.Grids{Spot: b.mem.Spot, P
 
 // fresh says whether what the market model learned before is still true.
 func (b *Bot) fresh() bool {
-	return b.mem.Market.Samples > 30 && time.Now().UnixMilli()-b.mem.Market.At < 6*hour
+	return b.mem.Market.Samples > 30 && b.now()-b.mem.Market.At < 6*hour
 }
 
 // learn reads recent history until it succeeds.
@@ -393,7 +404,7 @@ func (b *Bot) twin(name string, id byte, p strategy.Params) *engine.Trader {
 	if ok {
 		t.Load(old.Books)
 	}
-	t.StartAt(uint64(time.Now().UnixMilli()))
+	t.StartAt(uint64(b.now()))
 	return t
 }
 
@@ -411,12 +422,25 @@ func (b *Bot) measure(r feed.Raw) {
 		return
 	}
 	at := b.e.Market.Perp.Time
-	if at == 0 {
+	if at == b.bookAt { // the message was about the other market
 		return
 	}
-	d := float64(r.T + b.client.Ahead().Milliseconds() - at)
-	if d > 0 && d < 5*second {
+	b.bookAt = at
+	d := float64(r.T - at)
+	switch {
+	case d > 0 && d < 5*second:
 		b.lag += (d - b.lag) * 0.01
+	case (d < -second || d > 10*second) && b.timed.CompareAndSwap(false, true):
+		// Either the line is slow or this computer slept. Ask the exchange.
+		go func() {
+			ask, stop := context.WithTimeout(b.ctx, 10*time.Second)
+			defer stop()
+			if err := b.client.AskTime(ask); err != nil {
+				slog.Warn("cannot ask for the time", "err", err)
+			}
+			<-ask.Done() // not again before that
+			b.timed.Store(false)
+		}()
 	}
 }
 
@@ -555,7 +579,7 @@ func (b *Bot) quit() {
 
 // note writes a line in the journal.
 func (b *Bot) note(l store.Level, who, kind, text string) {
-	e := b.store.Log(store.Entry{Time: time.Now().UnixMilli(), Level: l, Who: who, Kind: kind, Text: text})
+	e := b.store.Log(store.Entry{Time: b.now(), Level: l, Who: who, Kind: kind, Text: text})
 	b.latest = e.ID
 	if l == store.Urgent && b.opt.Alert != nil {
 		go b.opt.Alert(text)
@@ -676,7 +700,7 @@ func (b *Bot) do(ctx context.Context, f func() error) error {
 	select {
 	case b.cmds <- func() {
 		err := f()
-		b.publish(time.Now().UnixMilli())
+		b.publish(b.now())
 		res <- err
 	}:
 		return <-res

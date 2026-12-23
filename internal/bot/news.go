@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/fluffypony/wagyubot/internal/engine"
 	"github.com/fluffypony/wagyubot/internal/store"
@@ -69,7 +68,7 @@ const (
 // React stores news and acts on them.
 func (b *Bot) React(ctx context.Context, items []store.News) error {
 	return b.do(ctx, func() error {
-		now := time.Now().UnixMilli()
+		now := b.now()
 		for _, n := range items {
 			n.Title = Plain(n.Title, 200)
 			n.Seen = now
@@ -133,7 +132,7 @@ func (b *Bot) Judge(ctx context.Context, who, id, verdict, note string) (result 
 		if err != nil {
 			return err
 		}
-		now := time.Now().UnixMilli()
+		now := b.now()
 		i := slices.IndexFunc(b.e.Holds, func(h engine.Hold) bool { return h.News == id })
 		switch verdict {
 		case Harmless:
