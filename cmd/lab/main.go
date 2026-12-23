@@ -36,6 +36,7 @@ func main() {
 	guard := flag.Bool("guard", true, "apply the safety rules")
 	adapt := flag.Bool("adapt", false, "add an account that follows the edge ladder")
 	short := flag.Bool("short", false, "print only the result of each account")
+	used := flag.Int64("used", 0, "actions that each account has used before the start")
 	each := flag.Duration("each", 0, "print the result of every such period, for example 24h")
 	flag.Parse()
 	for kv := range strings.SplitSeq(*set, ",") {
@@ -46,6 +47,7 @@ func main() {
 	e := engine.New()
 	account := func(usd float64) *paper.Account {
 		a := paper.New(usd, core.BaseFees, *latency)
+		a.Load(paper.Saved{Balance: a.Bal, Used: *used})
 		a.Drawn = *dir != ""
 		return a
 	}
