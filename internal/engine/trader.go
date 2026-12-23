@@ -26,6 +26,8 @@ type Venue interface {
 	Quota() int64
 	// FundingPaid is the funding received since the start, in USD.
 	FundingPaid() float64
+	// Ready is false while the state of the account is not certain. Then nothing is sent.
+	Ready() bool
 }
 
 const (
@@ -45,9 +47,13 @@ type Trader struct {
 	Params strategy.Params
 	Venue  Venue
 	Ledger Ledger
+	Score  Score
 	Quotes strategy.Quotes // the thinking behind the current orders
+	Limits strategy.Limits // what held it back at the last decision
 	// Supervised traders follow the limits that the agent and the news set.
 	Supervised bool
+	// Follows makes the trader use the distance that the ladder finds best.
+	Follows bool
 
 	grids strategy.Grids
 	id    byte
@@ -69,6 +75,10 @@ func NewTrader(name string, id byte, p strategy.Params, v Venue, g strategy.Grid
 	return &Trader{Name: name, id: id, Params: p, Venue: v, grids: g, tol: 1, balance: v.Balance()}
 }
 
+// StartAt sets where the numbering of orders begins, so that no order ID is ever
+// used twice, also after a restart.
+func (t *Trader) StartAt(seq uint64) { t.seq = seq }
+
 // Equity is what the account is worth now.
 func (t *Trader) Equity(m *market.Market) float64 {
 	return t.Venue.Balance().Equity(m.Fair(), m.Price())
@@ -76,7 +86,11 @@ func (t *Trader) Equity(m *market.Market) float64 {
 
 // Handle shows an event to the account and books the results. It returns our fills.
 func (t *Trader) Handle(now int64, m *market.Market, ev core.Event) []core.Fill {
+	if m.Price() == 0 {
+		return nil // nothing can be valued yet
+	}
 	t.Ledger.Mark(t.balance, m.Fair(), m.Price())
+	before, earned := t.balance.Equity(m.Fair(), m.Price()), t.Ledger.Total()
 	var fills []core.Fill
 	for _, r := range t.Venue.Handle(now, ev) {
 		if f, ok := r.(core.FillEvent); ok {
@@ -88,6 +102,14 @@ func (t *Trader) Handle(now int64, m *market.Market, ev core.Event) []core.Fill 
 	if paid := t.Venue.FundingPaid(); paid != t.funding {
 		t.Ledger.Funding += paid - t.funding
 		t.funding = paid
+	}
+	if t.Score.USD == 0 && t.Venue.Ready() { // the first money
+		t.Score.Deposit(t.Equity(m)-t.Ledger.Total(), m.Price())
+	} else if _, ok := ev.(core.AccountEvent); ok {
+		// What trading does not explain came from outside: a deposit, a withdrawal or
+		// a trade that somebody made by hand.
+		moved := t.Equity(m) - before - (t.Ledger.Total() - earned)
+		t.Score.Deposit(moved, m.Price())
 	}
 	return fills
 }
@@ -106,6 +128,10 @@ const (
 
 // Decide compares the orders we want with the orders we have and sends the difference.
 func (t *Trader) Decide(now int64, m *market.Market, lim strategy.Limits) {
+	t.Limits = lim
+	if !t.Venue.Ready() {
+		return
+	}
 	t.governor(now)
 	open := t.Venue.Open()
 	bal := t.Venue.Balance()

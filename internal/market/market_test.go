@@ -2,6 +2,7 @@ package market
 
 import (
 	"math"
+	"math/rand/v2"
 	"testing"
 
 	"github.com/fluffypony/wagyubot/internal/core"
@@ -66,8 +67,36 @@ func TestSeedFromCandles(t *testing.T) {
 	}
 	m.Apply(1, core.CandlesEvent{Coin: core.XMR, Candles: perp})
 	near(t, "slow", m.Slow, 30, 0.3)
+	if m.Swing() <= 0 {
+		t.Fatal("candles must also teach the swing")
+	}
 	run(m, 200_000, 1, flat(350), flat(10))
 	near(t, "live data must not overwrite what history taught", m.Slow, 30, 0.3)
+}
+
+func TestSwingFromCandles(t *testing.T) {
+	r := rand.New(rand.NewPCG(5, 6))
+	var spot, perp []core.Candle
+	truth := New()
+	truth.Seed(0)
+	prem := 0.0
+	for i := range int64(2000) { // the premium wanders; candles see its last trade, on either side of the spread
+		prem = prem*0.97 + r.NormFloat64()*8
+		perp = append(perp, core.Candle{Time: i * 60_000, Close: 350, Volume: 1})
+		spot = append(spot, core.Candle{Time: i * 60_000, Close: 350 * (1 + (prem+float64(1-2*r.IntN(2))*6)/1e4), Volume: float64(r.IntN(2))})
+		run(truth, 1_000_000+i*60, 60, flat(350), flat(prem))
+	}
+	m := New()
+	m.Apply(1, core.CandlesEvent{Coin: core.HXMR, Candles: spot})
+	m.Apply(1, core.CandlesEvent{Coin: core.XMR, Candles: perp})
+	if q := m.Swing() / truth.Swing(); q < 0.5 || q > 2 { // a rough guess is all we need for the first hour
+		t.Fatalf("candles say %.1f, the live model says %.1f", m.Swing(), truth.Swing())
+	}
+	again := New()
+	again.Recall(truth.Memory())
+	if again.Swing() != truth.Swing() || again.Slow != truth.Slow {
+		t.Fatal("a restart must remember")
+	}
 }
 
 func TestProblem(t *testing.T) {

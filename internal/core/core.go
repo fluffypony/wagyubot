@@ -145,6 +145,26 @@ func (b *Book) Take(s Side, sz, limit float64) (avg, filled float64) {
 	return cost / filled, filled
 }
 
+// Without returns the book as it would be without one resting order.
+func (b Book) Without(o Order) Book {
+	side := &b.Bids
+	if o.Side == Sell {
+		side = &b.Asks
+	}
+	for i, l := range *side {
+		if !SamePx(l.Px, o.Px) {
+			continue
+		}
+		rest := append([]Level(nil), (*side)[:i]...)
+		if l.Sz -= o.Sz; l.Sz > 1e-9 {
+			rest = append(rest, l)
+		}
+		*side = append(rest, (*side)[i+1:]...)
+		break
+	}
+	return b
+}
+
 // SamePx compares prices that went through float formatting.
 func SamePx(a, b float64) bool { return math.Abs(a-b) < 1e-7*math.Max(1, math.Abs(a)) }
 
@@ -220,15 +240,36 @@ type (
 	TickEvent struct{}
 	// FillEvent is one of our own executions, live or simulated.
 	FillEvent struct{ Fill Fill }
-	// OrderEvent is a change of one of our own live orders.
+	// OrderEvent is a change of one of our own orders.
 	OrderEvent struct {
 		Cloid  string
-		Oid    int64
+		Oid    int64  // a modified order keeps its Cloid and gets a new Oid
 		Status string // "open", "filled", "canceled", "rejected" and variants
 		Left   float64
 	}
-	// BalanceEvent is the account as the exchange sees it.
-	BalanceEvent struct{ Balance Balance }
+	// AnswerEvent is what the exchange said to a batch of our actions. Error is set
+	// when nobody knows what became of the batch.
+	AnswerEvent struct {
+		Orders []OrderAnswer `json:"orders"`
+		Error  string        `json:"error,omitempty"`
+	}
+	// AccountEvent is our whole live account as the exchange sees it, read while none
+	// of our orders were open.
+	AccountEvent struct {
+		Time    int64   `json:"time"` // no fill before this is missing from Balance
+		Balance Balance `json:"balance"`
+		Fees    Fees    `json:"fees"`
+		Quota   int64   `json:"quota"`
+		Fills   []Fill  `json:"fills,omitempty"` // since the last time we looked
+		Funding float64 `json:"funding"`         // USD received since the last time we looked
+		// Check marks a routine look while orders are open; it only compares.
+		Check bool `json:"check,omitempty"`
+	}
+	// FundingEvent is a funding payment to (or, negative, from) our live account.
+	FundingEvent struct {
+		Time int64
+		USD  float64
+	}
 )
 
 func (BookEvent) event()    {}
@@ -245,7 +286,19 @@ func (LinkEvent) event()    {}
 func (TickEvent) event()    {}
 func (FillEvent) event()    {}
 func (OrderEvent) event()   {}
-func (BalanceEvent) event() {}
+func (AnswerEvent) event()  {}
+func (AccountEvent) event() {}
+func (FundingEvent) event() {}
+
+// OrderAnswer is the exchange's answer about one order.
+type OrderAnswer struct {
+	Cloid string `json:"cloid"`
+	Oid   int64  `json:"oid,omitempty"`
+	// Status is "open", "done" (filled at once, or cancelled as asked), "gone" (it had
+	// already been filled or cancelled) or "rejected: why".
+	Status string  `json:"status"`
+	Filled float64 `json:"filled,omitempty"` // size filled at once; the fills themselves come later
+}
 
 // Candle is one bar.
 type Candle struct {
@@ -266,6 +319,7 @@ type Fill struct {
 	// pay their fee in HXMR, so the balance grows by Sz-FeeBase.
 	FeeBase float64 `json:"feeBase,omitempty"`
 	Cloid   string  `json:"cloid,omitempty"`
+	Oid     int64   `json:"oid,omitempty"`
 	ID      int64   `json:"id,omitempty"`
 }
 

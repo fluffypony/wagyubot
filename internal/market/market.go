@@ -163,7 +163,7 @@ func (m *Market) seed() {
 	for _, c := range m.perpCandles {
 		perp[c.Time] = c.Close
 	}
-	var slow float64
+	var slow, fast, variance float64
 	var last int64
 	for _, c := range m.spotCandles {
 		p := perp[c.Time]
@@ -172,19 +172,49 @@ func (m *Market) seed() {
 		}
 		b := core.Bps(c.Close/p - 1)
 		if last == 0 {
-			slow = b
+			slow, fast = b, b
 		} else {
-			slow += (b - slow) * (1 - math.Exp2(-float64(c.Time-last)/slowHalf))
+			minutes := float64(c.Time-last) / 60_000
+			slow += (b - slow) * (1 - math.Exp2(-minutes*60_000/slowHalf))
+			next := fast + (b-fast)/2
+			variance += ((next-fast)*(next-fast)/minutes - variance) * (1 - math.Exp2(-minutes/swingHalf))
+			fast = next
 		}
 		last = c.Time
 	}
-	if last != 0 {
-		m.Slow, m.seeded = slow, true
+	if last == 0 {
+		return
+	}
+	m.Slow, m.seeded = slow, true
+	if m.premN < swingHalf && variance > 0 {
+		m.premVar, m.premN = variance*candleSwing*candleSwing, swingHalf
 	}
 }
 
-// Seed sets the usual premium directly, for restarts and tests.
+// candleSwing corrects a swing that was measured on one-minute candles. Over the 30
+// days before release the real one was 1.3 to 1.7 times as large.
+const candleSwing = 1.5
+
+// Seed sets the usual premium directly, for tests and tapes.
 func (m *Market) Seed(slow float64) { m.Slow, m.seeded = slow, true }
+
+// Memory is what the market model learned, for a restart.
+type Memory struct {
+	At       int64   `json:"at"`
+	Slow     float64 `json:"slow"`
+	Variance float64 `json:"variance"`
+	Samples  int     `json:"samples"`
+}
+
+// Memory returns what the model knows now.
+func (m *Market) Memory() Memory {
+	return Memory{At: m.Now, Slow: m.Slow, Variance: m.premVar, Samples: m.premN}
+}
+
+// Recall takes over an earlier memory. The caller decides whether it is still fresh.
+func (m *Market) Recall(x Memory) {
+	m.Slow, m.seeded, m.premVar, m.premN = x.Slow, true, x.Variance, x.Samples
+}
 
 // swingHalf is the memory of how fast the premium moves, in minutes.
 const swingHalf = 180
