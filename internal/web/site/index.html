@@ -1,1 +1,196 @@
-<!doctype html><meta charset="utf-8"><title>WagyuBot</title><pre id="s"></pre><script src="app.js"></script>
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>WagyuBot</title>
+<link rel="icon" href="brand/mark.svg" type="image/svg+xml">
+<link rel="preload" href="brand/gabarito.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="brand/tokens.css">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body class="loading">
+<noscript><p class="gate">The dashboard needs JavaScript. You can also run <code>wagyubot status</code> in a terminal.</p></noscript>
+
+<div id="locked" class="gate" hidden>
+  <img src="brand/mark.svg" alt="" width="64" height="64">
+  <h1>This browser is not signed in</h1>
+  <p>Run <code>wagyubot</code> in a terminal to open the dashboard.</p>
+</div>
+
+<header class="bar">
+  <div class="wrap">
+    <div class="name"><img src="brand/mark.svg" alt="" width="30" height="30"><span>WagyuBot</span></div>
+    <span id="mode" class="mode"></span>
+    <button id="power" type="button" class="btn" hidden></button>
+  </div>
+</header>
+
+<main class="wrap">
+  <h1 class="sr">WagyuBot dashboard</h1>
+  <p id="announce" class="sr" aria-live="polite"></p>
+  <p id="stale" class="banner stale-note" role="alert" hidden></p>
+
+  <section id="needs" aria-label="Needs you" hidden></section>
+
+  <section class="hero" aria-label="Now">
+    <div class="hero-text">
+      <p class="phase"><span class="dot" id="dot"></span><span id="phase">Connecting</span></p>
+      <p id="headline" class="headline">Connecting to the bot.</p>
+      <div class="profit">
+        <p id="profit" class="figure">&nbsp;</p>
+        <p id="profit-label" class="quiet">&nbsp;</p>
+      </div>
+      <dl class="stats">
+        <div><dt>Last 24 hours</dt><dd id="day">&nbsp;</dd></div>
+        <div><dt>Last 7 days</dt><dd id="week">&nbsp;</dd></div>
+        <div><dt>Account value</dt><dd id="equity">&nbsp;</dd></div>
+      </dl>
+      <p id="hero-note" class="hero-note" hidden></p>
+    </div>
+    <div class="sheet">
+      <canvas id="ink" role="img" aria-label="Ink sheet"></canvas>
+      <p id="ink-empty" class="ink-empty" hidden>Each of your trades drops ink here.</p>
+      <p id="ink-key" class="ink-key" hidden>Each drop is one of your trades: <span class="key buy"></span>bought <span class="key sell"></span>sold</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-history">
+    <div class="head">
+      <h2 id="h-history">Profit over time</h2>
+      <fieldset class="seg" id="range">
+        <legend class="sr">Time span</legend>
+        <label><input type="radio" name="range" value="day" checked><span>Day</span></label>
+        <label><input type="radio" name="range" value="week"><span>Week</span></label>
+        <label><input type="radio" name="range" value="month"><span>Month</span></label>
+        <label><input type="radio" name="range" value="all"><span>All</span></label>
+      </fieldset>
+    </div>
+    <div id="history"></div>
+  </section>
+
+  <section aria-labelledby="h-book">
+    <div class="head"><h2 id="h-book">Where your orders wait</h2></div>
+    <p class="lead">The bot waits below the fair price until someone sells HXMR to it, shorts the same amount of Monero so that the Monero price matters little, and then offers the HXMR above the fair price.</p>
+    <div id="book"></div>
+  </section>
+
+  <div class="pair">
+    <section aria-labelledby="h-parts">
+      <div class="head"><h2 id="h-parts">Where the profit comes from</h2></div>
+      <div id="parts"></div>
+    </section>
+    <section aria-labelledby="h-holds">
+      <div class="head"><h2 id="h-holds">What it holds</h2></div>
+      <dl id="holdings" class="rows"></dl>
+      <h3>Loss limits</h3>
+      <div id="meters"></div>
+      <p id="worst" class="worst"></p>
+    </section>
+  </div>
+
+  <section id="settings" aria-labelledby="h-settings">
+    <div class="head"><h2 id="h-settings">Settings</h2></div>
+    <form id="controls" novalidate>
+      <div class="settings">
+        <div>
+          <label class="field-title" for="budget">Budget</label>
+          <div class="stepper">
+            <button type="button" class="btn" id="less" aria-label="Lower budget">&minus;</button>
+            <div class="money-input"><span aria-hidden="true">$</span><input id="budget" name="budget" type="number" inputmode="numeric" min="100" max="25000" step="any" aria-describedby="budget-note"></div>
+            <button type="button" class="btn" id="more" aria-label="Raise budget">+</button>
+          </div>
+          <p id="budget-note" class="quiet"></p>
+        </div>
+        <fieldset>
+          <legend class="field-title">Risk</legend>
+          <div id="risk" class="choices"></div>
+          <p class="quiet">At the day limit it stops buying. At the total limit it stops buying too, and after half an hour there it sells its HXMR and stops.</p>
+        </fieldset>
+        <fieldset>
+          <legend class="field-title">Attention to news</legend>
+          <div id="news" class="choices"></div>
+          <p class="quiet">News can only make the bot more careful, and only for a limited time.</p>
+        </fieldset>
+      </div>
+      <div id="apply" class="apply" hidden>
+        <p id="apply-note"></p>
+        <button type="button" class="btn" id="undo">Undo</button>
+        <button type="submit" class="btn primary">Apply</button>
+      </div>
+    </form>
+    <p id="paper-back" hidden><button type="button" class="btn" id="to-paper">Back to paper money</button></p>
+
+    <div class="agent">
+      <div>
+        <h3><label for="harness">Your AI agent</label></h3>
+        <p class="quiet">The agent does not trade. It reads the news, looks into alarms and reports to you. The bot can start it by itself when something needs judgement, and once a day.</p>
+        <select id="harness"></select>
+      </div>
+      <div>
+        <h3>What it did</h3>
+        <p id="agent-did"></p>
+        <h3>What the agent and news were worth</h3>
+        <div id="helpers"></div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-limits">
+    <div class="head"><h2 id="h-limits">What holds it back</h2></div>
+    <div id="limits"></div>
+  </section>
+
+  <section aria-labelledby="h-ladder">
+    <div class="head"><h2 id="h-ladder">Which distance pays</h2></div>
+    <p class="lead">Seven paper accounts trade at seven distances from the fair price on live data, and the bot uses the one that has paid best.</p>
+    <div id="ladder"></div>
+  </section>
+
+  <section aria-labelledby="h-record">
+    <div class="head">
+      <h2 id="h-record">Record</h2>
+      <div class="tabs" role="tablist" aria-label="Record">
+        <button type="button" role="tab" id="tab-journal" aria-controls="record" aria-selected="true">Journal</button>
+        <button type="button" role="tab" id="tab-trades" aria-controls="record" aria-selected="false" tabindex="-1">Trades</button>
+        <button type="button" role="tab" id="tab-news" aria-controls="record" aria-selected="false" tabindex="-1">News</button>
+      </div>
+    </div>
+    <fieldset class="seg" id="filter">
+      <legend class="sr">Show</legend>
+      <label><input type="radio" name="level" value="0" checked><span>All</span></label>
+      <label><input type="radio" name="level" value="1"><span>Important</span></label>
+    </fieldset>
+    <div id="record" role="tabpanel" aria-labelledby="tab-journal" tabindex="0"></div>
+    <button type="button" class="btn more" id="load-more" hidden>Show more</button>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p><span id="version"></span><span id="age"></span></p>
+  <p><a href="https://wagyubot.com" target="_blank" rel="noopener noreferrer">User guide at wagyubot.com</a></p>
+  <p>This page can only be opened from this computer.</p>
+</footer>
+
+<p id="toast" class="toast" role="status"></p>
+
+<dialog id="ask" aria-labelledby="ask-title">
+  <form method="dialog">
+    <h2 id="ask-title"></h2>
+    <div id="ask-body"></div>
+    <div id="ask-buttons" class="buttons"></div>
+  </form>
+</dialog>
+
+<dialog id="live" class="wide" aria-labelledby="live-title">
+  <div class="dialog-head">
+    <p class="quiet" id="live-step"></p>
+    <button type="button" class="btn quiet-btn" id="live-close">Cancel</button>
+  </div>
+  <h2 id="live-title" tabindex="-1"></h2>
+  <div id="live-body"></div>
+</dialog>
+</body>
+</html>
