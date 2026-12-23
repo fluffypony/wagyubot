@@ -61,7 +61,7 @@ func start(t *testing.T, seed uint64, p strategy.Params, prepare func(*fakehl.Ex
 	g := strategy.Grids{Spot: x.Spot, Perp: x.Perp}
 	mark := engine.LiveMark([]byte("test"))
 	r.wire = NewWire(ctx, hl.NewClient(x.URL), key, user, g, mark, post)
-	r.acc = New(r.wire, time.Now().UnixMilli())
+	r.acc = New(r.wire, Memory{Since: time.Now().UnixMilli(), Paid: time.Now().UnixMilli()})
 	r.e = engine.New()
 	r.e.Live = true
 	r.e.Market.Recall(market.Memory{Slow: 0, Variance: 4, Samples: 180})
@@ -179,7 +179,7 @@ func TestLiveRestart(t *testing.T) {
 			{Oid: 3, Cloid: "0x11", Coin: core.HXMR, Side: core.Buy, Px: 200, Sz: 0.2, Orig: 0.2}, // not ours
 		}
 	})
-	r.acc.since = before
+	r.acc.since, r.acc.paid = before, before
 	r.e.Holds = []engine.Hold{{From: engine.You, Limits: strategy.Limits{Pause: true}}}
 	r.run(3*time.Second, nil)
 	r.same("after a restart")
@@ -194,6 +194,71 @@ func TestLiveRestart(t *testing.T) {
 	}
 	if r.main.Score.USD < 1000 {
 		t.Fatalf("%+v", r.main.Score)
+	}
+}
+
+// silent is an exchange that takes everything and says nothing.
+type silent struct{ since, paid int64 }
+
+func (*silent) Act([]core.Action)        {}
+func (s *silent) Sync(since, paid int64) { s.since, s.paid = since, paid }
+func (*silent) Check()                   {}
+
+// The exchange tells us again about the last fill that we know and about funding that
+// we may know. Neither may count twice, and what is new must count.
+func TestARestartBooksNothingTwice(t *testing.T) {
+	g := strategy.Grids{Spot: hl.Market{Coin: core.HXMR, SzDecimals: 5, Spot: true}, Perp: hl.Market{Coin: core.XMR, SzDecimals: 3}}
+	prices := func(now int64, px float64) *market.Market {
+		m := market.New()
+		for _, coin := range []string{core.XMR, core.HXMR} {
+			m.Apply(now, core.BookEvent{Coin: coin, Book: core.Book{Time: now, Bids: []core.Level{{Px: px - .01, Sz: 1000}}, Asks: []core.Level{{Px: px + .01, Sz: 1000}}}})
+		}
+		return m
+	}
+	begin := func(now int64, m *market.Market, mem Memory) (*silent, *Account, *engine.Trader) {
+		out := &silent{}
+		a := New(out, mem)
+		tr := engine.NewTrader("live", 1, engine.Steady, a, g)
+		return out, a, tr
+	}
+	const hour = 3_600_000
+	now := int64(1_800_000_000_000)
+	m := prices(now, 400)
+	_, a, tr := begin(now, m, Memory{Since: now - 1000, Paid: now - 1000})
+	tr.Handle(now, m, core.TickEvent{})
+	tr.Handle(now, m, core.AccountEvent{Time: now, Balance: core.Balance{USDC: 1000}})
+	bought := core.Fill{Time: now + 5000, Coin: core.HXMR, Side: core.Buy, Px: 399, Sz: 1, Maker: true, ID: 7, Oid: 9}
+	tr.Handle(now+5000, m, core.FillEvent{Fill: bought})
+	tr.Handle(now+hour, m, core.FundingEvent{Time: now + hour, USD: 0.5})
+	books, mem := tr.Save(), a.Memory()
+
+	// A day later. While the bot was away the price fell by a tenth, a second order was
+	// filled in the same millisecond as the first, and funding was paid once more.
+	now += 24 * hour
+	m = prices(now, 360)
+	out, a, tr := begin(now, m, mem)
+	tr.Load(books)
+	tr.Handle(now, m, core.TickEvent{})
+	if out.since != bought.Time || out.paid != bought.Time-5000+hour {
+		t.Fatalf("asks for fills from %d and funding after %d", out.since, out.paid)
+	}
+	late := bought
+	late.ID, late.Px, late.Sz = 8, 398, 0.5
+	end := core.Balance{USDC: 1000 - 399 - 199 + 0.75, HXMR: 1.5}
+	tr.Handle(now, m, core.AccountEvent{Time: now, Balance: end, Fills: []core.Fill{bought, late}, Funding: 0.25})
+	profit, want := tr.Score.Profit(tr.Equity(m)), end.Equity(360, 360)-1000
+	if math.Abs(profit-want) > 0.01 || math.Abs(tr.Ledger.Total()-want) > 0.01 || tr.Ledger.Fills != 2 || math.Abs(tr.Ledger.Funding-0.75) > 1e-9 {
+		t.Fatalf("profit %.2f, want %.2f; %+v", profit, want, tr.Ledger)
+	}
+
+	// The books are rebuilt a second time in the same run: again nothing is new.
+	a.resync()
+	if out.paid != now {
+		t.Fatalf("asks for funding after %d, but knows it up to %d", out.paid, now)
+	}
+	tr.Handle(now+1, m, core.AccountEvent{Time: now + 1, Balance: end})
+	if tr.Ledger.Fills != 2 || math.Abs(tr.Score.Profit(tr.Equity(m))-want) > 0.01 {
+		t.Fatalf("%+v", tr.Ledger)
 	}
 }
 

@@ -195,10 +195,10 @@ func slotOf(cloid string) byte {
 }
 
 // Sync implements Outbox.
-func (w *Wire) Sync(since int64) {
+func (w *Wire) Sync(since, paid int64) {
 	w.busy.Go(func() {
 		for wait := time.Second; w.ctx.Err() == nil; wait = min(2*wait, 30*time.Second) {
-			e, err := w.sync(since)
+			e, err := w.sync(since, paid)
 			if err == nil {
 				w.say("own.account", e)
 				return
@@ -218,7 +218,7 @@ func (w *Wire) sleep(d time.Duration) {
 	}
 }
 
-func (w *Wire) sync(since int64) (core.AccountEvent, error) {
+func (w *Wire) sync(since, paid int64) (core.AccountEvent, error) {
 	ctx, stop := context.WithTimeout(w.ctx, time.Minute)
 	defer stop()
 	if _, err := w.CancelAll(ctx); err != nil {
@@ -252,9 +252,9 @@ func (w *Wire) sync(since int64) (core.AccountEvent, error) {
 			e.Fills = append(e.Fills, feed.Fill(f))
 		}
 	}
-	paid, err := w.client.FundingSince(ctx, w.account, since+1)
-	for _, f := range paid {
-		if f.Coin == core.XMR {
+	payments, err := w.client.FundingSince(ctx, w.account, paid+1)
+	for _, f := range payments {
+		if f.Coin == core.XMR && f.Time <= e.Time { // a later one is not in the balance yet
 			e.Funding += f.USDC.F()
 		}
 	}

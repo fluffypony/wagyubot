@@ -26,9 +26,9 @@ var (
 type Outbox interface {
 	// Act sends changes of orders. The answer comes back as a core.AnswerEvent.
 	Act(acts []core.Action)
-	// Sync cancels all our orders and then reads the account, looking at fills and
-	// funding after since. The answer is a core.AccountEvent.
-	Sync(since int64)
+	// Sync cancels all our orders and then reads the account, with the fills from since
+	// on and the funding after paid. The answer is a core.AccountEvent.
+	Sync(since, paid int64)
 	// Check only reads the account.
 	Check()
 }
@@ -58,9 +58,9 @@ type Account struct {
 
 	synced   bool
 	syncing  bool
-	since    int64 // fills and funding up to here are in the books
+	since    int64 // fills up to here are in the books
+	paid     int64 // funding up to here is in the books
 	at       int64 // when the exchange last told us the whole balance
-	paid     int64 // time of the last funding payment in the books
 	seen     map[fillKey]bool
 	filled   map[int64]float64 // by Oid
 	refused  map[string]int    // refusals in a row by slot, to slow down
@@ -72,16 +72,35 @@ type Account struct {
 	Resyncs int
 }
 
-type fillKey struct {
-	time int64
-	coin string
-	id   int64
+type fillKey struct{ time, id int64 }
+
+// Memory says how far the books of an account go, so that after a restart nothing is
+// missing and nothing is booked twice. Times are the exchange's, in Unix ms.
+type Memory struct {
+	Since int64   `json:"since"` // the fills up to here
+	Last  []int64 `json:"last"`  // the IDs of those that happened at exactly that time
+	Paid  int64   `json:"paid"`  // the funding up to here
 }
 
-// New returns an account whose books are complete up to a time in Unix ms. It does
-// nothing until the first tick, when it asks for the state of the account.
-func New(out Outbox, since int64) *Account {
-	return &Account{out: out, since: since, paid: since, seen: map[fillKey]bool{}, filled: map[int64]float64{}, refused: map[string]int{}}
+// New returns an account that goes on from a memory. It does nothing until the first
+// tick, when it asks for the state of the account.
+func New(out Outbox, m Memory) *Account {
+	a := &Account{out: out, since: m.Since, paid: m.Paid, seen: map[fillKey]bool{}, filled: map[int64]float64{}, refused: map[string]int{}}
+	for _, id := range m.Last {
+		a.seen[fillKey{m.Since, id}] = true
+	}
+	return a
+}
+
+// Memory is how far the books go now.
+func (a *Account) Memory() Memory {
+	m := Memory{Since: a.since, Paid: a.paid}
+	for k := range a.seen {
+		if k.time == a.since {
+			m.Last = append(m.Last, k.id)
+		}
+	}
+	return m
 }
 
 // Ready reports whether the books can be trusted and the exchange takes our orders.
@@ -95,7 +114,7 @@ func (a *Account) resync() {
 	a.Resyncs++
 	a.Trouble = ""
 	a.orders = nil // Sync cancels them, and nothing is sent until it is done
-	a.out.Sync(a.since)
+	a.out.Sync(a.since, a.paid)
 }
 
 // Submit implements engine.Venue.
@@ -279,7 +298,7 @@ func (a *Account) update(now int64, e core.OrderEvent) {
 
 // book adds a fill and reports whether it was new.
 func (a *Account) book(f core.Fill) bool {
-	k := fillKey{f.Time, f.Coin, f.ID}
+	k := fillKey{f.Time, f.ID}
 	if a.seen[k] {
 		return false
 	}
@@ -314,7 +333,7 @@ func (a *Account) accept(now int64, e core.AccountEvent) []core.Event {
 	}
 	var out []core.Event
 	for _, f := range e.Fills {
-		if k := (fillKey{f.Time, f.Coin, f.ID}); !a.seen[k] {
+		if k := (fillKey{f.Time, f.ID}); !a.seen[k] {
 			a.seen[k] = true
 			out = append(out, core.FillEvent{Fill: f})
 		}
@@ -373,6 +392,3 @@ func (a *Account) Quota() int64 { return a.quota }
 
 // FundingPaid implements engine.Venue.
 func (a *Account) FundingPaid() float64 { return a.funding }
-
-// Since is the time up to which the books are complete, for the next start.
-func (a *Account) Since() int64 { return a.since }

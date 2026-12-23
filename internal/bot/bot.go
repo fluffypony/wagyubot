@@ -102,7 +102,7 @@ type memory struct {
 	Account   string       `json:"account"`
 	KeyEnds   int64        `json:"keyEnds"`
 	LiveAt    int64        `json:"liveAt"`    // when it began to trade
-	LiveSince int64        `json:"liveSince"` // its books are complete up to here
+	LiveUpTo  live.Memory  `json:"liveUpTo"`
 	LiveBooks engine.Saved `json:"liveBooks"`
 }
 
@@ -539,7 +539,7 @@ func (b *Bot) save() {
 		}
 	}
 	if b.acc != nil && b.acc.Ready() {
-		m.LiveBooks, m.LiveSince = b.e.Main.Save(), b.acc.Since()
+		m.LiveBooks, m.LiveUpTo = b.e.Main.Save(), b.acc.Memory()
 	}
 	b.store.Put("bot", m)
 }

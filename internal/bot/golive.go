@@ -357,8 +357,9 @@ func (b *Bot) GoLive(ctx context.Context, budget float64) error {
 	return b.do(ctx, func() error {
 		now := time.Now().UnixMilli()
 		m := &b.mem
-		m.Mode, m.Account, m.Since, m.LiveAt, m.LiveSince, m.KeyEnds = Live, k.Account, now, now, b.client.Now().UnixMilli(), k.Ends
-		m.LiveBooks = engine.Saved{}
+		m.Mode, m.Account, m.Since, m.LiveAt, m.KeyEnds = Live, k.Account, now, now, k.Ends
+		at := b.client.Now().UnixMilli()
+		m.LiveBooks, m.LiveUpTo = engine.Saved{}, live.Memory{Since: at, Paid: at}
 		ctl := m.Controls
 		ctl.Budget = budget
 		b.apply(ctl)
@@ -419,7 +420,7 @@ func (b *Bot) plug() error {
 	mark := engine.LiveMark(b.mem.Secret)
 	b.unplug = stop
 	b.wire = live.NewWire(ctx, b.client, key, k.Account, b.grids(), mark, b.Put)
-	b.acc = live.New(b.wire, b.mem.LiveSince)
+	b.acc = live.New(b.wire, b.mem.LiveUpTo)
 	p := b.mem.Controls.Params()
 	p.Edge = b.e.Ladder.Edge()
 	t := engine.NewTrader(Live, idLive, p, b.acc, b.grids())
