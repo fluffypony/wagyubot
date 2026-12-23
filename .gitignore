@@ -4,3 +4,6 @@
 /wagyu-fable.md
 /wagyu-neon.md
 /.local/
+
+# What Wrangler leaves behind
+/.wrangler/
