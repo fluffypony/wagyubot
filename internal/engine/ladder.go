@@ -40,7 +40,7 @@ const (
 
 // Rungs are the distances we try.
 var Rungs = []Rung{
-	{Edge: 1, Prior: 45}, {Edge: 2, Prior: 60}, {Edge: 3.5, Prior: 70}, {Edge: 5, Prior: 65}, {Edge: 7, Prior: 60}, {Edge: 10, Prior: 45}, {Edge: 14, Prior: 20},
+	{Edge: 1, Prior: 20}, {Edge: 2, Prior: 45}, {Edge: 3.5, Prior: 67}, {Edge: 5, Prior: 70}, {Edge: 7, Prior: 65}, {Edge: 10, Prior: 50}, {Edge: 14, Prior: 30},
 }
 
 // Ladder is the set of rungs and the one in use.
