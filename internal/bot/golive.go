@@ -553,15 +553,15 @@ var downIn = 20 * time.Second
 // pull takes all orders down and disconnects the live account. It runs in the loop,
 // or after it. An error means that orders may still rest at the exchange.
 func (b *Bot) pull() error {
-	quiet := make(chan struct{})
-	go func() { b.wire.Wait(); close(quiet) }()
+	wire, quiet := b.wire, make(chan struct{})
+	go func() { wire.Wait(); close(quiet) }()
 	select {
 	case <-quiet:
 	case <-time.After(10 * time.Second):
 	}
 	ctx, stop := context.WithTimeout(context.Background(), downIn)
 	defer stop()
-	err := b.wire.Clear(ctx)
+	err := wire.Clear(ctx)
 	b.unplug()
 	b.acc, b.wire, b.unplug = nil, nil, nil
 	b.e.Traders = b.papers()
