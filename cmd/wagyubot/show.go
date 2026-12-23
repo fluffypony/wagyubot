@@ -270,19 +270,19 @@ func (c *cli) newsCmd(f *flag.FlagSet) func(context.Context, []string) error {
 }
 
 func (c *cli) entry(e store.Entry) {
-	text := bot.Plain(e.Text, 1600)
-	switch e.Level {
-	case store.Urgent:
-		text = c.bad("Urgent: ") + text
-	case store.Notice:
-		text = c.bold(text)
-	}
 	stamp := fmt.Sprintf("%-12s %-5s ", when(e.Time), e.Who)
-	for i, l := range wrap(text, c.width-len(stamp)) {
-		if i > 0 {
+	for i, text := range strings.Split(e.Text, "\n") { // a report can have several lines
+		text = bot.Plain(text, 1600)
+		switch {
+		case e.Level == store.Urgent && i == 0:
+			text = c.bad("Urgent: ") + text
+		case e.Level == store.Notice:
+			text = c.bold(text)
+		}
+		for _, l := range wrap(text, c.width-len(stamp)) {
+			c.line(c.dim(stamp) + l)
 			stamp = strings.Repeat(" ", len(stamp))
 		}
-		c.line(c.dim(stamp) + l)
 	}
 }
 

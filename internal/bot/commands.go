@@ -225,10 +225,19 @@ func (b *Bot) lift(from string) bool {
 	return len(b.e.Holds) != n
 }
 
-// Report puts a line of the agent into the journal, where the user reads it. An
+// Report puts a text of the agent into the journal, where the user reads it. An
 // urgent one is also shown on the desktop.
 func (b *Bot) Report(ctx context.Context, who, text string, urgent bool) error {
-	text = Plain(text, 1500)
+	var lines []string
+	for _, l := range strings.SplitN(text, "\n", 20) {
+		if l = Plain(l, 1500); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	text = strings.Join(lines, "\n")
+	if t := []rune(text); len(t) > 1500 {
+		text = string(t[:1499]) + "…"
+	}
 	if text == "" {
 		return errors.New("the report is empty")
 	}
