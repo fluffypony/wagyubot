@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -20,11 +19,11 @@ import (
 // look into. os.Mkdir ignores its mode on Windows, and outside the user's own folder
 // everybody could read the bot's key.
 func MakeDir(dir string) error {
-	if info, err := os.Stat(dir); err == nil && info.IsDir() {
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
+	}
+	if names, err := os.ReadDir(dir); err != nil || len(names) > 0 {
+		return err // it is in use, with the rights that somebody chose
 	}
 	me, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
@@ -34,15 +33,14 @@ func MakeDir(dir string) error {
 	if err != nil {
 		return err
 	}
-	name, err := windows.UTF16PtrFromString(dir)
+	list, _, err := rights.DACL()
 	if err != nil {
 		return err
 	}
-	attr := &windows.SecurityAttributes{SecurityDescriptor: rights}
-	attr.Length = uint32(unsafe.Sizeof(*attr))
-	if err := windows.CreateDirectory(name, attr); err != nil && !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
-		return &os.PathError{Op: "mkdir", Path: dir, Err: err}
-	}
+	// Some drives know no rights, and an empty folder may belong to an administrator.
+	// The bot works there all the same.
+	_ = windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, list, nil)
 	return nil
 }
 
