@@ -168,13 +168,23 @@ func TestLiveOnACalmExchange(t *testing.T) {
 	r.until("fills and hedges", func() bool { return r.main.Ledger.Fills >= 10 && r.main.Ledger.Hedges >= 5 })
 	r.x.Fund(0.0005)
 	r.run(3*time.Second, nil)
-	if n := r.acc.Resyncs - begun; n != 0 {
-		t.Fatalf("read the account again %d times without a reason", n)
+	cancels := func() (n int) {
+		r.x.See(user, func(*fakehl.Account) { n = r.x.Actions["cancelByCloid"] })
+		return n
 	}
+	r.until("an order", func() bool { return len(r.acc.Open()) > 0 })
+	before := cancels()
 	r.e.Holds = []engine.Hold{{From: engine.You, Limits: strategy.Limits{Pause: true}}}
 	r.quiet()
 	r.run(time.Second, nil)
 	r.same("after a quiet end")
+	if n := r.acc.Resyncs - begun; n != 0 {
+		t.Fatalf("read the account again %d times without a reason", n)
+	}
+	// An order that nobody took down is filled later, and then all is quiet too.
+	if cancels() == before {
+		t.Fatal("no order was taken down")
+	}
 	r.explained()
 	if r.x.MaxHXMR > mostHXMR {
 		t.Fatalf("held %.0f USD of HXMR, the cap is 400", r.x.MaxHXMR)
