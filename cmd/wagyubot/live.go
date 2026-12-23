@@ -177,7 +177,7 @@ func (c *cli) budget(ctx context.Context, cl *client.Client, now engine.Controls
 	c.line()
 	c.line("Before you start:")
 	for _, fact := range []string{
-		fmt.Sprintf("On the first day the bot uses a quarter of the budget, %s.", usd(math.Max(x.Budget/4, math.Min(x.Budget, engine.MinBudget)))),
+		fmt.Sprintf("On the first day the bot uses %s: a quarter of the budget, but at least %s.", usd(math.Max(x.Budget/4, math.Min(x.Budget, engine.MinBudget))), usd(engine.MinBudget)),
 		fmt.Sprintf("The most you can lose is the whole balance of this account, %s.", usd(have)),
 		fmt.Sprintf("Up to %s of it sits in HXMR, a claim on Wagyu.", usd(x.Params().Cap*x.Budget)),
 		"Hyperliquid's fees are paid from the profit.",

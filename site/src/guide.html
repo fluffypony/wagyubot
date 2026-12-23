@@ -99,7 +99,7 @@
   <li><b>Give the bot a key.</b> Sign a message in your wallet creating a new key. This is free. This key will be able to create and cancel orders, but will be unable to withdraw funds. It will expire in 180 days; the bot will notify you in advance. If you do not have a browser wallet, create an API wallet at <a href="https://app.hyperliquid.xyz/API">app.hyperliquid.xyz/API</a> and enter its private key.</li>
   <li><b>Choose the budget and the risk.</b> You will see what this corresponds to in terms of HXMR and stop levels in dollars. Re-enter the budget to begin.</li>
 </ol>
-<p>For the first day, the bot will operate with a quarter of the budget.</p>
+<p>For the first day, the bot will operate with a quarter of the budget, but at least $100.</p>
 <h3>Stop and get your money out</h3>
 <p>Use the Stop button or <code>wagyubot stop</code> to cancel orders. This will leave the HXMR and its hedge in place. If you wish to sell the HXMR and close the hedge as well, select this option when stopping or use <code>wagyubot stop --sell</code>. You can then withdraw funds on Hyperliquid using your wallet. This is not something the bot can do on your behalf.</p>
 <p>If you lose the machine running the bot or it becomes unusable, use your wallet on Hyperliquid to cancel all orders, close the XMR position, and sell the HXMR. You can then delete the bot key on the API page.</p>
