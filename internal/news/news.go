@@ -1,10 +1,27 @@
 // Package news reads the sources that matter for Monero, Hyperliquid and Wagyu, and
 // rates what they report with fixed rules.
+//
+// Everything a source says is data. Its tier comes from the source alone, its
+// words can only match a row of the table in rules.go, and what the bot then does
+// is decided in package bot.
 package news
 
 import (
 	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"math/rand/v2"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
 
+	"github.com/fluffypony/wagyubot/internal/bot"
 	"github.com/fluffypony/wagyubot/internal/store"
 )
 
@@ -19,5 +36,368 @@ type Options struct {
 	Out func(ctx context.Context, items []store.News) error
 }
 
+const (
+	maxBody    = 4 << 20
+	maxItems   = 100
+	maxBackoff = time.Hour
+	// sameStory is how long a title stands for every other telling of it.
+	sameStory = 24 * time.Hour
+	// sameExit is how long an exchange's delisting of Monero is one story, however
+	// it is told: an exchange leaves once, and articles about it follow for weeks.
+	sameExit = 14 * 24 * time.Hour
+)
+
 // Run reads all sources until the context ends.
-func Run(ctx context.Context, o Options) { <-ctx.Done() }
+func Run(ctx context.Context, o Options) {
+	r := newReader(o)
+	var all sync.WaitGroup
+	for _, s := range sources {
+		all.Go(func() { r.follow(ctx, s) })
+	}
+	all.Wait()
+}
+
+// reader is what the sources share: who has told which story.
+type reader struct {
+	o      Options
+	client *http.Client
+
+	mu      sync.Mutex
+	seen    map[string]time.Time // items dealt with, by ID
+	stories []story
+}
+
+func newReader(o Options) *reader {
+	return &reader{o: o, seen: map[string]time.Time{}, client: &http.Client{
+		Timeout: 15 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) > 5 || via[0].URL.Scheme == "https" && req.URL.Scheme != "https" {
+				return errors.New("refused a redirect")
+			}
+			return nil
+		},
+	}}
+}
+
+// feed is what one source's goroutine remembers between polls.
+type feed struct {
+	source
+	etag, modified string
+	closed         *bool // a state flag at the last look
+	failures       int
+	failingSince   time.Time
+	warned         bool
+}
+
+func (r *reader) follow(ctx context.Context, s source) {
+	f := &feed{source: s}
+	// The sources must not all be asked at the same moment.
+	wait := rand.N(10 * time.Second)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		if !reads(r.o.Level(), f.tier) {
+			f.closed = nil // what changes unseen is old when we look again
+			wait = min(f.every, time.Minute)
+			continue
+		}
+		err := r.poll(ctx, f)
+		if ctx.Err() != nil {
+			return
+		}
+		wait = f.after(err, time.Now())
+		wait += rand.N(wait / 10)
+	}
+}
+
+func reads(setting string, tier int) bool {
+	return setting != "off" && (setting != "guard" || tier != bot.Rumour)
+}
+
+// after notes how a poll went and says when the next one is due.
+func (f *feed) after(err error, now time.Time) time.Duration {
+	if err == nil {
+		f.failures, f.warned = 0, false
+		return f.every
+	}
+	if f.failures++; f.failures == 1 {
+		f.failingSince = now
+	}
+	slog.Debug("news source failed", "source", f.name, "err", err)
+	if !f.warned && now.Sub(f.failingSince) >= 24*time.Hour {
+		f.warned = true
+		slog.Warn("a news source has failed for a day", "source", f.name, "err", err)
+	}
+	wait := max(f.every, min(f.every<<min(f.failures, 10), maxBackoff))
+	var h httpError
+	if errors.As(err, &h) && (h.code == 403 || h.code == 429) {
+		wait = max(wait, min(max(h.retry, 4*f.every), maxBackoff))
+	}
+	return wait
+}
+
+type httpError struct {
+	code  int
+	retry time.Duration
+}
+
+func (e httpError) Error() string { return fmt.Sprintf("HTTP %d", e.code) }
+
+func (r *reader) poll(ctx context.Context, f *feed) error {
+	var body []byte
+	var etag, modified string
+	if f.url != "" {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.url, nil)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("User-Agent", "WagyuBot/"+r.o.Version)
+		if f.etag != "" {
+			req.Header.Set("If-None-Match", f.etag)
+		}
+		if f.modified != "" {
+			req.Header.Set("If-Modified-Since", f.modified)
+		}
+		resp, err := r.client.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusNotModified {
+			return nil
+		}
+		if resp.StatusCode != http.StatusOK {
+			after, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+			return httpError{resp.StatusCode, time.Duration(after) * time.Second}
+		}
+		if body, err = io.ReadAll(io.LimitReader(resp.Body, maxBody+1)); err != nil {
+			return err
+		}
+		if len(body) > maxBody {
+			return errors.New("the answer is larger than 4 MB")
+		}
+		etag, modified = resp.Header.Get("ETag"), resp.Header.Get("Last-Modified")
+	}
+	items, err := f.items(body, time.Now())
+	if err != nil {
+		return err
+	}
+	if err := r.tell(ctx, f.source, items); err != nil {
+		return err
+	}
+	// Only now: an answer that did not arrive at the bot must be read again.
+	f.etag, f.modified = etag, modified
+	return nil
+}
+
+// items reads an answer. A state flag becomes an item when it turns bad.
+func (f *feed) items(body []byte, now time.Time) ([]item, error) {
+	if f.flag == nil {
+		return f.read(body, now)
+	}
+	what, err := f.flag(body)
+	if err != nil {
+		return nil, err
+	}
+	closed, before := what != "", f.closed
+	f.closed = &closed
+	if before == nil || *before || !closed {
+		return nil, nil
+	}
+	return []item{{
+		guid:  now.UTC().Format(time.DateOnly),
+		title: fmt.Sprintf("%s has closed Monero %s.", f.name, what),
+		at:    now,
+		kind:  deposits, weight: bot.Serious,
+	}}, nil
+}
+
+// item is one thing a source reports, in plain text.
+type item struct {
+	guid  string // the source's own name for it
+	title string // empty for a post that has none
+	body  string // its first lines
+	url   string
+	at    time.Time // zero when the source does not say
+	// kind and weight are set for what the program knows without reading words.
+	kind   string
+	weight int
+}
+
+// tell rates the items and hands those that are new to the bot.
+func (r *reader) tell(ctx context.Context, s source, items []item) error {
+	// The newest hundred, and of those the oldest first, so that of two
+	// tellings the earlier one is kept.
+	slices.SortStableFunc(items, func(a, b item) int { return b.at.Compare(a.at) })
+	items = items[:min(len(items), maxItems)]
+	slices.Reverse(items)
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	for id, t := range r.seen {
+		if now.Sub(t) > 30*sameStory {
+			delete(r.seen, id) // Known still has it
+		}
+	}
+	r.stories = slices.DeleteFunc(r.stories, func(old story) bool { return now.After(old.until) })
+	stories := r.stories
+	var out []store.News
+	var done []string
+	for _, it := range items {
+		n, ok := s.news(it, now)
+		if !ok {
+			continue
+		}
+		if _, ok := r.seen[n.ID]; ok {
+			r.seen[n.ID] = now // still on the page
+			continue
+		}
+		done = append(done, n.ID)
+		// What we know from the program and not from words is never a retelling.
+		retold := false
+		if it.kind == "" {
+			retold, stories = tellAgain(stories, storyOf(s, n, now))
+		}
+		if !retold && !r.o.Known(n.ID) {
+			out = append(out, n)
+		}
+	}
+	if len(out) > 0 {
+		if err := r.o.Out(ctx, out); err != nil {
+			return err
+		}
+	}
+	for _, id := range done {
+		r.seen[id] = now
+	}
+	r.stories = stories
+	return nil
+}
+
+// news rates an item. It reports false for what has nothing to do with the bot.
+func (s source) news(it item, now time.Time) (store.News, bool) {
+	title, body := bot.Plain(it.title, 1000), it.body
+	j := judgement{kind: it.kind, weight: it.weight}
+	if j.kind == "" {
+		j = rate(s.about, title, body)
+	}
+	heading := title
+	if heading == "" {
+		heading = body
+	}
+	// Rumours that report no event are not worth keeping: there are hundreds.
+	if j.weight == bot.Noise && (s.tier == bot.Rumour || !subject.MatchString(s.about+" "+heading)) {
+		return store.News{}, false
+	}
+	if title == "" {
+		if title = j.line; title == "" {
+			title, _, _ = strings.Cut(body, "\n")
+		}
+	}
+	link := it.url
+	if !strings.HasPrefix(link, "https://") {
+		link = ""
+	}
+	sum := sha256.Sum256([]byte(it.guid))
+	return store.News{
+		ID:   fmt.Sprintf("%s:%x", strings.ReplaceAll(strings.ToLower(s.name), " ", "-"), sum[:6]),
+		Time: s.published(it.at, now).UnixMilli(), Source: s.name, Tier: s.tier,
+		Title: bot.Plain(title, 200), URL: link, Kind: j.kind, Weight: j.weight,
+	}, true
+}
+
+// published is the time an item counts from. A time that is not known, or that is
+// clearly rounded, counts from the start of the day, so that it does not look new.
+func (s source) published(at, now time.Time) time.Time {
+	day := func(t time.Time) time.Time { return t.UTC().Truncate(24 * time.Hour) }
+	switch {
+	case at.IsZero():
+		return day(now)
+	case s.rounds && at.Minute() == 0 && at.Second() == 0 && (at.UTC().Hour() == 7 || at.UTC().Hour() == 8):
+		return day(at)
+	case at.After(now):
+		return now
+	}
+	return at
+}
+
+// story is what is kept of a title, to know it again.
+type story struct {
+	words        []string
+	venue        string // the exchange of a delisting, or ""
+	tier, weight int
+	until        time.Time
+}
+
+var venue = re(`{top}`)
+
+func storyOf(s source, n store.News, now time.Time) story {
+	st := story{words: wordsOf(s.about + " " + n.Title), tier: n.Tier, weight: n.Weight, until: now.Add(sameStory)}
+	if n.Kind == delisting && n.Weight > bot.Noise {
+		if v := strings.ToLower(venue.FindString(s.name + " " + n.Title)); v != "" && !strings.Contains(v, "exchange") {
+			st.venue, st.until = v, now.Add(sameExit)
+		}
+	}
+	return st
+}
+
+// tellAgain says whether a story was told already. A better source, or a graver
+// report, is news again.
+func tellAgain(stories []story, s story) (bool, []story) {
+	for i, old := range stories {
+		if s.venue != "" && s.venue == old.venue || alike(old.words, s.words) {
+			if s.tier >= old.tier && s.weight <= old.weight {
+				return true, stories
+			}
+			stories = slices.Clone(stories)
+			stories[i].tier, stories[i].weight = min(old.tier, s.tier), max(old.weight, s.weight)
+			return false, stories
+		}
+	}
+	return false, append(stories, s)
+}
+
+// alike is true when most words of two titles are the same.
+func alike(a, b []string) bool {
+	common := 0
+	for _, w := range a {
+		if _, ok := slices.BinarySearch(b, w); ok {
+			common++
+		}
+	}
+	all := len(a) + len(b) - common
+	return all > 0 && float64(common)/float64(all) >= 0.6
+}
+
+var (
+	filler = map[string]bool{}
+	same   = strings.NewReplacer("xmr", "monero", "delisting", "delist", "delists", "delist", "delisted", "delist", "withdrawals", "withdrawal", "deposits", "deposit")
+)
+
+func init() {
+	for _, w := range strings.Fields("a an the to of for in on at as and or with its it is are be will says said announces announced announcement exchange privacy coin token crypto breaking news") {
+		filler[w] = true
+	}
+}
+
+// wordsOf returns the words that carry a title, sorted.
+func wordsOf(title string) []string {
+	// Google News puts the publisher after a dash.
+	if i := strings.LastIndex(title, " - "); i > len(title)/2 {
+		title = title[:i]
+	}
+	var out []string
+	for _, w := range strings.FieldsFunc(strings.ToLower(title), func(r rune) bool {
+		return r != '%' && (r < '0' || r > '9') && (r < 'a' || r > 'z')
+	}) {
+		if w = same.Replace(w); !filler[w] {
+			out = append(out, w)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}

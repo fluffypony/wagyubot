@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en"><generator uri="https://jekyllrb.com/" version="4.3.2">Jekyll</generator><link href="https://www.getmonero.org/feed.xml" rel="self" type="application/atom+xml" /><link href="https://www.getmonero.org/" rel="alternate" type="text/html" hreflang="en" /><updated>2026-12-07T15:11:32+00:00</updated><id>https://www.getmonero.org/feed.xml</id><title type="html">Monero</title><subtitle>Monero is a digital currency that is secure, private, and untraceable.</subtitle><entry><title type="html">Monero 0.18.5.5 &apos;Fluorine Fermi&apos; released</title><link href="https://www.getmonero.org/2026/12/07/monero-0.18.5.5-released.html" rel="alternate" type="text/html" title="Monero 0.18.5.5 &apos;Fluorine Fermi&apos; released" /><published>2026-12-07T00:00:00+00:00</published><updated>2026-12-07T00:00:00+00:00</updated><id>https://www.getmonero.org/2026/12/07/monero-0.18.5.5-released</id><content type="html" xml:base="https://www.getmonero.org/2026/12/07/monero-0.18.5.5-released.html"><![CDATA[<div align="center">
+  <img src="/blog/assets/2022-07-19-monero-0.18.0.0-released/fluorine-fermi.png" width="350px" />
+</div>
+
+<h1 id="overview">Overview</h1>
+
+<p>This is the v0.18.5.5 release of the Monero software. This recommended release includes bug fixes.</p>
+
+<p>Some highlights of this release are:</p>
+
+<ul>
+  <li>Daemon: fix a rare timestamp validation issue on alternative chains (<a href="https://github.com/monero-project/monero/pull/11817">#11817</a>)</li>
+  <li>Daemon: remove the unused DNS seed discovery mechanism (<a href="https://github.com/monero-project/monero/pull/117]]></content><author><name>selsta</name></author><category term="releases" /><summary type="html"><![CDATA[]]></summary><media:thumbnail xmlns:media="http://search.yahoo.com/mrss/" url="https://www.getmonero.org/blog/assets/2022-07-19-monero-0.18.0.0-released/fluorine-fermi.png" /><media:content medium="image" url="https://www.getmonero.org/blog/assets/2022-07-19-monero-0.18.0.0-released/fluorine-fermi.png" xmlns:media="http://search.yahoo.com/mrss/" /></entry>
+<entry><title type="html">Monero GUI 0.18.5.5 &apos;Fluorine Fermi&apos; released</title><link href="https://www.getmonero.org/2026/12/07/monero-GUI-0.18.5.5-released.html" rel="alternate" type="text/html" title="Monero GUI 0.18.5.5 &apos;Fluorine Fermi&apos; released" /><published>2026-12-07T00:00:00+00:00</published><updated>2026-12-07T00:00:00+00:00</updated><id>https://www.getmonero.org/2026/12/07/monero-GUI-0.18.5.5-released</id><content type="html" xml:base="https://www.getmonero.org/2026/12/07/monero-GUI-0.18.5.5-released.html"><![CDATA[<div align="center">
+  <img src="/blog/assets/2022-07-19-monero-0.18.0.0-released/fluorine-fermi.png" width="350px" />
+</div>
+
+<h1 id="overview">Overview</h1>
+
+<p>This is the v0.18.5.5 release of the Monero GUI software. This is a minor release that includes bug fixes.</p>
+
+<p><a href="/2026/12/06/monero-0.18.5.5-released.html">The latest CLI release notes can be found on the precedent blog post</a></p>
+
+<p>Some highlights of this minor release are:</p>
+
+<ul>
+  <li>Fix signed transactions being reported as failed when only the key image import failed (<a href="https://github.com/moner]]></content><author><name>selsta</name></author><category term="releases" /><summary type="html"><![CDATA[]]></summary><media:thumbnail xmlns:media="http://search.yahoo.com/mrss/" url="https://www.getmonero.org/blog/assets/2022-07-19-monero-0.18.0.0-released/fluorine-fermi.png" /><media:content medium="image" url="https://www.getmonero.org/blog/assets/2022-07-19-monero-0.18.0.0-released/fluorine-fermi.png" xmlns:media="http://search.yahoo.com/mrss/" /></entry>
+</feed>

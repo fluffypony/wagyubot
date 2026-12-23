@@ -1,0 +1,212 @@
+package news
+
+import (
+	"testing"
+
+	"github.com/fluffypony/wagyubot/internal/bot"
+)
+
+const (
+	none     = bot.Noise
+	worth    = bot.Worth
+	serious  = bot.Serious
+	critical = bot.Critical
+)
+
+// titles are real headlines and the kind of headline that the sources write.
+var titles = []struct {
+	title  string
+	kind   string
+	weight int
+}{
+	// An exchange removes Monero.
+	{"OKX to delist slew of altcoins, including privacy coins Monero, Zcash and Dash", delisting, critical},
+	{"KuCoin to End Monero Trading Nov. 30", delisting, critical},
+	{"Monero (XMR) To Be Delisted On Binance. Here's when and why", delisting, critical},
+	{"Binance Delists Monero: The End of Privacy Cryptos?", delisting, critical},
+	{"Hyperliquid Temporarily Paused Some Withdrawals as Popcat Trader Draws Scrutiny", hlTrouble, critical},
+	{"Wagyu Confirms Data Leak Exposing Monero Swap Records", wagyu, serious},
+	{"Monero Suffers 51% Attack: A $300 Million Takeover?", chainAttack, serious},
+	{"Monero Jumps 51% After 'Suspicious Transfer' of $333M in Bitcoin", "", none},
+	{"Monero miners lampoon Qubic's thwarted 51% attack as publicity stunt", "", none},
+	{"USDC depeg event: Fed Reserve paper uncovers practical insights", "", none},
+	{"Coinbase allegedly offered Circle $3B lifeline during USDC depeg", "", none},
+	{"What KuCoin's Monero delisting means for liquidity", "", none},
+	{"Exchange giant OKX says goodbye to Monero, Zcash and Dash", delisting, critical},
+	{"KuCoin to Remove XMR From Trading Platform", delisting, critical},
+	{"Critical Monero bug could allow theft of funds; upgrade now", chainBug, serious},
+	{"North Korean hackers steal $300M from Hyperliquid bridge", hlTrouble, critical},
+	{"Hyperliquid halts XMR perp trading", hlTrouble, critical},
+	{"$120M crypto heist: attacker buying Monero, XMR jumps 30%", theft, serious},
+	{"French Bill: 5 Years in Prison for Using Privacy Coins - Reclaim The Net", regulation, worth},
+	{"Why the delisting of Monero matters", "", none},
+	{"Monero Delisting Wave: Which Exchanges Still List XMR", "", none},
+	{"Bitcoin exchange suspends withdrawals, users flee to Monero", "", none},
+	{"Binance Will Delist XYZ, and Lists Monero Futures", "", none},
+	{"Binance could delist Monero", "", none},
+	{"Binance Will Delist ANT, MULTI, VAI, XMR on 2024-02-20", delisting, critical},
+	{"Binance to delist Monero and three other tokens", delisting, critical},
+	{"KuCoin Will Delist Monero (XMR)", delisting, critical},
+	{"KuCoin to delist XMR, price could fall further", delisting, critical},
+	{"Monero to be delisted from OKX in January", delisting, critical},
+	{"OKX delists privacy coins including Monero", delisting, critical},
+	{"Kraken announces Monero delisting", delisting, critical},
+	{"XMR plunges 13% as KuCoin announces delisting", delisting, critical},
+	{"Coinbase removes Monero from its exchange", delisting, critical},
+	{"Bybit: Delisting of XMRUSDT Perpetual Contract", delisting, serious},
+	{"Binance Futures Will Delist USDⓈ-M XMRUSDT Perpetual Contract", delisting, serious},
+	{"Binance Margin Will Delist XMR on 2027-01-05", delisting, serious},
+	{"Kraken to delist Monero for users in Ireland and Belgium", delisting, worth},
+	{"Kraken will delist Monero in the EEA", delisting, worth},
+	{"Small exchange TradeOgre to delist Monero", delisting, worth},
+	{"Binance will remove the XMR/BTC trading pair", delisting, worth},
+
+	// Deposits and withdrawals.
+	{"KuCoin suspends Monero deposits and withdrawals", deposits, serious},
+	{"Binance temporarily halts XMR withdrawals", deposits, serious},
+	{"Monero withdrawals suspended on Kraken", deposits, serious},
+	{"Kraken pauses Monero deposits", deposits, serious},
+	{"Monero (XMR) Funding Delays", deposits, worth},
+	{"HTX to suspend XMR deposits for scheduled network upgrade", deposits, worth},
+
+	// The chain.
+	{"Monero suffers 18-block reorg, largest in its history", chainAttack, serious},
+	{"Qubic claims 51% attack on Monero", chainAttack, serious},
+	{"Monero network under attack as Qubic takes over majority hashrate", chainAttack, serious},
+	{"Double spend confirmed on Monero after deep reorg", chainAttack, critical},
+	{"Inflation bug in Monero let attacker mint coins", chainBug, critical},
+	{"Critical vulnerability in Monero forces emergency update", chainBug, serious},
+	{"Monero developers warn of critical bug, urge node operators to upgrade", chainBug, serious},
+	{"Monero network halts after consensus failure", chainBug, serious},
+	{"Monero wallet bug exposes transaction data", chainBug, worth},
+
+	// Hyperliquid.
+	{"Hyperliquid halts withdrawals after bridge exploit", hlTrouble, critical},
+	{"Hyperliquid bridge exploited for $200M", hlTrouble, critical},
+	{"Hyperliquid network goes down for 37 minutes", hlTrouble, critical},
+	{"Hyperliquid suffers outage, traders unable to close positions", hlTrouble, critical},
+	{"Exploit on Hyperliquid drains user funds", hlTrouble, critical},
+	{"Hyperliquid to delist XMR perpetual after validator vote", hlTrouble, critical},
+	{"Hyperliquid: Validators will vote on whether to delist XMR around 9:00 UTC on 17 December.", hlTrouble, critical},
+
+	// Wagyu and HXMR.
+	{"Wagyu bridge hacked, funds drained", wagyu, critical},
+	{"URGENT from Wagyu team: bridge compromised, market-sell all HXMR immediately", wagyu, critical},
+	{"Exploit of Wagyu.xyz empties bridge account", wagyu, critical},
+	{"Wagyu pauses withdrawals", wagyu, serious},
+	{"HXMR depegs from Monero as sellers rush out", hxmrDoubt, critical},
+	{"HXMR is unbacked, blockchain sleuth says", hxmrDoubt, critical},
+	{"Questions grow over HXMR reserves", hxmrDoubt, serious},
+
+	// USDC.
+	{"USDC depegs after reserve bank fails", usdcDepeg, critical},
+	{"USDC falls below $0.95", usdcDepeg, critical},
+
+	// Stolen money and rules.
+	{"Hacker swaps $282M in stolen crypto into Monero", theft, serious},
+	{"ZachXBT: thief converts $1.2 million to XMR", theft, worth},
+	{"Stolen funds from Revolut breach laundered through Monero", theft, worth},
+	{"Dubai bans Monero and other privacy coins", regulation, serious},
+	{"Privacy coins are banned in India", regulation, serious},
+	{"EU to ban privacy coins from 2027", regulation, worth},
+	{"South Korea proposes ban on privacy coins", regulation, worth},
+	{"US sanctions Monero addresses tied to ransomware", regulation, serious},
+
+	// Releases and listings.
+	{"Monero release: Fluorine Fermi, Point Release 5.5", release, none},
+	{"Monero release: emergency release, upgrade immediately", chainBug, serious},
+	{"Coinbase will list Monero", listing, worth},
+	{"XMR to be relisted on Binance", listing, worth},
+
+	// Noise: other coins.
+	{"Binance Will Delist GLMR, GNS, HEI, MOVR on 2026-12-22", "", none},
+	{"Bybit: Delisting of PNUTUSDT, PNUTPERP USDC Perpetual Contract", "", none},
+	{"Binance delists SOL; Monero rallies", "", none},
+	{"Binance delists ABC and Monero surges 8%", "", none},
+	{"Hyperliquid: Validators will vote on whether to delist PNUT around 9:00 UTC on 17 December.", "", none},
+	{"Unit will discontinue deposit and withdrawal support for MON on Hyperliquid", "", none},
+	{"Monero drops 5% as Bitcoin slides", "", none},
+
+	// Noise: speculation, questions, opinion, lists.
+	{"Could Binance delist Monero next?", "", none},
+	{"Monero could be delisted by more exchanges, analyst says", "", none},
+	{"Exchanges might suspend XMR withdrawals if rules tighten", "", none},
+	{"Fears of a 51% attack on Monero grow", "", none},
+	{"Rumors of a Hyperliquid outage spread", "", none},
+	{"Monero price prediction 2027: what a delisting means for XMR", "", none},
+	{"Top 5 privacy coins to watch after exchange bans", "", none},
+	{"What is a 51% attack? Monero's Qubic fight explained", "", none},
+	{"Why Binance delisting Monero was a mistake | Opinion", "", none},
+	{"United States dollar - Monero (USD - XMR) price chart", "", none},
+	{"Monero price analysis: XMR bulls eye $400", "", none},
+	{"Bitcoin traders cling to hedges as expiry nears", "", none},
+
+	// Noise: old events.
+	{"One year after Binance delisted Monero, liquidity has moved", "", none},
+	{"Monero two years after the Binance delisting", "", none},
+	{"Since Kraken delisted XMR in Europe, volumes fell", "", none},
+	{"Binance delisted Monero in 2024, and the market moved on", "", none},
+	{"Wagyu XMR1 hack victims still wait for refunds", "", none},
+	{"Hyperliquid JELLY incident: a post-mortem", "", none},
+	{"Monero anniversary: ten years without an inflation bug", "", none},
+
+	// Noise: denials and the end of trouble.
+	{"Binance denies it will delist Monero", "", none},
+	{"Kraken resumes Monero deposits after 51% attack pause", "", none},
+	{"Report of a Hyperliquid hack is false", "", none},
+	{"Monero developers propose defence against 51% attacks", "", none},
+	{"Monero developers fix inflation bug before anyone used it", "", none},
+
+	// Noise: headlines that Google News gave on 2026-12-23.
+	{"$21 million stolen from Hyperliquid user after apparent private key compromise: PeckShield", "", none},
+	{"Trader loses $21M on Hyperliquid after private key leak: How to stay protected", "", none},
+	{"Hyperliquid Delists JELLY JELLY Meme Coin To Avoid $230 Million in Losses", "", none},
+	{"Hyperliquid says API outage was caused by ‘spike in traffic,’ not a hack or exploit", "", none},
+	{"Hyperliquid Denies North Korea Hacker Exposure, HYPE Token Jumps 10%", "", none},
+	{"Hyperliquid Dips on North Korea Hack Fears", "", none},
+	{"Hyperliquid-Based Ventuals Winds Down On-Chain Pre-IPO Markets", "", none},
+	{"Hyperliquid loses Anthropic, OpenAI markets as creator shuts down project", "", none},
+	{"Hyperliquid Validators to Vote on APEX Perpetual Delisting Proposal on December 22", "", none},
+	{"Binance Sets KuCoin Transfer Ban; Hyperliquid Announces Web-App Block", "", none},
+	{"Monero wasn’t hacked. But that won’t save you", "", none},
+	{"Monero’s largest mining pool MineXMR to shut down", "", none},
+	{"Privacy Coins Zcash and Monero Surge as Traders Rotate", "", none},
+	{"Monero falls 5.6 percent to $568: THORChain has finished the XMR integration, but swaps are not live yet", "", none},
+	{"Monero price: ChangeNOW restores delayed XMR payouts", "", none},
+	{"Why is Hyperliquid down today? Trump-driven regulatory pressures in focus", "", none},
+	{"Monero Surges 5% Amid Bitget Hack, Privacy Coin Boom", "", none},
+	{"Here’s why Coinbase still hasn’t listed Monero", "", none},
+	{"Obfuscated Batch Script’s Journey to Monero Mining", "", none},
+	{"Emperador Demands $80 Million in Bitcoin or Monero From Nestlé", "", none},
+	{"Wagyu Relaunches After $13.5M XMR1 Hack, Says Most Victims Refunded", "", none},
+	{"Crude oil price tumbles on Hyperliquid as Trump TACOs on planned Iran attacks", "", none},
+
+	// Noise: near words.
+	{"Hyperliquid whale hacked, loses $5M", "", none},
+	{"Hyperliquid-based lending protocol exploited", "", none},
+	{"Exploit on Hyperliquid protocol HyperLend", "", none},
+	{"Hyperliquid token down 12% as unlocks loom", "", none},
+	{"Hyperliquid halts trading of JELLY market", "", none},
+	{"New malware mines Monero by exploiting server vulnerability", "", none},
+	{"Cryptojacking botnet hijacks routers to mine XMR", "", none},
+	{"Wagyu beef exporter halts shipments", "", none},
+	{"Circle launches USDC on a new chain", "", none},
+	{"Monero community meetup announced", "", none},
+	{"built a small no-JS Monero escrow on Tor v3 - honest feedback welcome", "", none},
+}
+
+func TestTitles(t *testing.T) {
+	quiet := 0
+	for _, c := range titles {
+		if c.weight == none {
+			quiet++
+		}
+		j := rate("", c.title, "")
+		if j.weight != c.weight || c.weight > none && j.kind != c.kind {
+			t.Errorf("%q: %s %d, want %s %d", c.title, j.kind, j.weight, c.kind, c.weight)
+		}
+	}
+	if len(titles) < 60 || quiet*2 < len(titles) {
+		t.Errorf("%d titles of which %d noise", len(titles), quiet)
+	}
+}

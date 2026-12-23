@@ -1,0 +1,233 @@
+package news
+
+import (
+	"regexp"
+	"strings"
+
+	"github.com/fluffypony/wagyubot/internal/bot"
+)
+
+// The kinds of events.
+const (
+	delisting   = "delisting"
+	deposits    = "deposits_closed"
+	chainAttack = "chain_attack"
+	chainBug    = "chain_bug"
+	hlTrouble   = "hyperliquid_trouble"
+	wagyu       = "wagyu_trouble"
+	hxmrDoubt   = "hxmr_doubt"
+	usdcDepeg   = "usdc_depeg"
+	theft       = "theft_flows"
+	regulation  = "regulation"
+	macro       = "macro"
+	release     = "release"
+	listing     = "listing"
+)
+
+// words are the shorthands that the tables below use. All matching ignores case.
+var words = strings.NewReplacer(
+	// Monero itself. XMRUSDT and friends are its trading pairs; XMR1 is a dead token.
+	"{xmr}", `\b(?:monero(?:'s)?|\$?xmr(?:usdt|usdc|usd|btc|eur|perp)?)\b`,
+	// Monero, or the group of coins that rules and exchanges treat it as.
+	"{private}", `(?:\b(?:monero(?:'s)?|\$?xmr(?:usdt|usdc|usd|btc|eur|perp)?)\b|\bprivacy[- ](?:coins?|tokens?|assets?|cryptocurrencies)\b)`,
+	// Exchanges large enough that their decision moves the price.
+	"{top}", `\b(?:binance|coinbase|okx|bybit|kucoin|kraken|bitget|gate\.io|htx|huobi|mexc|upbit|bitfinex|(?:major|top|largest) (?:crypto )?exchange)\b`,
+	// "delist", "delists XMR", "removes ANT, MULTI and Monero": the words that may
+	// stand between the verb and Monero are other names in the same list.
+	"{delists}", `\b(?:de-?list(?:s|ed|ing)?|remov(?:e|es|ed|ing)|drop(?:s|ped|ping)?|discontinu(?:e|es|ed|ing)|(?:end|ends|ending|ceases?|ceasing) (?:support|trading) (?:for|of)|(?:says? goodbye to|phas(?:e|es|ing) out|no longer (?:supports?|lists?|offers?))|(?:halts?|suspends?) trading (?:of|in|for))(?: of)?(?: the)?(?: (?:privacy[- ](?:focused )?(?:coin |token )?|\$?[a-z0-9]{2,10}(?:,| and| &) ?|dash,? |zcash,? |and ))*? ?`,
+	"{delisted}", `(?:de-?list(?:s|ed|ing)?|removed from|to be removed)\b`,
+	// Fifty million dollars or more.
+	"{big}", `\$ ?(?:(?:[5-9]\d|\d{3}|\d{1,3}(?:,\d{3})+)(?:\.\d+)?\+? ?(?:m\b|mn\b|million)|\d+(?:\.\d+)?\+? ?(?:b\b|bn\b|billion)|(?:[5-9]\d|\d{3})(?:,\d{3}){2})`,
+	"{stopped}", `(?:suspend(?:s|ed|ing)?|suspension|halt(?:s|ed|ing)?|paus(?:e|es|ed|ing)|disabl(?:e|es|ed|ing)|clos(?:e|es|ed|ure)|fr(?:eeze|eezes|oze|ozen)|stop(?:s|ped)?)`,
+	// Hyperliquid's own parts, as in "Hyperliquid's bridge".
+	"{hl}", `\b(?:hyperliquid|hypercore)(?:'s)?:?(?: (?:l1|layer[- ]1|network|chain|blockchain|mainnet|bridge|api|exchange|platform|dex|validators?))*`,
+	// Wagyu's own parts. The word alone also means beef.
+	"{wagyu}", `\bwagyu(?:\.xyz)?(?:'s)?(?: (?:bridge|protocol|exchange|swap|platform))?`,
+)
+
+func re(pattern string) *regexp.Regexp {
+	return regexp.MustCompile(`(?i)` + words.Replace(pattern))
+}
+
+// A sentence that matches one of these reports no event, whatever else it says.
+var noise = []*regexp.Regexp{
+	// Price talk and analysis.
+	re(`\b(?:price (?:prediction|analysis|forecast|outlook|target)|technical analysis|forecasts?|predict(?:s|ion|ions)?)\b`),
+	// Explanations, opinion, advertising.
+	re(`\b(?:explain(?:ed|er|s)?|opinion|guide|how to|how (?:we|they|i)\b|what is|what are|what (?:you need )?to know|here's (?:why|how|what)|why|which|everything you|what .{0,60} means?\b|can still|holders can|where you can|deep dive|review(?:ed)?|sponsored|press release|giveaway|analysts? )`),
+	// Lists.
+	re(`\b(?:top|best) \d+\b|^\d+ (?:best|top|things|reasons|ways|privacy|coins|cryptos)\b|\bbest\b`),
+	// Things that happened long ago, and stories about old events.
+	re(`\b(?:(?:days?|weeks?|months?|years?) (?:after|later|ago|since)|a year on|anniversary|since (?:the |its |binance|kraken|20\d\d)|(?:in|of|back in) 20(?:1\d|2[0-6])|last (?:year|month|week)|recap|round-?up|retrospective|history of|post-?mortem|victims?|refunds?|lessons?|timeline)\b`),
+	// XMR1 is Wagyu's old token. It was drained in November 2026 and is gone.
+	re(`\bxmr1\b`),
+}
+
+// A clause that matches one of these is cut before the rest of the sentence is read,
+// so that "Binance to delist Monero, price could fall" still counts.
+var hollow = []*regexp.Regexp{
+	// Questions. "Binance delists Monero: the end?" still says the first part.
+	re(`\?`),
+	// Speculation.
+	re(`\b(?:could|might|would|if|fears?|feared|rumou?r(?:s|ed)?|speculat\w+|possibl[ey]|potential(?:ly)?|risks? of)\b|\bmay (?:[^\d ]|$)`),
+	// Denials and reassurance.
+	re(`\b(?:den(?:y|ies|ied)|no plans?|will not|won't|not (?:be )?(?:delisting|delisted|affected|hacked)|unaffected|fake|false(?:ly)?|hoax|debunk\w*|refut\w+|overstat\w+|no evidence|thwart\w*|foiled|publicity stunt)\b`),
+	// The trouble is over.
+	re(`\b(?:resum(?:e|es|ed|ing)|restor(?:e|es|ed|ing)|reopen(?:s|ed)?|resolved|recover(?:s|ed|y)?|lifts?|lifted|revers(?:es|ed)|back online)\b`),
+	// A pointer back to something that is known already.
+	re(`^ ?(?:after|following) (?:the|its|last|a|an) .*\b(?:hack|exploit|attack|breach|incident|theft|delisting|ban)\b`),
+}
+
+// A rule says what a sentence reports. The first row that matches wins, so the
+// narrower rows stand above the wider ones.
+type rule struct {
+	kind   string
+	weight int
+	all    []*regexp.Regexp // every one must match
+	not    *regexp.Regexp   // and this one must not
+	text   bool             // read the whole item, not one sentence
+	why    string
+}
+
+func row(kind string, weight int, why string, all ...string) rule {
+	r := rule{kind: kind, weight: weight, why: why}
+	for _, p := range all {
+		r.all = append(r.all, re(p))
+	}
+	return r
+}
+
+func (r rule) unless(pattern string) rule { r.not = re(pattern); return r }
+func (r rule) overText() rule             { r.text = true; return r }
+
+// Ways to say that Monero leaves an exchange.
+const (
+	leaves = `{delists}{private}|{private}(?: (?:is|will be|to be|gets?|being|was|has been))? {delisted}|{delists}.{0,40}\bincluding (?:privacy (?:coins?|tokens?) )?{xmr}|\b(?:ends?|ending|halts?|ceases?) {xmr} (?:spot )?trading\b|\bend (?:to|of) {xmr} (?:spot )?trading\b|{xmr}.{0,60}\b(?:as|after)\b.{0,40}{top}.{0,40}\bde-?list|{top}.{0,40}\bde-?list(?:ing)?\b.{0,20}(?:hits?|sends?) {xmr}`
+	// Price talk right after the name shows that the name is not what leaves.
+	priceUp = `{xmr}(?:'s price)? (?:rall|surg|gain|jump|climb|rise|soar)|(?:\band|,) (?:will )?(?:lists?|adds?) `
+)
+
+var rules = []rule{
+	// Hyperliquid holds the hedge. Without its XMR perp the bot cannot work.
+	row(hlTrouble, bot.Critical, "the hedge loses its market",
+		`\bhyperliquid\b.*(?:{delists}{xmr}|{xmr}(?: perps?| perpetuals?)?(?: (?:is|will be|to be))? {delisted})`),
+	row(hlTrouble, bot.Critical, "Hyperliquid is hacked or stands still",
+		`{hl}(?: (?:is|was|has been|have been|gets?|got|reports?|suffers?|hit by|in))?(?: an?)? (?:hacked|exploited|drained|halt(?:s|ed)?$|outage|offline|(?:is|goes|went) down|(?:is |goes |went )offline|stop(?:s|ped)? producing blocks|halts? (?:block production|the (?:chain|network)))`).
+		unless(`\bhyperliquid(?:-based| (?:trader|user|whale|wallet|token|ecosystem|protocol|project|lending|defi))|down (?:\d|by )`),
+	row(hlTrouble, bot.Critical, "money cannot move or orders cannot be placed",
+		`{hl}(?: (?:is|has|have))?(?: temporarily| briefly)? (?:halt(?:s|ed)?|paus(?:es|ed)|suspend(?:s|ed)?|fr(?:eezes|oze|eeze)) (?:(?:all|some) )?(?:trading|transactions|withdrawals?|deposits?|bridge|the (?:bridge|network|chain))\b|\b(?:trading|withdrawals?|deposits?|bridge)(?: (?:is|are|was|were|has been|have been))? (?:halted|paused|suspended|frozen) (?:on|at|by) hyperliquid\b`).
+		unless(`(?:trading|withdrawals?|deposits?) (?:of|in|for) `),
+	row(hlTrouble, bot.Critical, "Hyperliquid is hacked or stands still",
+		`\b(?:outage|hack|exploit|attack|halt) (?:hits?|on|at|of|against) (?:the )?hyperliquid\b`).
+		unless(`hyperliquid(?:-based| (?:trader|user|whale|wallet|token|ecosystem|protocol|project|lending|defi|evm))`),
+	row(hlTrouble, bot.Serious, "Hyperliquid's own notice says that something is wrong",
+		`^hyperliquid: .*(?:\b(?:network|chain|l1|mainnet|bridge|api|hypercore|trading|withdrawals?|deposits?|servers?)\b.{0,60}\b(?:outage|halted|paused|suspended|degraded|disrupt(?:ed|ion)|exploit(?:ed)?|incident|delays|errors)\b|\b(?:outage|disruption|incident)\b)`).
+		unless(`\b(?:MON|support for)\b`),
+	row(hlTrouble, bot.Worth, "the margin of the hedge changes",
+		`\bhyperliquid\b.*\b(?:leverage|margin)\b.*{xmr}|\bhyperliquid\b.*{xmr}.*\b(?:leverage|margin)\b`).
+		unless(`\b(?:long|short|trader|whale)\b`),
+
+	row(hlTrouble, bot.Critical, "the hedge cannot be traded",
+		`{hl} (?:halt(?:s|ed)|paus(?:es|ed)|suspend(?:s|ed)) (?:{xmr}(?: perps?| perpetuals?)? trading|trading (?:of|in) {xmr})`),
+	row(hlTrouble, bot.Critical, "Hyperliquid is hacked",
+		`\b(?:drain(?:s|ed)?|hack(?:s|ed)?|exploit(?:s|ed)?|(?:steals?|stolen|stole) (?:.{0,20} )?from) (?:the )?hyperliquid(?:'s)? (?:bridge|l1|network|chain|exchange)\b`),
+
+	// Wagyu holds the Monero behind HXMR. Trouble there can take HXMR to nothing.
+	row(wagyu, bot.Critical, "Wagyu loses money or closes",
+		`{wagyu}(?: (?:is|was|has been|gets?|got))? (?:hacked|exploited|drained|compromised|insolvent|seized|sanctioned|shut(?:s|ting)? ?down|rug)|\b(?:hack|exploit|drain|theft|breach|raid) (?:on|of|at|hits?) (?:the )?{wagyu}|{wagyu} (?:confirms?|suffers?|reports?)(?: an?)? (?:hack|exploit)|\bwagyu\b.{0,30}\bbridge\b.{0,20}\b(?:hacked|exploited|drained|compromised)|\bwagyu\b.{0,20}\b(?:founder|team|operator)s? (?:is |was |has been )?arrested`).
+		unless(`\b(?:beef|cattle|steak|burger|farm|restaurant|ranch)\b`),
+	row(wagyu, bot.Serious, "Wagyu stops or leaks",
+		`{wagyu}(?: (?:is|was|has been|has|goes|went))? (?:paus(?:es|ed)|suspend(?:s|ed)|halt(?:s|ed)|offline|down|frozen|freezes|outage|breached|leak(?:s|ed)?)|{wagyu}.{0,30}\b(?:withdrawals?|deposits?|redemptions?) (?:are |is |have been )?(?:paused|suspended|halted|frozen|closed)`).
+		unless(`\b(?:beef|cattle|steak|burger|farm|restaurant|ranch)\b|down (?:\d|by )`),
+
+	row(wagyu, bot.Serious, "data or money got out of Wagyu",
+		`{wagyu}(?: \w+){0,2} breach\b|{wagyu}(?: (?:confirms?|suffers?|reports?))?(?: an?)? (?:data )?(?:leak|breach)`).
+		unless(`\b(?:beef|cattle|steak|burger|farm|restaurant|ranch)\b`),
+
+	// HXMR itself.
+	row(hxmrDoubt, bot.Critical, "HXMR may stop being worth one Monero",
+		`\bhxmr\b.{0,60}\b(?:de-?pegs?|de-?pegged|loses? (?:its )?peg|unbacked|not backed|insolven\w+|hacked|exploit(?:ed)?|drained|stolen|frozen|minted)\b|\b(?:de-?peg|exploit|hack|drain|insolvency) (?:of|on|in) (?:the )?hxmr\b`),
+	row(hxmrDoubt, bot.Serious, "somebody doubts what stands behind HXMR",
+		`\bhxmr\b.*\b(?:reserves?|backing|redemptions?|discount|doubts?|questions?|warn(?:s|ing)?)\b|\b(?:reserves?|backing|redemptions?|doubts?|questions?|warn(?:s|ing)?)\b.*\bhxmr\b`),
+
+	// The other side of the pair is USDC.
+	row(usdcDepeg, bot.Critical, "HXMR/USDC reprices when the dollar side breaks",
+		`\busdc\b(?: stablecoin)?(?: (?:is|has))? (?:de-?pegs|de-?pegged|de-?pegging|loses? (?:its )?(?:\$1 |dollar )?peg|lost (?:its )?(?:\$1 |dollar )?peg|breaks? (?:its )?(?:peg|buck)|(?:falls?|drops?|slips?|plunges?|trades?) (?:below|under|to) \$0\.(?:[0-8]\d*|9[0-7]\d*))|\bcircle (?:is )?(?:insolvent|bankrupt|files? for bankruptcy)`),
+
+	// An exchange removes Monero. The study's two cases moved the price 22% and 13%.
+	row(delisting, bot.Worth, "one trading pair goes, the coin stays",
+		`{delists}.{0,30}{xmr}/[a-z]{3,5}|{delists}.{0,20}{xmr}[- /](?:trading )?pairs?\b|{xmr}/[a-z]{3,5}.{0,30}{delisted}`),
+	row(delisting, bot.Serious, "a futures or margin market goes, spot trading stays",
+		`{delists}.{0,40}{xmr}|{xmr}.{0,40}{delisted}`, `\b(?:futures|perpetuals?|perps?|margin)\b`).unless(priceUp),
+	row(delisting, bot.Worth, "a delisting for one country moved the price very little",
+		leaves, `\b(?:eea|eu|uk|us users|europe(?:an)?|ireland|belgium|japan(?:ese)?|australian?|dubai|korean?|canad(?:a|ian)|indian?)\b`).unless(priceUp),
+	row(delisting, bot.Critical, "a delisting at a top exchange moved the price 10% in a minute",
+		leaves, `{top}`).unless(priceUp),
+	row(delisting, bot.Worth, "a small exchange, or no exchange named",
+		leaves).unless(priceUp),
+
+	// Attacks on the Monero chain moved the price a little and slowly.
+	row(chainAttack, bot.Critical, "money was spent twice",
+		`{xmr}`, `\bdouble[- ]spen[dt]\w*\b.{0,40}\b(?:confirmed|detected|observed|hits?|succe\w+)|\b(?:confirmed|successful) double[- ]spend`),
+	row(chainAttack, bot.Serious, "the chain is attacked or rewritten",
+		`{xmr}`, `\b51%["”' ]{0,2}(?:attack|takeover|control|hash)|\b(?:qubic|hash ?rate)\b.{0,40}\b51%|\b51% of (?:the )?(?:monero|network|hash)|\bmajority (?:hash ?rate|attack|control)|\bre-?org(?:s|ani[sz]ation)?\b|\bdouble[- ]spend|\bselfish[- ]min|\b(?:network|chain|blockchain) (?:is )?under attack|\bqubic\b.{0,40}\b(?:attacks?|takes? over|takeover|control)`).
+		unless(`\b(?:propos\w+|defen[cs]\w+|protect\w*|prevent\w*|resist\w*|mitigat\w+|research\w*|paper|study|solution|fix(?:es|ed)?|failed|claim(?:ed)? (?:was|is)|disput\w+)\b`),
+
+	// Faults in Monero's software. Malware that mines Monero is not one of them.
+	row(chainBug, bot.Critical, "new coins could have been made from nothing",
+		`{xmr}`, `\b(?:inflation|counterfeit\w*) (?:bug|flaw|vulnerability|exploit)|\bunlimited (?:minting|supply bug)|\bhidden inflation\b`).
+		unless(`\b(?:malware|botnet|cryptojack\w*|miners?|mining|fix(?:es|ed)?|patch(?:es|ed)?|prov\w+ no|rules? out)\b`),
+	row(chainBug, bot.Serious, "the software or the chain needs an urgent change",
+		`^monero(?: release)?: .*(?:\bcritical (?:bug|flaw|vulnerabilit\w+|fix|update|release|security|patch)|\bemergency\b|\burgent(?:ly)?\b|upgrade (?:immediately|as soon as possible))|\b(?:critical|severe|emergency) (?:bug|flaw|vulnerability|exploit|patch|update|release|hard ?fork) (?:in|for|to|on|hits?) (?:the )?{xmr}|{xmr}(?: (?:network|protocol|blockchain))?(?: developers?(?: \w+){0,3})?(?: an?)? (?:critical|severe|emergency) (?:bug|flaw|vulnerability|patch|update|release|hard ?fork)|{xmr}(?: (?:network|blockchain|chain))? (?:halt(?:s|ed)|stall(?:s|ed)|stops? producing blocks|chain split|splits in two)|\bchain split (?:on|in) {xmr}|\b(?:critical|severe) {xmr} (?:bug|flaw|vulnerability|exploit|patch|update)`).
+		unless(`\b(?:malware|botnet|cryptojack\w*|xmrig|ransomware|wallet)\b`),
+	row(chainBug, bot.Worth, "a fault that is not called critical, or one in a wallet",
+		`{xmr}(?: (?:network|protocol|blockchain|daemon|consensus|wallet|gui|cli|software))? (?:bug|flaw|vulnerability)\b|\b(?:bug|flaw|vulnerability) (?:in|on) (?:the )?(?:\w+ )?{xmr}`).
+		unless(`\b(?:malware|botnet|cryptojack\w*|xmrig|ransomware)\b`),
+
+	// Exchanges closing Monero deposits or withdrawals.
+	row(deposits, bot.Worth, "planned work or a network upgrade",
+		`{xmr}`, `\b(?:deposits?|withdrawals?)\b`, `\b{stopped}\b`, `\b(?:upgrade|hard ?fork|scheduled|maintenance)\b`),
+	row(deposits, bot.Serious, "a venue shuts the door to the chain",
+		`{xmr}`, `\b{stopped}\b.{0,50}\b(?:deposits?|withdrawals?)\b|\b(?:deposits?|withdrawals?|funding)\b.{0,50}\b{stopped}\b`).
+		unless(`\b(?:stolen|hacker|launder\w+)\b|\b(?:flee|fled|flock|turn|move|rush)\w* (?:to|into) `),
+	row(deposits, bot.Worth, "deposits or withdrawals are slow",
+		`{xmr}`, `\b(?:deposits?|withdrawals?|funding)\b.{0,30}\b(?:delay(?:s|ed)?|issues?|degraded)\b`),
+
+	// Stolen money going into Monero lifted the price and then dropped it.
+	row(theft, bot.Serious, "a large theft is being swapped into Monero",
+		`\b(?:stolen|hack(?:er|ers|ed)?|exploit(?:er|ed)?|launder\w*|heist|theft|thie(?:f|ves)|illicit|drain(?:er|ed)?)\b`,
+		`\b(?:into|to|for|via|through|buys?|buying|bought) (?:monero|xmr)\b|\bmonero laundering\b`, `{big}`).overText(),
+	row(theft, bot.Worth, "stolen money goes into Monero",
+		`\b(?:stolen|hack(?:er|ers|ed)?|exploit(?:er|ed)?|launder\w*|heist|theft|thie(?:f|ves)|illicit|drain(?:er|ed)?)\b`,
+		`\b(?:into|via|through) (?:(?:ethereum|bitcoin|eth|btc) and )?(?:monero|xmr)\b|\b(?:to|for|buys?|buying|bought) (?:monero|xmr)\b|\bmonero laundering\b`).overText(),
+
+	// Rules against Monero work slowly.
+	row(regulation, bot.Worth, "a plan, or a rule that starts years from now",
+		`{private}`, `\bban(?:s|ned|ning)?\b|\bprohibit\w*|\boutlaw\w*|\bsanction\w*|\brestrict\w*|\bprison\b|\bcriminali[sz]\w*`,
+		`\b(?:bill|to be banned|propos\w+|plans?|planned|draft|consider\w*|seeks?|calls? for|urges?|debat\w+|by 20\d\d|from (?:july )?202[7-9]|in 202[7-9])\b`),
+	row(regulation, bot.Serious, "a state forbids or punishes the use of Monero",
+		`\b(?:bans|banned|outlaws|outlawed|prohibits|prohibited|sanctions|sanctioned|criminali[sz]es)\b.{0,50}{private}|{private}(?: (?:is|are|was|were|now|officially|have been|has been))? (?:banned|outlawed|prohibited|sanctioned|illegal)\b`),
+	row(regulation, bot.Serious, "a regulator goes after Hyperliquid",
+		`\b(?:sec|cftc|ofac|treasury|doj|prosecutors?|regulators?)\b.{0,40}\b(?:sues?|charges?|sanctions?|investigat\w+|probes?)\b.{0,30}\b(?:hyperliquid|wagyu)\b|\b(?:hyperliquid|wagyu)\b.{0,20}\b(?:sanctioned|charged|sued) by\b`),
+	row(regulation, bot.Worth, "talk of rules about Monero",
+		`{private}`, `\b(?:ban|bans|banned|banning|crackdown|cracks down|sanctions?|restrictions?)\b`),
+
+	// Releases. A routine one is noise.
+	row(release, bot.Worth, "a release that closes a hole, or a change of the rules of the chain",
+		`^monero(?: release)?: .*\b(?:vulnerabilit\w+|security (?:fix|issue|patch)|privacy (?:leak|bug)|hard ?fork|network upgrade)\b`),
+	row(release, bot.Noise, "a routine release", `^monero release: `),
+
+	// A new market raises the price, often before the news.
+	row(listing, bot.Worth, "a top exchange takes Monero on",
+		`{top}(?: \w+)? (?:will )?(?:re-?)?(?:lists?|listing|adds?)(?: spot)?(?: trading (?:for|of))? (?:privacy coin )?{xmr}|{xmr}(?: (?:is|will be|to be|gets?))? (?:re-?)?listed (?:on|by) {top}|{xmr} (?:re-?)?listing (?:on|at) {top}|{top}(?: \w+)? (?:announces )?(?:re-?)?listing of {xmr}`).
+		unless(`\b(?:margin|fees?|promotion|futures|perpetuals?|pairs?)\b`),
+}
+
+var (
+	// subject is what the bot cares about. USDC alone is not: it is in every story.
+	subject = re(`{xmr}|\bhxmr\b|\bwagyu\b|\bhyperliquid\b|\bhypercore\b|\bprivacy[- ](?:coins?|tokens?)\b`)
+	// named is every name that a rule asks for.
+	named = re(`monero|xmr|hxmr|wagyu|hyperliquid|hypercore|privacy|usdc|circle`)
+	// eventWord lets the first lines speak for a title that names no subject.
+	eventWord = re(`\b(?:de-?list\w*|halt\w*|suspend\w*|hack\w*|exploit\w*|attack\w*|ban(?:s|ned)?|launder\w*|stolen|bug|vulnerab\w+|outage|de-?peg\w*|drain\w*)\b`)
+)
