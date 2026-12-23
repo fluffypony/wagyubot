@@ -178,7 +178,7 @@ accountTip.hidden = true;
 $("#accounts").append(accountTip);
 figure($("#accounts"), (s, w, h) => {
   const r = 7;
-  const [low, high] = [-1.6, 2.75];
+  const [low, high] = [-1.6, 2.9];
   const [left, right] = [r + 1, w - r - 1];
   const x = (v) => left + ((Math.min(v, high + 0.25) - low) / (high + 0.25 - low)) * (right - left);
   const foot = 24;
