@@ -633,7 +633,7 @@ func (w *world) goLive(budget float64) error {
 	w.controls, w.mode, w.since, w.full = c, bot.Live, ms, ms+day
 	w.parts, w.dayGain, w.week, w.dayLoss, w.lost, w.hxmr, w.perp = bot.Parts{}, 0, 0, 0, 0, 0, 0
 	w.fills, w.history = nil, nil
-	w.note(ms, store.Notice, "you", "mode", fmt.Sprintf("Live with %.0f dollars on 0x8f3a…4b9d. On the first day the bot uses a quarter of that.", budget))
+	w.note(ms, store.Notice, "you", "mode", fmt.Sprintf("Live with %.0f dollars on 0x8f3a…4b9d. On the first day the bot uses %.0f of that.", budget, math.Max(budget/4, engine.MinBudget)))
 	return nil
 }
 

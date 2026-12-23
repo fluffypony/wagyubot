@@ -250,7 +250,7 @@ export function golive(state) {
       : `Up to ${round(cap)} of it sits in HXMR, which is a claim on Wagyu. Wagyu holds the Monero.`;
     page("Read this before you start", stepName(4),
       h("ul", { class: "facts" },
-        h("li", null, `On the first day the bot uses a quarter of the budget, ${round(Math.max(flow.budget / 4, MIN_BUDGET))}.`),
+        h("li", null, `On the first day the bot uses ${round(Math.max(flow.budget / 4, MIN_BUDGET))}: a quarter of the budget, but at least ${round(MIN_BUDGET)}.`),
         h("li", null, `The most you can lose is the whole balance of this account, now ${money(c.usdc + c.hxmrUsd)}. The loss limits make that unlikely, not impossible.`),
         h("li", null, inHXMR),
         h("li", null, "Hyperliquid's fees are paid from the profit."),
