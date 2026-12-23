@@ -79,6 +79,10 @@ type Quotes struct {
 // minSwing keeps the distances sane in a market that hardly moves, in bps.
 const minSwing = 1.5
 
+// minClip is the smallest order in USD: a little more than the exchange wants, so that
+// its hedge, which has coarser sizes, is large enough too.
+const minClip = core.MinOrderUSD + 2
+
 // HedgeCost is what hedging one fill costs, as a fraction: the fee and about 1 bp of
 // spread.
 func HedgeCost(f core.Fees) float64 { return f.PerpTaker + 0.0001 }
@@ -88,7 +92,7 @@ func HedgeCost(f core.Fees) float64 { return f.PerpTaker + 0.0001 }
 func Want(m *market.Market, bal core.Balance, fees core.Fees, g Grids, p Params, lim Limits) Quotes {
 	perp := m.Price()
 	limit := p.Cap * p.Budget * (1 - lim.Shrink)
-	clip := p.Clip * p.Budget * (1 - lim.Shrink)
+	clip := math.Max(p.Clip*p.Budget*(1-lim.Shrink), minClip)
 	// HXMR that falls below Monero still counts in full, so that a crash does not make
 	// room for more of it.
 	have := bal.HXMR * math.Max(m.Worth(), perp)

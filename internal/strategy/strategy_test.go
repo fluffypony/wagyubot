@@ -87,6 +87,26 @@ func TestWantNeverBreaksTheRules(t *testing.T) {
 	}
 }
 
+// The exchange takes no order below 10 dollars. The smallest account must still trade,
+// also at the calm setting and when something halves the sizes.
+func TestTheSmallestAccountTrades(t *testing.T) {
+	m := setup(437, 0, 0, core.Book{})
+	p := params
+	p.Budget, p.Cap, p.Clip = 100, 0.25, 0.10
+	for _, lim := range []Limits{{}, {Shrink: 0.5}} {
+		q := Want(m, core.Balance{USDC: 100}, core.BaseFees, grids, p, lim)
+		if len(q.Orders) == 0 {
+			t.Fatalf("no orders with %+v", lim)
+		}
+		for _, o := range q.Orders {
+			bought := core.Balance{USDC: 100 - o.Sz*o.Px, HXMR: o.Sz}
+			if h := Hedge(m, bought, grids, p, lim); h == nil || h.Sz*h.Px < core.MinOrderUSD {
+				t.Fatalf("a fill of %+v cannot be hedged: %+v", o, h)
+			}
+		}
+	}
+}
+
 func TestPauseAndExitTakeQuotesAway(t *testing.T) {
 	m := setup(350, 0, 0, randomBook(rand.New(rand.NewPCG(3, 4)), 350))
 	bal := core.Balance{USDC: 800, HXMR: 0.5}
