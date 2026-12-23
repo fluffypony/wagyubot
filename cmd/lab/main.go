@@ -1,0 +1,165 @@
+// Command lab replays recorded market data through the real engine, with one paper
+// account per setting, and prints what each would have earned.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/fluffypony/wagyubot/internal/core"
+	"github.com/fluffypony/wagyubot/internal/engine"
+	"github.com/fluffypony/wagyubot/internal/feed"
+	"github.com/fluffypony/wagyubot/internal/hl"
+	"github.com/fluffypony/wagyubot/internal/paper"
+	"github.com/fluffypony/wagyubot/internal/strategy"
+)
+
+var grids = strategy.Grids{
+	Spot: hl.Market{Coin: core.HXMR, Asset: 11193, SzDecimals: 5, Spot: true},
+	Perp: hl.Market{Coin: core.XMR, Asset: 224, SzDecimals: 3, MaxLev: 5},
+}
+
+func main() {
+	base := engine.Steady
+	budget := flag.Float64("budget", 1000, "USD per account")
+	latency := flag.Int64("latency", 450, "ms to the exchange")
+	set := flag.String("set", "", "overrides, for example rho=0.3,give=0")
+	sweep := flag.String("sweep", "edge=3:4:5:6:7:8:10:13", "one parameter and its values")
+	dir := flag.String("tape", "", "folder with perp.csv and trades.csv")
+	from := flag.String("from", "2026-12-19", "first day of the tape")
+	to := flag.String("to", "2027-01-01", "day after the last")
+	guard := flag.Bool("guard", true, "apply the safety rules")
+	adapt := flag.Bool("adapt", false, "add an account that follows the edge ladder")
+	short := flag.Bool("short", false, "print only the result of each account")
+	daily := flag.Bool("daily", false, "print every day")
+	flag.Parse()
+	for kv := range strings.SplitSeq(*set, ",") {
+		apply(&base, kv)
+	}
+	base.Budget = *budget
+	name, list, _ := strings.Cut(*sweep, "=")
+	e := engine.New()
+	e.Unguarded = !*guard
+	for i, v := range strings.Split(list, ":") {
+		p := base
+		apply(&p, name+"="+v)
+		e.Traders = append(e.Traders, engine.NewTrader(name+" "+v, byte(i), p, paper.New(*budget, core.BaseFees, *latency), grids))
+	}
+	if *adapt {
+		open := func(name string, p strategy.Params) *engine.Trader {
+			t := engine.NewTrader(name, byte(100+len(e.Traders)), p, paper.New(p.Budget, core.BaseFees, *latency), grids)
+			e.Traders = append(e.Traders, t)
+			return t
+		}
+		e.Main = open("ladder", base)
+		e.Ladder = engine.NewLadder(base, open)
+	}
+	var first, last int64
+	start := time.Now()
+	for _, f := range flag.Args() {
+		if err := feed.ReadFile(f, func(r feed.Raw) error {
+			if first == 0 {
+				first = r.T
+			}
+			last = r.T
+			if err := e.Step(r); err != nil {
+				fmt.Fprintln(os.Stderr, r.Src, err)
+			}
+			return nil
+		}); err != nil {
+			log.Fatal(err)
+		}
+	}
+	if *dir != "" {
+		var before []float64
+		a, _ := time.Parse(time.DateOnly, *from)
+		b, _ := time.Parse(time.DateOnly, *to)
+		first, last = tape(*dir, a.Unix(), b.Unix(), e, func(now int64) {
+			if *daily && before != nil {
+				fmt.Print(time.UnixMilli(now - 1).UTC().Format("01-02"))
+			}
+			for i, t := range e.Traders {
+				eq := t.Equity(e.Market)
+				if e.Market.Price() == 0 {
+					eq = *budget
+				}
+				if before == nil || len(before) <= i {
+					before = append(before, eq)
+					continue
+				}
+				if *daily {
+					fmt.Printf(" %8.1f", (eq-before[i]) / *budget * 1e4)
+				}
+				before[i] = eq
+			}
+			if *daily {
+				fmt.Printf("  | vol %5.1f swing %5.1f slow %6.1f\n", e.Market.Vol(), e.Market.Swing(), e.Market.Slow)
+			}
+		})
+	}
+	days := float64(last-first) / 86_400_000
+	if *short {
+		for _, t := range e.Traders {
+			fmt.Printf(" %7.1f", (t.Equity(e.Market)-*budget) / *budget * 1e4 / days)
+		}
+		fmt.Println()
+		return
+	}
+	fmt.Printf("%.2f hours in %.1f s; premium fast %.1f slow %.1f bps\n", days*24, time.Since(start).Seconds(), e.Market.Fast, e.Market.Slow)
+	fmt.Printf("%-12s %9s %8s %6s %6s | %8s %8s %8s %8s %8s %8s | %7s %6s %5s\n", "", "bps/day", "turnover", "fills", "hedges", "capture", "premium", "price", "hedge", "fees", "funding", "actions", "HXMR$", "tol")
+	for _, t := range e.Traders {
+		l := t.Ledger
+		eq := t.Equity(e.Market)
+		if d := eq - *budget - l.Total(); d > 0.01 || d < -0.01 {
+			log.Fatalf("%s: the ledger is off by %.4f", t.Name, d)
+		}
+		k := 1e4 / *budget / days
+		b := t.Venue.Balance()
+		fmt.Printf("%-12s %9.1f %8.1f %6d %6d | %8.2f %8.2f %8.2f %8.2f %8.2f %8.2f | %7.0f %6.0f %5.2f\n", t.Name, (eq-*budget)*k, l.Volume / *budget / days, l.Fills, l.Hedges,
+			l.Capture, l.Premium, l.Price, l.Hedge, l.Fees, l.Funding, float64(10000+int64(l.Volume)-t.Venue.Quota())/days, b.HXMR*e.Market.Fair(), t.Tolerance())
+	}
+}
+
+func apply(p *strategy.Params, kv string) {
+	k, v, ok := strings.Cut(kv, "=")
+	if !ok {
+		return
+	}
+	x, err := strconv.ParseFloat(v, 64)
+	if err != nil {
+		log.Fatal(err)
+	}
+	switch k {
+	case "cap":
+		p.Cap = x
+	case "clip":
+		p.Clip = x
+	case "levels":
+		p.Levels = int(x)
+	case "step":
+		p.Step = x
+	case "edge":
+		p.Edge = x
+	case "skew":
+		p.Skew = x
+	case "rho":
+		p.Rho = x
+	case "give":
+		p.Give = x
+	case "band":
+		p.Band = x
+	case "tolin":
+		p.TolIn = x
+	case "tolout":
+		p.TolOut = x
+	case "monero":
+		p.Monero = x != 0
+	default:
+		log.Fatalf("unknown parameter %q", k)
+	}
+}
