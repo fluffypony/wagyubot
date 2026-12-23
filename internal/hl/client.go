@@ -217,6 +217,8 @@ type SpotBalance struct {
 	Token int
 	Total Num
 	Hold  Num
+	// EntryNtl is what the balance cost in USD; 0 for what was given away.
+	EntryNtl Num
 }
 
 // SpotBalances returns all token balances. In unified mode the USDC balance is also
@@ -342,10 +344,25 @@ func (c *Client) FundingSince(ctx context.Context, user string, ms int64) ([]Use
 }
 
 // Role says what an address is: "user", "agent", "vault", "subAccount" or "missing".
-func (c *Client) Role(ctx context.Context, addr string) (string, error) {
-	var r struct{ Role string }
-	err := c.info(ctx, &r, "userRole", "user", addr)
-	return r.Role, err
+// For an agent, which is an API wallet, it also says whose.
+func (c *Client) Role(ctx context.Context, addr string) (role, owner string, err error) {
+	var r struct {
+		Role string
+		Data struct{ User string }
+	}
+	err = c.info(ctx, &r, "userRole", "user", addr)
+	return r.Role, strings.ToLower(r.Data.User), err
+}
+
+// Signers says which keys control a multisig account and how many must agree. An
+// ordinary account has threshold 0.
+func (c *Client) Signers(ctx context.Context, addr string) (threshold int, signers []string, err error) {
+	var r struct {
+		AuthorizedUsers []string
+		Threshold       int
+	}
+	err = c.info(ctx, &r, "userToMultiSigSigners", "user", addr)
+	return r.Threshold, r.AuthorizedUsers, err
 }
 
 // AccountMode is "unifiedAccount", "portfolioMargin", "disabled" (standard) or "default".

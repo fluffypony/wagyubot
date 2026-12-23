@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/fluffypony/wagyubot/internal/core"
+	"github.com/fluffypony/wagyubot/internal/hl"
 )
 
 // Sink receives raw messages. It must not block for long.
@@ -172,6 +173,53 @@ func Venues(ctx context.Context, out Sink) {
 	} {
 		go s.run(ctx, out)
 	}
+}
+
+// Wagyu watches the bridge, the status page and the notice on the site.
+func Wagyu(ctx context.Context, out Sink) {
+	go Poll(ctx, "w.terms", "https://api.wagyu.xyz/v2/bridges/terms", 2*time.Minute, out)
+	go Poll(ctx, "w.status", "https://status.wagyu.xyz/api/v2/summary.json", 2*time.Minute, out)
+	go Poll(ctx, "w.notice", "https://api.wagyu.xyz/v2/notice", 5*time.Minute, out)
+}
+
+// Signers watches who controls the accounts that hold Wagyu's reserve.
+func Signers(ctx context.Context, c *hl.Client, accounts []string, out Sink) {
+	t := time.NewTicker(10 * time.Minute)
+	defer t.Stop()
+	for {
+		for _, a := range accounts {
+			n, who, err := c.Signers(ctx, a)
+			if err != nil {
+				slog.Warn("cannot read the signers", "account", a, "err", err)
+				continue
+			}
+			d, _ := json.Marshal(core.SignersEvent{Account: a, Threshold: n, Signers: who})
+			out(Raw{T: now(), Src: "hl.signers", Data: d})
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// History sends two days of candles, from which the market model learns the usual
+// premium and how fast it moves.
+func History(ctx context.Context, c *hl.Client, out Sink) error {
+	end := now()
+	for _, coin := range []string{core.HXMR, core.XMR} {
+		candles, err := c.Candles(ctx, coin, "1m", end-48*3_600_000, end)
+		if err != nil {
+			return err
+		}
+		d, err := json.Marshal(map[string]any{"coin": coin, "candles": candles})
+		if err != nil {
+			return err
+		}
+		out(Raw{T: now(), Src: "hl.candles", Data: d})
+	}
+	return nil
 }
 
 // Poll fetches a JSON document at an interval and forwards it when it changed or

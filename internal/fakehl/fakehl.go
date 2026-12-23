@@ -449,7 +449,13 @@ func (e *Exchange) info(w http.ResponseWriter, r *http.Request) {
 	case "userAbstraction":
 		out = a.Mode
 	case "userRole":
-		out = map[string]any{"role": map[bool]string{true: "user", false: "missing"}[e.users[strings.ToLower(q.User)] != nil]}
+		who := strings.ToLower(q.User)
+		out = map[string]any{"role": map[bool]string{true: "user", false: "missing"}[e.users[who] != nil]}
+		for owner, u := range e.users {
+			if u.Agents[who] {
+				out = map[string]any{"role": "agent", "data": map[string]any{"user": owner}}
+			}
+		}
 	case "extraAgents":
 		rows := []any{}
 		for x := range a.Agents {

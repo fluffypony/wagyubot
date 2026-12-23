@@ -36,3 +36,13 @@ func SignerL1(action json.RawMessage, nonce, expires uint64, sig Signature, main
 	}
 	return recoverAddress(l1Digest(id, mainnet), sig)
 }
+
+// Sign signs an approval as a wallet does. Only tests need it: the bot must never
+// hold the key of a wallet.
+func (a ApproveAgent) Sign(k *Key) (Signature, error) {
+	digest, err := a.digest()
+	if err != nil {
+		return Signature{}, err
+	}
+	return k.sign(digest), nil
+}
