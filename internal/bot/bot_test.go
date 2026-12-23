@@ -866,6 +866,23 @@ func TestAFullDisk(t *testing.T) {
 	r.until("the same after a restart", func(s *State) bool { return s.Mode == Paper && trading(s) && len(s.Limits) == 0 })
 }
 
+// While the bot cannot trade for a moment, it does not leave what it could sell later.
+func TestPaperWhileBlind(t *testing.T) {
+	x := exchange(t)
+	x.SetStill(true)
+	x.AddUser(wallet, "0xnobody", 1000)
+	r := run(t, x, t.TempDir())
+	r.live(1000)
+	x.Hit(wallet, core.Buy)
+	r.until("a hedged holding", func(s *State) bool { return s.Money.HXMR > 0.05 && math.Abs(s.Money.HXMR+s.Money.Perp) < 0.03 })
+	r.must(r.b.do(ctx, func() error { r.b.unfeed(); return nil }))
+	r.until("no market", func(s *State) bool { return !s.Market.Ready })
+	r.refused(r.b.GoPaper(ctx, true), "HXMR, a perp position of -")
+	if _, err := os.Stat(r.b.keyPath()); err != nil || r.b.State().Mode != Live {
+		t.Fatal("nobody looks after the account", err)
+	}
+}
+
 // A person who clears the loss alarm or chooses less risk hears that the losses count
 // from here. The old count must not come back with a new key or a restart, also when the
 // bot could not use or read the account at that moment.

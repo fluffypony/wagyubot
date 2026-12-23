@@ -386,17 +386,17 @@ func (b *Bot) GoLive(ctx context.Context, budget float64) error {
 // it is too little, the person may leave there if they say that they mean it.
 func (b *Bot) GoPaper(ctx context.Context, sure bool) error {
 	var account, text string
-	var works bool
+	var works, blind bool
 	check := func() error {
 		if b.mem.Mode != Live {
 			return errors.New("the bot trades on paper already")
 		}
 		account, works = b.mem.Account, b.trouble == ""
 		switch {
+		blind = works && !b.seen()
 		case !works:
 			text = "The account still has %s. The bot has no working key, so it cannot close anything, and on paper money it does not look after the account. Close it yourself at Hyperliquid, or give the bot a new key"
-		case !b.seen():
-			text = "The account still has %s. The bot cannot trade right now, and on paper money it does not look after the account. Try again in a minute, or close it yourself at Hyperliquid"
+		case blind:
 		case b.canSell():
 			bal, m := b.acc.Balance(), b.e.Market
 			return fmt.Errorf("the account still holds HXMR and its hedge, worth %.0f dollars. Stop the bot and let it sell first", math.Max(bal.HXMR*m.Worth(), math.Abs(bal.Perp)*m.Price()))
@@ -418,6 +418,9 @@ func (b *Bot) GoPaper(ctx context.Context, sure bool) error {
 		left = "what the bot cannot see right now (" + err.Error() + ")"
 	}
 	if left != "" && !sure {
+	if left != "" && blind {
+		return fmt.Errorf("the account still has %s, and the bot cannot trade right now. Try again in a minute, or close it yourself at Hyperliquid first", left)
+	}
 		return &Confirm{What: "leaving the account as it is", Text: fmt.Sprintf(text, left)}
 	}
 	return b.change(ctx, func() error {

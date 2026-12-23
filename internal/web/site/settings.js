@@ -93,14 +93,14 @@ export function settings() {
 
   $("to-paper").addEventListener("click", (e) =>
     run(e.target, async () => {
-      const yes = await ask("Go back to paper money?", "The bot stops trading your money and deletes its key. It refuses while the account still holds HXMR or a hedge.", [["yes", "Back to paper money", "primary"]]);
+      const yes = await ask("Go back to paper money?", "The bot stops trading your money and deletes its key. It refuses while it can still sell what the account holds.", [["yes", "Back to paper money", "primary"]]);
       if (!yes) return;
       let state;
       try {
         state = await post("/api/live/paper", { confirm: false });
       } catch (error) {
         if (!error.confirm) throw error;
-        // The bot has no working key, so it cannot empty the account.
+        // Something would stay that the bot cannot sell.
         const leave = await ask("Leave the account as it is?", error.message, [["yes", "Leave it and go back to paper money", "primary"]]);
         if (!leave) return;
         state = await post("/api/live/paper", { confirm: true });
