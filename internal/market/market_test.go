@@ -114,6 +114,21 @@ func TestProblem(t *testing.T) {
 	if m.Problem() != "" {
 		t.Fatal(m.Problem())
 	}
+	// Nobody touches the books for a minute, but the exchange still talks.
+	for quiet := m.Now; m.Now < quiet+60_000; {
+		m.Apply(m.Now+1000, core.CtxEvent{Coin: core.XMR, Oracle: 350})
+		m.Apply(m.Now, core.TickEvent{})
+		if m.Problem() != "" {
+			t.Fatal("a quiet book is not a stale one:", m.Problem())
+		}
+	}
+	for quiet := m.Now; m.Now < quiet+quietAfter; {
+		m.Apply(m.Now+1000, core.CtxEvent{Coin: core.XMR, Oracle: 350})
+	}
+	if m.Problem() != "market data is stale" {
+		t.Fatal("no book for minutes:", m.Problem())
+	}
+	run(m, m.Now/1000+1, 1, flat(350), flat(0))
 	last := m.Now
 	m.Apply(last+StaleAfter+1, core.TickEvent{})
 	if m.Problem() != "market data is stale" {

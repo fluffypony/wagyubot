@@ -17,8 +17,12 @@ const (
 	slowHalf = 12 * 3_600_000
 	// probeUSD is the order size used to measure the real middle of the HXMR book.
 	probeUSD = 300
-	// StaleAfter is how old a book may be before we stop trusting it.
+	// StaleAfter is how long the exchange may be silent before we stop trusting its
+	// books. It sends something about each market every second.
 	StaleAfter = 5_000
+	// quietAfter is the same for one book. Nobody changes the HXMR book for a minute
+	// now and then, and it is still the book.
+	quietAfter = 120_000
 
 	step   = 5_000 // sampling interval for the price history
 	minute = 60_000 / step
@@ -46,6 +50,7 @@ type Market struct {
 	Slow float64 // where the premium usually sits, bps
 
 	spotAt, perpAt int64 // arrival of the last book update
+	heardAt        int64 // arrival of anything about our two markets
 	fastAt         int64
 	seeded         bool
 	spotCandles    []core.Candle
@@ -69,6 +74,7 @@ func (m *Market) Apply(now int64, ev core.Event) {
 	m.Now = max(m.Now, now)
 	switch e := ev.(type) {
 	case core.BookEvent:
+		m.heardAt = now
 		switch e.Coin {
 		case core.HXMR:
 			m.Spot, m.spotAt = e.Book, now
@@ -76,7 +82,10 @@ func (m *Market) Apply(now int64, ev core.Event) {
 			m.Perp, m.perpAt = e.Book, now
 		}
 		m.update()
+	case core.TradeEvent:
+		m.heardAt = now
 	case core.CtxEvent:
+		m.heardAt = now
 		if e.Coin == core.XMR {
 			m.Ctx = e
 		} else {
@@ -119,7 +128,7 @@ func (m *Market) Problem() string {
 	switch {
 	case m.spotAt == 0 || m.perpAt == 0:
 		return "waiting for market data"
-	case m.Now-m.spotAt > StaleAfter || m.Now-m.perpAt > StaleAfter:
+	case !m.fresh():
 		return "market data is stale"
 	case !m.Spot.Ok() || !m.Perp.Ok():
 		return "an order book has only one side"
@@ -127,6 +136,11 @@ func (m *Market) Problem() string {
 		return "learning how the premium moves"
 	}
 	return ""
+}
+
+// fresh reports whether the books are still the exchange's.
+func (m *Market) fresh() bool {
+	return m.Now-m.heardAt <= StaleAfter && m.Now-min(m.spotAt, m.perpAt) <= quietAfter
 }
 
 func (m *Market) update() {
@@ -292,7 +306,7 @@ func (m *Market) quote(e core.QuoteEvent) {
 		q = &quote{seen: m.Now}
 		m.venues[e.Venue] = q
 	}
-	if p := m.Price(); p > 0 && m.Now-m.perpAt <= StaleAfter {
+	if p := m.Price(); p > 0 && m.fresh() {
 		r := p / mid
 		if q.ratio == 0 {
 			q.ratio = r
