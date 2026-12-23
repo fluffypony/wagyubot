@@ -665,7 +665,7 @@ func (w *world) goPaper(sure bool) error {
 			"The bot has no working key, so it cannot close anything, and on paper money it does not look after the account. "+
 			"Close it yourself at Hyperliquid, or give the bot a new key", w.hxmr, w.perp)}
 	case !w.dead():
-		return fmt.Errorf("the account still holds HXMR and its hedge, worth %.0f dollars. Stop the bot and let it sell first", usd)
+		return fmt.Errorf("the account still holds HXMR and its hedge, worth %.0f dollars. Stop the bot and let it sell first, or close that yourself at Hyperliquid", usd)
 	}
 	w.mode, w.full, w.key = bot.Paper, 0, ""
 	w.needs = []bot.Need{}

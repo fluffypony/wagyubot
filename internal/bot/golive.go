@@ -400,7 +400,7 @@ func (b *Bot) GoPaper(ctx context.Context, sure bool) error {
 		case blind:
 		case b.canSell():
 			bal, m := b.acc.Balance(), b.e.Market
-			return fmt.Errorf("the account still holds HXMR and its hedge, worth %.0f dollars. Stop the bot and let it sell first", math.Max(bal.HXMR*m.Worth(), math.Abs(bal.Perp)*m.Price()))
+			return fmt.Errorf("the account still holds HXMR and its hedge, worth %.0f dollars. Stop the bot and let it sell first, or close that yourself at Hyperliquid", math.Max(bal.HXMR*m.Worth(), math.Abs(bal.Perp)*m.Price()))
 		default:
 			text = "The account still has %s. That is too little for the bot to sell, and on paper money it does not look after the account. You can close it yourself at Hyperliquid"
 		}
