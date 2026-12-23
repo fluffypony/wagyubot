@@ -384,9 +384,9 @@ th:last-child, td:last-child { padding-right: 0; }
 #record { min-height: 240px; }
 .records td:first-child { white-space: nowrap; color: var(--ink-3); }
 .records.journal td:nth-child(2) { color: var(--ink-2); width: 5em; }
-.records.journal td:last-child { width: 100%; white-space: pre-line; }
+.records.journal td:last-child { width: 100%; white-space: pre-line; overflow-wrap: anywhere; }
 .records.trades td:nth-child(n+3), .records.trades th:nth-child(n+3) { text-align: right; }
-.records.news td:nth-child(3) { min-width: 220px; }
+.records.news td:nth-child(3) { min-width: 220px; overflow-wrap: anywhere; }
 .tag { display: inline-block; margin-right: 8px; padding: 0 8px; border-radius: 6px; background: var(--sunken); color: var(--ink-2); font-size: 0.75rem; font-weight: 650; white-space: nowrap; }
 .records .side + .tag, .records td .tag:last-child { margin-right: 0; }
 .side + .tag { margin-left: 8px; }
