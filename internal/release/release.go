@@ -33,7 +33,7 @@ const Site = "https://wagyubot.com"
 
 // Key is the public half of the key that signs releases, in base64. A program that
 // was built without one never upgrades itself.
-const Key = ""
+const Key = "JA9FgM/lEgl1gViQTnbVLqcjMQGjKM0Elw8vModnhxE="
 
 // What tests use instead. A build for a test can also set them with -ldflags -X.
 var (
