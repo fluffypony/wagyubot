@@ -45,7 +45,9 @@ func (l *logFile) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.size > 0 && l.size+int64(len(p)) > l.limit {
-		_ = l.f.Close() // Windows renames no open file
+		// Windows renames no open file, and the crash report has the file open too.
+		_ = debug.SetCrashOutput(nil, debug.CrashOptions{})
+		_ = l.f.Close()
 		// If the old one cannot be moved, the same file grows on: better than no log.
 		_ = os.Rename(l.path, l.path+".old")
 		if err := l.open(); err != nil {
