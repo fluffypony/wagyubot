@@ -60,6 +60,9 @@ type call struct {
 // answer is how long the bot gets to answer anything but wait.
 const answer = 20 * time.Second
 
+// ErrEnded means that the user ended the bot, so that no agent may start it.
+var ErrEnded = errors.New("The user has ended WagyuBot. Leave it like that: only the user starts it again, with: wagyubot service start")
+
 // connect talks to the bot, and starts it first if it does not run.
 func (s *server) connect(ctx context.Context, req *mcp.CallToolRequest) (call, error) {
 	name := agentName(req.ClientInfo())
@@ -81,7 +84,9 @@ func (s *server) connect(ctx context.Context, req *mcp.CallToolRequest) (call, e
 		defer s.starting.Unlock()
 		// Another call may have started it while this one waited.
 		if x, err = try(); errors.Is(err, client.ErrNotRunning) {
-			if failed := s.o.Start(ctx); failed != nil {
+			if failed := s.o.Start(ctx); errors.Is(failed, ErrEnded) {
+				return x, failed
+			} else if failed != nil {
 				return x, fmt.Errorf("%w. It could not be started: %v", client.ErrNotRunning, failed)
 			}
 			x, err = try()

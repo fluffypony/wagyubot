@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/fluffypony/wagyubot/internal/bot"
 	"github.com/fluffypony/wagyubot/internal/client"
@@ -211,9 +212,12 @@ func (c *cli) stopCmd(f *flag.FlagSet) func(context.Context, []string) error {
 				return err
 			}
 		}
-		ctx, stop := context.WithTimeout(ctx, answerIn)
+		within, stop := context.WithTimeout(ctx, answerIn)
 		defer stop()
-		if err := cl.Stop(ctx, *sell); err != nil {
+		if err := cl.Stop(within, *sell); err != nil {
+			return err
+		}
+		if err := c.stopped(ctx, cl, *sell); err != nil {
 			return err
 		}
 		if *sell {
@@ -225,13 +229,47 @@ func (c *cli) stopCmd(f *flag.FlagSet) func(context.Context, []string) error {
 	}
 }
 
+// downIn is how long a stop waits for the exchange to confirm it.
+var downIn = 20 * time.Second
+
+// stopped waits until the orders are down or, with sell, until the bot can sell. When
+// that takes too long or cannot be, it says what the user has to know.
+func (c *cli) stopped(ctx context.Context, cl *client.Client, sell bool) error {
+	begin, said := time.Now(), false
+	for {
+		s, err := cl.State(ctx)
+		if err != nil {
+			return fmt.Errorf("the bot has the order to stop, but it is unknown whether its orders are down: %w", err)
+		}
+		dead := slices.ContainsFunc(s.Needs, func(n bot.Need) bool { return n.Kind == "account" })
+		switch late := time.Since(begin); {
+		case dead:
+			return errors.New("The bot has stopped. " + bot.Plain(s.Headline, 600))
+		case !s.Unsure && (sell && s.Phase != bot.Blind || !sell && len(s.Orders) == 0):
+			return nil
+		case late > downIn && sell:
+			return errors.New("The bot has the order to sell, but it cannot trade right now. It sells as soon as it can. " + bot.Plain(s.Headline, 600) + " To follow it, run: wagyubot status")
+		case late > downIn:
+			return errors.New("The bot has stopped and places no new orders, but Hyperliquid has not confirmed that the old ones are down. It keeps trying. Look again with wagyubot status, or cancel them yourself at Hyperliquid")
+		case late > 3*time.Second && !said:
+			c.line("Waiting for Hyperliquid to confirm it.")
+			said = true
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+}
+
 func (c *cli) startCmd(f *flag.FlagSet) func(context.Context, []string) error {
 	sure := f.Bool("yes", false, "")
 	return func(ctx context.Context, args []string) error {
 		if err := none(args); err != nil {
 			return err
 		}
-		cl, s, err := c.up(ctx)
+		cl, s, err := c.upForUser(ctx)
 		if err != nil {
 			return err
 		}
@@ -296,7 +334,7 @@ var agents = []string{"claude", "codex", "opencode", "off"}
 // cron. It may do what it may when the bot starts it: use the bot's tools and search
 // the web.
 func (c *cli) runAgent(ctx context.Context, what string) error {
-	_, s, err := c.up(ctx)
+	_, s, err := c.up(ctx, false)
 	if err != nil {
 		return err
 	}

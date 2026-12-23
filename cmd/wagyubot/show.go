@@ -69,18 +69,22 @@ func (c *cli) printState(s *bot.State) {
 
 	m := s.Money
 	c.line()
-	c.row("Profit", fmt.Sprintf("%s since %s, after all fees", c.gain(m.Profit), time.UnixMilli(s.Since).Format("2 Jan")))
-	c.row("", fmt.Sprintf("%s in 24 hours, %s in 7 days", c.gain(m.Day), c.gain(m.Week)))
-	held := fmt.Sprintf("%s USDC, %.3f HXMR (%s)", usd(m.USDC), m.HXMR, usd(m.HXMRUSD))
-	switch {
-	case m.Perp <= -0.0005:
-		held += fmt.Sprintf(", %.3f XMR short as the hedge", -m.Perp)
-	case m.Perp >= 0.0005:
-		held += fmt.Sprintf(", %.3f XMR long", m.Perp)
+	if m.Known {
+		c.row("Profit", fmt.Sprintf("%s since %s, after all fees", c.gain(m.Profit), time.UnixMilli(s.Since).Format("2 Jan")))
+		c.row("", fmt.Sprintf("%s in 24 hours, %s in 7 days", c.gain(m.Day), c.gain(m.Week)))
+		held := fmt.Sprintf("%s USDC, %.3f HXMR (%s)", usd(m.USDC), m.HXMR, usd(m.HXMRUSD))
+		switch {
+		case m.Perp <= -0.0005:
+			held += fmt.Sprintf(", %.3f XMR short as the hedge", -m.Perp)
+		case m.Perp >= 0.0005:
+			held += fmt.Sprintf(", %.3f XMR long", m.Perp)
+		}
+		c.row("Holds", held)
+		c.row("", usd(math.Abs(m.Bare))+" exposed to the Monero price")
+		c.row("Loss limits", fmt.Sprintf("%s of %s within a day, %s of %s below the best point", usd(m.DayLoss), usd(m.DayLossMax), usd(m.TotalLoss), usd(m.TotalLossMax)))
+	} else {
+		c.row("Profit", "not known until the bot has read the prices and the account")
 	}
-	c.row("Holds", held)
-	c.row("", usd(math.Abs(m.Bare))+" exposed to the Monero price")
-	c.row("Loss limits", fmt.Sprintf("%s of %s within a day, %s of %s below the best point", usd(m.DayLoss), usd(m.DayLossMax), usd(m.TotalLoss), usd(m.TotalLossMax)))
 	budget := usd(s.Controls.Budget)
 	if s.Full != 0 {
 		budget += fmt.Sprintf(" (%s until %s, the first day)", usd(m.Budget), when(s.Full))
@@ -88,18 +92,21 @@ func (c *cli) printState(s *bot.State) {
 	c.row("Settings", fmt.Sprintf("budget %s, risk %s, news %s", budget, s.Controls.Risk, s.Controls.News))
 
 	c.line()
-	if len(s.Orders) == 0 {
-		c.row("Orders", "none")
+	label := "Orders"
+	switch {
+	case s.Unsure:
+		c.row(label, c.warn("Hyperliquid has not confirmed yet which ones rest there"))
+		label = ""
+	case len(s.Orders) == 0:
+		c.row(label, "none")
 	}
-	for i, o := range s.Orders {
-		label, side, where := "", c.sell("sell"), "above"
-		if i == 0 {
-			label = "Orders"
-		}
+	for _, o := range s.Orders {
+		side, where := c.sell("sell"), "above"
 		if o.Side == "buy" {
 			side, where = c.buy("buy "), "below"
 		}
 		c.row(label, fmt.Sprintf("%s %.3f HXMR at $%.2f, %.0f bps %s fair, earns %s", side, o.Sz, o.Px, o.Away, where, usd(o.Earns)))
+		label = ""
 	}
 
 	if len(s.Limits) > 0 {

@@ -284,7 +284,7 @@ func TestUninstallAfterAFailedCancel(t *testing.T) {
 	w.must(done, "setup", "--no-agents")
 	t.Setenv(alarmIn, filepath.Join(w.dir, dbName))
 	out := strings.Join(strings.Fields(w.must(needsYes, "uninstall")), " ")
-	for _, want := range []string{"could not be taken down", "Nothing was removed", "wagyubot service start"} {
+	for _, want := range []string{"could not be taken down", "Nothing was removed. Uninstall again when the orders are down"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("it does not say %q: %s", want, out)
 		}

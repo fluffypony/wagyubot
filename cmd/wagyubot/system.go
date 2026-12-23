@@ -31,9 +31,24 @@ import (
 // startIn is how long a bot gets to answer after its start.
 var startIn = 30 * time.Second
 
-// up returns a client, and starts the bot first if it does not run. It prints
-// nothing: the MCP server calls it.
-func (c *cli) up(ctx context.Context) (*client.Client, *bot.State, error) {
+// endedName is a file in the bot's folder. It is there while the bot does not run
+// because the user ended it.
+const endedName = "ended"
+
+// ended remembers that the user has ended the bot, or that it runs again.
+func (c *cli) ended(yes bool) {
+	file := filepath.Join(c.dir, endedName)
+	if yes {
+		_ = os.WriteFile(file, nil, 0o600)
+	} else {
+		_ = os.Remove(file)
+	}
+}
+
+// up returns a client, and starts the bot first if it does not run. What the user has
+// ended comes back only when the user asks for it, not because an agent looks at it.
+// up prints nothing: the MCP server calls it.
+func (c *cli) up(ctx context.Context, user bool) (*client.Client, *bot.State, error) {
 	cl, s, err := c.connect(ctx)
 	if err == nil {
 		return cl, s, nil
@@ -42,11 +57,29 @@ func (c *cli) up(ctx context.Context) (*client.Client, *bot.State, error) {
 		if !errors.Is(err, client.ErrNotRunning) {
 			return nil, nil, err
 		}
+		if _, err := os.Stat(filepath.Join(c.dir, endedName)); err == nil && !user {
+			return nil, nil, mcp.ErrEnded
+		}
 		if err := c.launch(); err != nil {
 			return nil, nil, fmt.Errorf("cannot start WagyuBot: %w", err)
 		}
 	}
 	return c.answering(ctx)
+}
+
+// upForUser does that for somebody at a terminal, who has to know that the bot was
+// down and that it trades again.
+func (c *cli) upForUser(ctx context.Context) (*client.Client, *bot.State, error) {
+	_, was := service.Running(c.dir)
+	cl, s, err := c.up(ctx, true)
+	if err == nil && !was {
+		money := "play money"
+		if s.Mode == bot.Live {
+			money = "real money"
+		}
+		c.say("WagyuBot was not running. It runs now, with %s.", money)
+	}
+	return cl, s, err
 }
 
 // launch starts the bot in the background: the service if it is for this folder, else
@@ -135,7 +168,7 @@ func (c *cli) openCmd(*flag.FlagSet) func(context.Context, []string) error {
 		if err := none(args); err != nil {
 			return err
 		}
-		cl, _, err := c.up(ctx)
+		cl, _, err := c.upForUser(ctx)
 		if err != nil {
 			return err
 		}
@@ -168,7 +201,7 @@ func (c *cli) mcpCmd(*flag.FlagSet) func(context.Context, []string) error {
 		}
 		// Standard output belongs to the protocol.
 		return mcp.Serve(ctx, mcp.Options{Version: version, Dir: c.dir, Port: c.port, Start: func(ctx context.Context) error {
-			_, _, err := c.up(ctx)
+			_, _, err := c.up(ctx, false)
 			return err
 		}})
 	}
@@ -240,7 +273,11 @@ func (c *cli) serviceCmd(*flag.FlagSet) func(context.Context, []string) error {
 		what := args[0]
 		if what == "stop" {
 			_, was := service.Running(c.dir)
+			c.ended(true) // before it ends, or an agent that looks now would start it again
 			left, err := c.halt(ctx)
+			if _, still := service.Running(c.dir); still {
+				c.ended(false)
+			}
 			if err := errors.Join(err, left); err != nil {
 				return err
 			}
@@ -682,8 +719,8 @@ func (c *cli) uninstallCmd(f *flag.FlagSet) func(context.Context, []string) erro
 		if out != nil {
 			// Once the program is gone, nothing takes the orders down.
 			if !*sure {
-				return ask(sentence(out.Error()) + " Nothing was removed. Run wagyubot service start, which takes the orders down, " +
-					"and uninstall again. Or add --yes to uninstall and look after the account yourself at Hyperliquid")
+				return ask(sentence(out.Error()) + " Nothing was removed. Uninstall again when the orders are down. " +
+					"Or add --yes to uninstall and look after the account yourself at Hyperliquid")
 			}
 			c.say("%s", c.warn(sentence(out.Error())))
 		}
@@ -732,7 +769,7 @@ func purgeData(dir string) error {
 		return os.RemoveAll(dir)
 	}
 	for _, name := range []string{dbName, dbName + "-wal", dbName + "-shm", "key.json", "key.json.new", "token", "agent-token",
-		logName, logName + ".old", service.ErrFile, "bot.lock", "keeper.lock", "agent.log", "agent-mcp.json", positionName, choicesName} {
+		logName, logName + ".old", service.ErrFile, "bot.lock", "keeper.lock", "agent.log", "agent-mcp.json", positionName, choicesName, endedName} {
 		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}

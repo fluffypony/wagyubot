@@ -92,8 +92,8 @@ func init() {
 		{"clear", "[--yes]", "End the alarms that wait for you, after you have checked them.", "", (*cli).clearCmd},
 		{"live", "", "Trade with real money. It asks for each step.", "", (*cli).liveCmd},
 		{"paper", "[--yes]", "Go back to play money.",
-			"The account must hold no HXMR and no hedge first: run wagyubot stop --sell. " +
-				"Only when the bot's key is dead may something stay. It says what, and asks.", (*cli).paperCmd},
+			"The bot must have sold its HXMR and closed the hedge first: run wagyubot stop --sell. " +
+				"Something may stay only when the bot cannot sell it: because its key is dead, or because it is too little. It says what, and asks.", (*cli).paperCmd},
 		{"agent", "[claude|codex|opencode|off] [--json]", "Which AI agent the bot may start by itself.",
 			"wagyubot agent run \"Look at the last hour.\" starts it once, now. Use that for a schedule of your own, such as cron. " +
 				"Such a run can use the bot's tools and search the web, and nothing else.", (*cli).agentCmd},
@@ -102,7 +102,8 @@ func init() {
 		{"setup", "[--no-agents] [--no-service]", "Install the background service and connect your AI agents.",
 			"--no-service removes the service and runs the bot without one. --no-agents takes the bot out of your AI agents.\n" +
 				"It is safe to run again. It remembers both flags; --no-service=false and --no-agents=false take them back.", (*cli).setupCmd},
-		{"service", "start|stop|restart|status", "The bot in the background.", "", (*cli).serviceCmd},
+		{"service", "start|stop|restart|status", "The bot in the background.",
+			"After a stop your AI agent does not start it again; you do, or your next login does if the service is installed.", (*cli).serviceCmd},
 		{"doctor", "[--json]", "Check what usually goes wrong, and say how to fix it.", "", (*cli).doctorCmd},
 		{"upgrade", "", "Install the newest version.", "", (*cli).upgradeCmd},
 		{"uninstall", "[--purge] [--yes]", "Remove WagyuBot. --purge also deletes its data.", "", (*cli).uninstallCmd},

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -24,7 +25,9 @@ import (
 	"github.com/fluffypony/wagyubot/internal/feed"
 	"github.com/fluffypony/wagyubot/internal/harness"
 	"github.com/fluffypony/wagyubot/internal/hl"
+	"github.com/fluffypony/wagyubot/internal/mcp"
 	"github.com/fluffypony/wagyubot/internal/news"
+	"github.com/fluffypony/wagyubot/internal/service"
 )
 
 // The test binary is also the program: started with this variable, it runs main
@@ -256,6 +259,10 @@ func TestEndTakesLiveOrdersDown(t *testing.T) {
 			if err != nil || !strings.Contains(string(log), "received the signal "+sig.String()) || !strings.Contains(string(log), "WagyuBot ended") {
 				t.Fatalf("%v\n%s", err, log)
 			}
+			// Ctrl+C is the user. The others come from the system too, when it shuts down.
+			if _, err := os.Stat(filepath.Join(w.dir, endedName)); (err == nil) != (sig == syscall.SIGINT) {
+				t.Fatal("ended by the user:", err == nil)
+			}
 		})
 	}
 }
@@ -333,6 +340,97 @@ func TestOneBot(t *testing.T) {
 	}
 }
 
+// A stop is done when the exchange says so, not when the bot was told.
+func TestAStopWaitsForTheExchange(t *testing.T) {
+	defer func(d time.Duration) { downIn = d }(downIn)
+	downIn = 5 * time.Second
+	w := newWorld(t)
+	w.start()
+	w.until("paper orders", trading)
+	w.goLive()
+	live := func(s *bot.State) bool { return s.Mode == bot.Live && trading(s) && w.orders() > 0 }
+	w.until("live orders", live)
+	w.x.SetStill(true) // nobody takes the orders that rest
+
+	w.x.SetChaos(fakehl.Chaos{Break: 1})
+	if out := w.must(failed, "stop"); !strings.Contains(out, "has not confirmed that the old ones are down") || w.orders() == 0 {
+		t.Fatalf("%d orders\n%s", w.orders(), out)
+	}
+	if out := w.must(done, "status"); !strings.Contains(out, "has not confirmed yet which ones rest there") || !strings.Contains(out, "since") {
+		t.Fatal(out)
+	}
+	if out := w.must(failed, "stop", "--sell", "--yes"); !strings.Contains(out, "cannot trade right now") {
+		t.Fatal(out)
+	}
+	w.x.SetChaos(fakehl.Chaos{})
+	downIn = 30 * time.Second // it tries again after a while only
+	if out := w.must(done, "stop"); !strings.Contains(out, "The orders are down.") || w.orders() != 0 {
+		t.Fatalf("%d orders\n%s", w.orders(), out)
+	}
+
+	w.must(done, "start", "--yes")
+	w.until("live orders again", live)
+	w.x.See(wallet, func(a *fakehl.Account) { clear(a.Agents) })
+	if out := w.must(failed, "stop"); !strings.Contains(out, "does not accept the bot's key") || !strings.Contains(out, "cancel them yourself") || w.orders() == 0 {
+		t.Fatalf("%d orders\n%s", w.orders(), out)
+	}
+}
+
+// Once the user has ended the bot, no agent that looks at it may start it again, least
+// of all with real money. After a crash one may.
+func TestTheUserEndedTheBot(t *testing.T) {
+	w := newWorld(t)
+	c := &cli{dir: w.dir, port: w.port, out: io.Discard, errs: io.Discard}
+	ctx := context.Background()
+	t.Cleanup(func() { w.command(false, "", "service", "stop") })
+	if out := w.must(done, "start"); !strings.Contains(out, "It runs now, with play money") {
+		t.Fatal(out)
+	}
+	w.goLive()
+	w.must(done, "service", "stop")
+	if _, _, err := c.up(ctx, false); !errors.Is(err, mcp.ErrEnded) {
+		t.Fatal(err)
+	}
+	if out := w.must(failed, "agent", "run"); !strings.Contains(out, "The user has ended WagyuBot") {
+		t.Fatal(out)
+	}
+	w.must(done, "service", "stop") // it does not run, and stays down
+	if _, _, err := c.up(ctx, false); !errors.Is(err, mcp.ErrEnded) {
+		t.Fatal(err)
+	}
+	if pid, ok := service.Running(w.dir); ok {
+		t.Fatal("the bot runs again as", pid)
+	}
+
+	if out := w.must(done, "start"); !strings.Contains(out, "It runs now, with real money") {
+		t.Fatal(out)
+	}
+	pid, ok := service.Running(w.dir)
+	p, err := os.FindProcess(pid)
+	if !ok || err != nil || p.Kill() != nil {
+		t.Fatal(pid, ok, err)
+	}
+	for end := time.Now().Add(10 * time.Second); ok && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		_, ok = service.Running(w.dir)
+	}
+	if _, s, err := c.up(ctx, false); err != nil || s.Mode != bot.Live {
+		t.Fatal(err)
+	}
+}
+
+// A bot that has read nothing yet must not say that it made and holds nothing.
+func TestStatusOfAStart(t *testing.T) {
+	var out bytes.Buffer
+	c := &cli{out: &out, width: 200}
+	s := &bot.State{Phase: bot.Starting, Headline: "Getting ready: no prices from Hyperliquid yet.", Mode: bot.Live, Time: time.Now().UnixMilli(), Unsure: true,
+		Controls: engine.Controls{Budget: 1000, Risk: "steady", News: "guard"}, Money: bot.Money{Account: wallet, Budget: 250, Cap: 100}, Full: time.Now().Add(time.Hour).UnixMilli()}
+	c.printState(s)
+	if got := out.String(); strings.Contains(got, "1970") || strings.Contains(got, "1 Jan") || strings.Contains(got, "$0") || strings.Contains(got, "none") ||
+		!strings.Contains(got, "not known") || !strings.Contains(got, "$1,000 ($250 until") || !strings.Contains(got, "has not confirmed") {
+		t.Fatal(got)
+	}
+}
+
 func TestCommands(t *testing.T) {
 	w := newWorld(t)
 	out := w.must(failed, "status")
@@ -393,7 +491,7 @@ func TestCommands(t *testing.T) {
 	}
 	w.must(done, "set", "risk", "steady")
 	w.must(done, "stop")
-	if out := w.must(done, "wait", "--for", "30s"); !strings.Contains(out, "The orders are gone") {
+	if out := w.must(done, "wait", "--for", "30s"); !strings.Contains(out, "takes its orders down") {
 		t.Fatal(out)
 	}
 	if out := w.must(done, "wait", "--for", "1s"); !strings.Contains(out, "Nothing happened") {
@@ -458,8 +556,6 @@ func TestCommands(t *testing.T) {
 	}
 }
 
-// A part that fails must still take the orders down, and count as a crash, so that
-// the service starts the bot again.
 func TestAgentRun(t *testing.T) {
 	w := newWorld(t)
 	bin, name := t.TempDir(), "codex"
@@ -486,6 +582,8 @@ func TestAgentRun(t *testing.T) {
 	}
 }
 
+// A part that fails must still take the orders down, and count as a crash, so that
+// the service starts the bot again.
 func TestFailedPartIsACrash(t *testing.T) {
 	w := newWorld(t)
 	old := tune

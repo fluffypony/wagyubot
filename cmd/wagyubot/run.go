@@ -86,6 +86,9 @@ func (c *cli) daemon(parent context.Context) error {
 		for {
 			select {
 			case s := <-signals:
+				if s == os.Interrupt && !background {
+					c.ended(true) // somebody pressed Ctrl+C
+				}
 				because("received the signal " + s.String())
 			case <-halted:
 				because("asked to stop")
@@ -110,6 +113,9 @@ func (c *cli) daemon(parent context.Context) error {
 	}
 	defer unlock()
 	defer l.Close()
+	if ctx.Err() == nil {
+		c.ended(false)
+	}
 
 	// Only now is the log ours.
 	log, err := openLog(filepath.Join(c.dir, logName), logLimit)
