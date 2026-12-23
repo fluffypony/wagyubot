@@ -70,6 +70,7 @@
   <h2>How it earns</h2>
   <div class="body">
     <p class="big">The fair price of HXMR is about the price of Monero. However, if someone dumps a bunch of HXMR, its price falls; if someone loads up on it, its price rises. WagyuBot sits on either side, waiting for them.</p>
+    <noscript><p>The bot places orders on both sides of the fair price. When someone needs to sell, it buys below that price and shorts as much Monero. When someone needs to buy, it sells above that price and closes the short.</p></noscript>
     <div class="trip" id="trip" data-step="1">
       <figure>
         <div id="book" class="book" role="img" aria-label="The order book of HXMR around its fair price, with the places where the bot's orders would stand"></div>
@@ -82,7 +83,7 @@
         <li><button type="button" data-step="4"><b>Sell</b><span>Someone else needs to buy now. The bot sells at <em id="t-sell">…</em>, unwinds the hedge, and earns <em id="t-net">…</em> after <em id="t-fees">…</em> of fees.</span></button></li>
       </ol>
     </div>
-    <p class="note">The above prices are the current ones. The amount is based on a budget of $1,000, and the distance is the one that the bot starts with. Some trades do lose money, because the premium of HXMR over Monero may decrease while the bot owns HXMR. This is included in the numbers below.</p>
+    <p class="note"><span id="trip-note">The above prices are the current ones. The amount is based on a budget of $1,000, and the distance is the one that the bot starts with.</span> Some trades do lose money, because the premium of HXMR over Monero may decrease while the bot owns HXMR. This is included in the numbers below.</p>
   </div>
 </section>
 

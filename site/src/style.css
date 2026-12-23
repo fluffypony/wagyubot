@@ -446,7 +446,8 @@ footer a { color: var(--ink); }
 
 /* Without scripts: what they fill or move goes, and a line says so */
 @media (scripting: none) {
-  .live dl, .tabs, .copy, .result, .trip figure, .real figure, #tests figure, #ink-note { display: none; }
+  .live dl, .tabs, .copy, .result, .trip, #trip-note, .real figure, #tests figure, #ink-note { display: none; }
+  .big + noscript { display: block; margin-top: 1rem; }
 }
 
 @media print {
