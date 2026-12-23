@@ -16,7 +16,7 @@ import (
 // Rung is one distance and what it earned.
 type Rung struct {
 	Edge   float64 `json:"edge"`   // swings
-	Prior  float64 `json:"prior"`  // bps of budget a day, from the 30 days before release
+	Prior  float64 `json:"prior"`  // bps of budget a day: 70% of the replay of 9 to 22 December 2026
 	Sum    float64 `json:"sum"`    // bps earned here, recent hours count most
 	Weight float64 `json:"weight"` // days behind Sum
 	Profit float64 `json:"profit"` // USD, at the last full hour
@@ -40,7 +40,7 @@ const (
 
 // Rungs are the distances we try.
 var Rungs = []Rung{
-	{Edge: 3.5, Prior: 60}, {Edge: 5, Prior: 65}, {Edge: 7, Prior: 65}, {Edge: 10, Prior: 55}, {Edge: 14, Prior: 40}, {Edge: 20, Prior: 25},
+	{Edge: 1, Prior: 45}, {Edge: 2, Prior: 60}, {Edge: 3.5, Prior: 70}, {Edge: 5, Prior: 65}, {Edge: 7, Prior: 60}, {Edge: 10, Prior: 45}, {Edge: 14, Prior: 20},
 }
 
 // Ladder is the set of rungs and the one in use.

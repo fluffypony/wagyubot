@@ -14,7 +14,7 @@ const (
 	// fastHalf smooths the premium enough that one small order cannot move it.
 	fastHalf = 60_000
 	// slowHalf is the memory of the usual premium.
-	slowHalf = 12 * 3_600_000
+	slowHalf = 6 * 3_600_000
 	// probeUSD is the order size used to measure the real middle of the HXMR book.
 	probeUSD = 300
 	// StaleAfter is how long the exchange may be silent before we stop trusting its

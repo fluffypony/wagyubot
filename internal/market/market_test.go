@@ -53,9 +53,9 @@ func TestPremium(t *testing.T) {
 func TestSeedFromCandles(t *testing.T) {
 	m := New()
 	var spot, perp []core.Candle
-	for i := range int64(400) { // 5-minute candles, 33 hours: premium 0, then 60 for the last 12 hours
+	for i := range int64(400) { // 5-minute candles, 33 hours: premium 0, then 60 for one half-life
 		p := 0.0
-		if i >= 400-144 {
+		if i >= 400-slowHalf/300_000 {
 			p = 60
 		}
 		perp = append(perp, core.Candle{Time: i * 300_000, Close: 350, Volume: 1})

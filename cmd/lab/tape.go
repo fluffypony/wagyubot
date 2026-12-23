@@ -76,7 +76,7 @@ func tape(dir string, from, to int64, e *engine.Engine, every int64, report func
 			slow, fast = p, p
 		} else {
 			dt := tr[0] - at
-			slow += (fast - slow) * (1 - math.Exp2(-dt/(12*3_600_000)))
+			slow += (fast - slow) * (1 - math.Exp2(-dt/(6*3_600_000)))
 			fast += (p - fast) * (1 - math.Exp2(-(dt+5000)/60_000))
 		}
 		at = tr[0]
