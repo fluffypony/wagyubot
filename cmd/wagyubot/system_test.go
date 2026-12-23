@@ -137,6 +137,47 @@ func TestServiceStaysWithItsFolder(t *testing.T) {
 	}
 }
 
+// The refusal says how to give the service to another folder. With one port for
+// both, as is usual, that way ends with the new bot running.
+func TestGiveTheServiceToAnotherFolder(t *testing.T) {
+	w := newWorld(t)
+	w.manager()
+	t.Setenv("WAGYUBOT_PORT", strconv.Itoa(w.port))
+	other := filepath.Join(t.TempDir(), "x")
+	theirs := &world{t: t, x: w.x, dir: other, port: w.port}
+	t.Cleanup(func() { _ = service.Halt(other) })
+	t.Setenv("WAGYUBOT_DIR", other)
+	theirs.must(done, "setup", "--no-agents")
+
+	t.Setenv("WAGYUBOT_DIR", w.dir)
+	out := strings.Join(strings.Fields(w.must(failed, "setup", "--no-agents")), " ")
+	if !strings.Contains(out, "wagyubot setup --no-service and then wagyubot service stop with WAGYUBOT_DIR="+other) {
+		t.Fatal(out)
+	}
+
+	// Half of the way: the other bot has no service now, but still has the port.
+	t.Setenv("WAGYUBOT_DIR", other)
+	theirs.must(done, "setup", "--no-service")
+	t.Setenv("WAGYUBOT_DIR", w.dir)
+	out = strings.Join(strings.Fields(w.must(failed, "setup", "--no-agents")), " ")
+	if ok, _ := service.Installed(); ok || !strings.Contains(out, "uses port") {
+		t.Fatal("a service for a bot that cannot run: ", out)
+	}
+	// The same when a bot of this folder has run before, so that it has a token.
+	if err := os.WriteFile(filepath.Join(w.dir, "token"), []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.must(failed, "setup", "--no-agents")
+
+	t.Setenv("WAGYUBOT_DIR", other)
+	theirs.must(done, "service", "stop")
+	t.Setenv("WAGYUBOT_DIR", w.dir)
+	w.must(done, "setup", "--no-agents")
+	if _, ok := service.Running(w.dir); !ok || !service.Serves(w.dir) {
+		t.Fatal("the new bot does not run as the service")
+	}
+}
+
 func TestOptOut(t *testing.T) {
 	w := newWorld(t)
 	w.manager()

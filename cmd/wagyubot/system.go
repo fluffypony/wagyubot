@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -327,7 +328,8 @@ func (c *cli) setupCmd(f *flag.FlagSet) func(context.Context, []string) error {
 		// There is one service for each user, and setup never takes it from another folder.
 		if other := service.Dir(); !x.NoService && other != "" && !service.Serves(c.dir) {
 			return fmt.Errorf("the background service runs the bot in %s, so nothing was changed. To set up that bot, run this with WAGYUBOT_DIR=%s. "+
-				"To give the service to %s, first run wagyubot setup --no-service with WAGYUBOT_DIR=%s", other, other, c.dir, other)
+				"To give the service to %s instead, first run wagyubot setup --no-service and then wagyubot service stop with WAGYUBOT_DIR=%s. "+
+				"The bot in %s then no longer runs", other, other, c.dir, other, other)
 		}
 		// Nor does a shell without WAGYUBOT_PORT move the bot to another port.
 		if p := service.Port(); p != "" && os.Getenv("WAGYUBOT_PORT") == "" && service.Serves(c.dir) {
@@ -399,6 +401,9 @@ func (c *cli) setupCmd(f *flag.FlagSet) func(context.Context, []string) error {
 
 // setupService makes the bot run, as a service where that works, and says so.
 func (c *cli) setupService(ctx context.Context, exe string, without bool) (installed bool, err error) {
+	if err := c.portTaken(ctx); err != nil {
+		return false, err
+	}
 	_, running := service.Running(c.dir)
 	said := false
 	switch {
@@ -455,6 +460,31 @@ func (c *cli) setupService(ctx context.Context, exe string, without bool) (insta
 		c.row("Bot", "runs as a background process (--no-service)")
 	}
 	return !said && service.Serves(c.dir), nil
+}
+
+// portTaken refuses a port that the bot cannot get. It would wait for it for ever,
+// and by then the service would be its own and not that of the bot which has the port.
+func (c *cli) portTaken(ctx context.Context) error {
+	l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(c.port))
+	if err == nil {
+		return l.Close()
+	}
+	if _, ok := service.Running(c.dir); ok {
+		// The port is this bot's own, unless the one there refuses our token.
+		cl, err := client.Person(c.dir, c.port)
+		if err != nil {
+			return nil
+		}
+		ctx, stop := context.WithTimeout(ctx, answerIn)
+		defer stop()
+		var refused *client.Refused
+		if _, err := cl.State(ctx); !errors.As(err, &refused) {
+			return nil
+		}
+	}
+	return fmt.Errorf("another program uses port %d, so the bot was not set up. If it is the WagyuBot of another folder, "+
+		"run wagyubot service stop with that folder in WAGYUBOT_DIR. Or set WAGYUBOT_PORT to a free port for every command. "+
+		"Then run wagyubot setup again", c.port)
 }
 
 // connectAgents gives every agent on this computer the bot's tools and the skill.
