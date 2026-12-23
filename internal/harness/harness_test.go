@@ -630,6 +630,32 @@ func TestClaude(t *testing.T) {
 		}
 	}
 
+	// A user who takes the permission away wants to be asked, also after an upgrade and
+	// after the program has moved.
+	Connect(ctx, h, "/old/wagyubot")
+	if !strings.Contains(w.read(settings), allow) {
+		t.Error("no permission")
+	}
+	w.write(settings, "{}\n")
+	for _, bin := range []string{"/old/wagyubot", w.bot} {
+		if did, err := Connect(ctx, h, bin); err != nil || w.read(settings) != "{}\n" || strings.Contains(did, "without a question") {
+			t.Errorf("%s: the permission came back: %q %v", bin, did, err)
+		}
+	}
+	Disconnect(ctx, h)
+
+	// If the permission cannot be written, nothing is registered. The next setup would
+	// take what is missing for the user's wish.
+	if runtime.GOOS != "windows" {
+		os.Remove(settings + backupSuffix)
+		os.Chmod(filepath.Dir(settings), 0o500)
+		_, err := Connect(ctx, h, w.bot)
+		os.Chmod(filepath.Dir(settings), 0o700)
+		if ok, _ := Connected(ctx, h, w.bot); err == nil || ok {
+			t.Error("registered without the permission", err)
+		}
+	}
+
 	// Nothing happens when one of the two files cannot be read.
 	for _, broken := range []string{settings, filepath.Join(w.home, ".claude.json")} {
 		Disconnect(ctx, h)

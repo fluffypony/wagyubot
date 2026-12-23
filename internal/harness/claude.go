@@ -33,8 +33,11 @@ func connectClaude(ctx context.Context, h Harness, a app, bin string) (did []str
 	if err != nil {
 		return nil, fmt.Errorf("%s was left as it is: %w", short(list.path), err)
 	}
-	if server["url"] != nil {
+	switch {
+	case server["url"] != nil:
 		return nil, errForeign
+	case starts(server, bin):
+		return nil, nil
 	}
 	s, err := open(claudeSettings())
 	if err != nil {
@@ -44,28 +47,29 @@ func connectClaude(ctx context.Context, h Harness, a app, bin string) (did []str
 	if err != nil {
 		return nil, fmt.Errorf("%s was left as it is: %w", short(s.path), err)
 	}
-	if !starts(server, bin) {
-		// The user may have had the rule already. The copy says so, when it is time
-		// to disconnect.
-		if string(text) == string(s.text) {
-			if err := s.backup(); err != nil {
-				return nil, err
-			}
-		}
-		if server != nil {
-			if err := claude(ctx, h, "mcp", "remove", "-s", "user", serverName); err != nil {
-				return nil, err
-			}
-		}
-		if err := claude(ctx, h, append([]string{"mcp", "add", "-s", "user", serverName, "--", bin}, serverArgs...)...); err != nil {
-			return nil, err
-		}
-		did = append(did, "registered in "+short(list.path))
+	// The rule goes in before the first registration, and never after it: a user who
+	// took it away wants to be asked.
+	had := s.exists && string(text) == string(s.text)
+	switch {
+	case had:
+		// It may be the user's own. The copy says so, when it is time to disconnect.
+		err = s.backup()
+	case server == nil:
+		err = s.change(text)
 	}
-	if !s.exists || string(text) != string(s.text) {
-		if err := s.change(text); err != nil {
+	if err != nil {
+		return nil, err
+	}
+	if server != nil {
+		if err := claude(ctx, h, "mcp", "remove", "-s", "user", serverName); err != nil {
 			return nil, err
 		}
+	}
+	if err := claude(ctx, h, append([]string{"mcp", "add", "-s", "user", serverName, "--", bin}, serverArgs...)...); err != nil {
+		return nil, err
+	}
+	did = []string{"registered in " + short(list.path)}
+	if !had && server == nil {
 		did = append(did, "its tools may run without a question ("+short(s.path)+")")
 	}
 	return did, nil
