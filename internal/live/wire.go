@@ -285,6 +285,27 @@ func (w *Wire) CancelAll(ctx context.Context) (int, error) {
 	return len(ids), err
 }
 
+// Clear takes down every order that the bot left on the exchange. It tries again until
+// the exchange shows none, or until the context ends.
+func (w *Wire) Clear(ctx context.Context) error {
+	last := errors.New("the exchange still shows some")
+	for wait := pause / 2; ; wait = min(2*wait, 4*pause) {
+		n, err := w.CancelAll(ctx)
+		if err == nil && n == 0 {
+			return nil
+		}
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("cannot take the orders down yet", "err", err)
+			last = err
+		}
+		select {
+		case <-ctx.Done():
+			return last
+		case <-time.After(wait):
+		}
+	}
+}
+
 // The exchange cancels all orders of an account that goes silent, if the account asks
 // for it and has traded this much.
 const (

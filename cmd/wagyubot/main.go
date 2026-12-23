@@ -91,7 +91,9 @@ func init() {
 		{"start", "[--yes]", "Trade again after a stop.", "", (*cli).startCmd},
 		{"clear", "[--yes]", "End the alarms that wait for you, after you have checked them.", "", (*cli).clearCmd},
 		{"live", "", "Trade with real money. It asks for each step.", "", (*cli).liveCmd},
-		{"paper", "", "Go back to play money.", "The account must hold no HXMR and no hedge first: run wagyubot stop --sell.", (*cli).paperCmd},
+		{"paper", "[--yes]", "Go back to play money.",
+			"The account must hold no HXMR and no hedge first: run wagyubot stop --sell. " +
+				"Only when the bot's key is dead may something stay. It says what, and asks.", (*cli).paperCmd},
 		{"agent", "[claude|codex|opencode|off] [--json]", "Which AI agent the bot may start by itself.",
 			"wagyubot agent run \"Look at the last hour.\" starts it once, now. Use that for a schedule of your own, such as cron. " +
 				"Such a run can use the bot's tools and search the web, and nothing else.", (*cli).agentCmd},

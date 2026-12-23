@@ -18,12 +18,18 @@ import (
 // time. Everything that allows more, and everything that sells, needs a person. The
 // rule is enforced here and nowhere else, whatever an AI model was told.
 
-// Confirm is returned when a change lets the bot risk more real money and the
-// person has not said yet that they mean it.
-type Confirm struct{ What string }
+// Confirm is returned when something can cost real money and the person has not said
+// yet that they mean it.
+type Confirm struct {
+	What string // in a few words, such as "a larger budget"
+	Text string // what will happen
+}
 
-func (c *Confirm) Error() string {
-	return "This allows " + c.What + " with real money. Confirm it to go ahead"
+func (c *Confirm) Error() string { return c.Text }
+
+// MoreRisk asks for a yes to settings that allow more.
+func MoreRisk(what string) *Confirm {
+	return &Confirm{What: what, Text: "This allows " + what + " with real money. Confirm it to go ahead"}
 }
 
 const (
@@ -46,7 +52,7 @@ func (b *Bot) Set(ctx context.Context, c engine.Controls, sure bool) error {
 			return nil
 		}
 		if what := c.Riskier(old); what != "" && b.mem.Mode == Live && !sure {
-			return &Confirm{what}
+			return MoreRisk(what)
 		}
 		b.apply(c)
 		b.note(store.Info, engine.You, "setting", changes(old, c))

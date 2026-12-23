@@ -70,6 +70,7 @@ type Exchange struct {
 	half   map[string]float64 // half spread as a fraction
 	nonces map[string][]uint64
 	ahead  time.Duration
+	still  bool
 	last   int64
 	id     int64
 	subs   map[*client]bool
@@ -127,6 +128,13 @@ func (e *Exchange) SetClock(ahead time.Duration) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.ahead, e.last = ahead, 0
+}
+
+// SetStill makes everybody else stop trading, so that no order fills.
+func (e *Exchange) SetStill(yes bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.still = yes
 }
 
 // AddUser opens an account with an approved API wallet.
@@ -191,14 +199,16 @@ func (e *Exchange) Step() {
 			c.stop()
 		}
 	}
-	move := 1 + e.r.NormFloat64()*2e-4
-	e.mid[core.XMR] *= move
-	prem := e.mid[core.HXMR]/(e.mid[core.XMR]/move) - 1
-	prem = prem*0.97 + e.r.NormFloat64()*3e-4
-	e.mid[core.HXMR] = e.mid[core.XMR] * (1 + prem)
-	e.cross()
+	if !e.still {
+		move := 1 + e.r.NormFloat64()*2e-4
+		e.mid[core.XMR] *= move
+		prem := e.mid[core.HXMR]/(e.mid[core.XMR]/move) - 1
+		prem = prem*0.97 + e.r.NormFloat64()*3e-4
+		e.mid[core.HXMR] = e.mid[core.XMR] * (1 + prem)
+		e.cross()
+	}
 	for _, coin := range []string{core.HXMR, core.XMR} {
-		if e.r.IntN(3) == 0 {
+		if !e.still && e.r.IntN(3) == 0 {
 			side := core.Side(1 - 2*e.r.IntN(2))
 			reach := e.half[coin] * (1 + e.r.ExpFloat64()*4)
 			e.take(coin, side, e.r.ExpFloat64()*1.5, e.mid[coin]*(1+side.F()*reach))

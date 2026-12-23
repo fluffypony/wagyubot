@@ -212,7 +212,9 @@ func (c *Client) GoLive(ctx context.Context, budget float64) error {
 }
 
 // GoPaper ends it.
-func (c *Client) GoPaper(ctx context.Context) error { return c.post(ctx, "/api/live/paper", nil, nil) }
+func (c *Client) GoPaper(ctx context.Context, confirm bool) error {
+	return c.post(ctx, "/api/live/paper", map[string]any{"confirm": confirm}, nil)
+}
 
 // Login returns an address that opens the dashboard once.
 func (c *Client) Login(ctx context.Context) (string, error) {

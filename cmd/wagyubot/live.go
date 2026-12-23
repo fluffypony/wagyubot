@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/term"
 
@@ -214,7 +215,8 @@ func dollars(s string) (float64, error) {
 	return strconv.ParseFloat(strings.ReplaceAll(strings.TrimPrefix(strings.TrimSpace(s), "$"), ",", ""), 64)
 }
 
-func (c *cli) paperCmd(*flag.FlagSet) func(context.Context, []string) error {
+func (c *cli) paperCmd(f *flag.FlagSet) func(context.Context, []string) error {
+	sure := f.Bool("yes", false, "")
 	return func(ctx context.Context, args []string) error {
 		if err := none(args); err != nil {
 			return err
@@ -223,9 +225,21 @@ func (c *cli) paperCmd(*flag.FlagSet) func(context.Context, []string) error {
 		if err != nil {
 			return err
 		}
-		ctx, stop := context.WithTimeout(ctx, answerIn)
-		defer stop()
-		if err := cl.GoPaper(ctx); err != nil {
+		paper := func(confirm bool) error {
+			within, stop := context.WithTimeout(ctx, time.Minute) // the bot takes its orders down first
+			defer stop()
+			return cl.GoPaper(within, confirm)
+		}
+		err = paper(false)
+		var refused *client.Refused
+		if errors.As(err, &refused) && refused.Confirm != "" {
+			c.say("%s", sentence(refused.Text))
+			if err := c.agree(ctx, *sure, "Go back to play money and leave the account as it is?", "this leaves the account as it is"); err != nil {
+				return err
+			}
+			err = paper(true)
+		}
+		if err != nil {
 			return err
 		}
 		c.say("Back to play money. The bot has deleted its key. You can remove the API wallet at %s.", apiPage)

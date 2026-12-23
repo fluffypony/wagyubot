@@ -261,6 +261,9 @@ type (
 	liveRequest struct {
 		Budget float64 `json:"budget"`
 	}
+	paperRequest struct {
+		Confirm bool `json:"confirm"`
+	}
 	agentRequest struct {
 		Harness string `json:"harness"`
 	}
@@ -391,7 +394,13 @@ func (s *Server) routes(site fs.FS) {
 		}
 		return nil, b.GoLive(r.Context(), q.Budget)
 	})
-	s.handle("POST /api/live/paper", true, func(_ string, r *http.Request) (any, error) { return nil, b.GoPaper(r.Context()) })
+	s.handle("POST /api/live/paper", true, func(_ string, r *http.Request) (any, error) {
+		q, err := read[paperRequest](r)
+		if err != nil {
+			return nil, err
+		}
+		return nil, b.GoPaper(r.Context(), q.Confirm)
+	})
 	s.handle("POST /api/login", true, func(_ string, r *http.Request) (any, error) {
 		code := secret()
 		s.mu.Lock()

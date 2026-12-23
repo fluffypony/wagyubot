@@ -309,7 +309,7 @@ func (b *Bot) renewed(account string, ends int64) {
 	}
 	b.save()
 	if b.acc != nil {
-		b.pull()
+		_ = b.pull() // the new connection takes down what is left
 	}
 	b.trouble = ""
 	if err := b.plug(); err != nil {
@@ -371,13 +371,31 @@ func (b *Bot) GoLive(ctx context.Context, budget float64) error {
 }
 
 // GoPaper ends live trading. The account must be empty first, because nobody would
-// look after what is left.
-func (b *Bot) GoPaper(ctx context.Context) error {
-	return b.do(ctx, func() error {
+// look after what is left. A bot whose key is dead cannot empty it, so then the person
+// may leave things as they are, if they say that they mean it.
+func (b *Bot) GoPaper(ctx context.Context, sure bool) error {
+	var account string
+	var works bool
+	if err := b.do(ctx, func() error {
 		if b.mem.Mode != Live {
 			return errors.New("the bot trades on paper already")
 		}
-		if b.acc != nil && b.trouble == "" {
+		account, works = b.mem.Account, b.acc != nil && b.trouble == ""
+		return nil
+	}); err != nil {
+		return err
+	}
+	if !works && !sure {
+		left, err := b.left(ctx, account)
+		if err != nil {
+			left = "what the bot cannot see right now (" + err.Error() + ")"
+		}
+		if left != "" {
+			return &Confirm{What: "leaving the account as it is", Text: "The account still has " + left + ". The bot has no working key, so it cannot close anything, and on paper money it does not look after the account. Close it yourself at Hyperliquid, or give the bot a new key"}
+		}
+	}
+	return b.do(ctx, func() error {
+		if works {
 			bal, price := b.acc.Balance(), b.e.Market.Price()
 			if !b.acc.Ready() || b.e.Market.Problem() != "" {
 				return errors.New("the bot is not sure what the account holds right now; try again in a minute")
@@ -387,7 +405,14 @@ func (b *Bot) GoPaper(ctx context.Context) error {
 			}
 		}
 		if b.acc != nil {
-			b.pull()
+			b.save()
+			if err := b.pull(); err != nil && works {
+				// Without the key nobody could take these orders down any more.
+				if err := b.plug(); err != nil {
+					b.trouble = err.Error()
+				}
+				return fmt.Errorf("the bot could not take its orders down (%w), so it stays with real money and keeps trying. Try again in a minute", err)
+			}
 		}
 		_ = os.Remove(b.keyPath())
 		now := b.now()
@@ -402,6 +427,35 @@ func (b *Bot) GoPaper(ctx context.Context) error {
 		b.save()
 		return nil
 	})
+}
+
+// left says what is on an account that somebody has to look after, or "".
+func (b *Bot) left(ctx context.Context, account string) (string, error) {
+	spot, err := b.client.SpotBalances(ctx, account)
+	if err != nil {
+		return "", err
+	}
+	perp, err := b.client.PerpState(ctx, account)
+	if err != nil {
+		return "", err
+	}
+	open, err := b.client.OpenOrders(ctx, account)
+	if err != nil {
+		return "", err
+	}
+	const dust = 0.03 // XMR, about as much as the smallest order
+	var parts []string
+	bal := live.Balance(spot, perp, b.mem.Spot.Token)
+	if bal.HXMR > dust {
+		parts = append(parts, fmt.Sprintf("%.2f HXMR", bal.HXMR))
+	}
+	if math.Abs(bal.Perp) > dust {
+		parts = append(parts, fmt.Sprintf("a perp position of %+.2f XMR", bal.Perp))
+	}
+	if n := len(open); n > 0 {
+		parts = append(parts, fmt.Sprintf("open orders (%d)", n))
+	}
+	return strings.Join(parts, ", "), nil
 }
 
 // plug connects the live account. It runs in the loop.
@@ -439,30 +493,26 @@ func (b *Bot) papers() []*engine.Trader {
 	return append([]*engine.Trader{b.paper, b.alone}, b.e.Ladder.Traders...)
 }
 
+// downIn is how long we try to take the orders down. Together with the wait for what
+// is under way it must stay below the 40 seconds that the service gives us to end.
+var downIn = 20 * time.Second
+
 // pull takes all orders down and disconnects the live account. It runs in the loop,
-// or after it.
-func (b *Bot) pull() {
-	ctx, stop := context.WithTimeout(context.Background(), 20*time.Second)
-	defer stop()
+// or after it. An error means that orders may still rest at the exchange.
+func (b *Bot) pull() error {
 	quiet := make(chan struct{})
 	go func() { b.wire.Wait(); close(quiet) }()
 	select {
 	case <-quiet:
 	case <-time.After(10 * time.Second):
 	}
-	for {
-		n, err := b.wire.CancelAll(ctx)
-		if err != nil {
-			b.note(store.Urgent, "bot", "trouble", "The bot could not take its orders down: "+err.Error()+". Look at the account at Hyperliquid.")
-		}
-		if err != nil || n == 0 {
-			break
-		}
-		time.Sleep(time.Second)
-	}
+	ctx, stop := context.WithTimeout(context.Background(), downIn)
+	defer stop()
+	err := b.wire.Clear(ctx)
 	b.unplug()
 	b.acc, b.wire, b.unplug = nil, nil, nil
 	b.e.Traders = b.papers()
+	return err
 }
 
 // follow starts the data feeds, with those of an account if there is one.

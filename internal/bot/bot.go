@@ -125,6 +125,7 @@ type Bot struct {
 
 	mu       sync.Mutex
 	watchers map[chan struct{}]bool // told about every new state
+	alerts   sync.WaitGroup         // on their way to the user
 
 	// The rest belongs to the loop.
 	ctx    context.Context
@@ -573,7 +574,16 @@ func (b *Bot) quit() {
 	b.note(store.Info, "bot", "start", "WagyuBot stopped.")
 	b.save() // before the live account goes; what is filled after this is booked at the next start
 	if b.acc != nil {
-		b.pull()
+		if err := b.pull(); err != nil {
+			b.note(store.Urgent, "bot", "trouble", "The bot has stopped but could not take its orders down ("+err.Error()+"). They rest at Hyperliquid and nobody hedges them. Start the bot again, which takes them down, or cancel them there yourself.")
+		}
+	}
+	// The user must hear of that, so give the message the time to appear.
+	told := make(chan struct{})
+	go func() { b.alerts.Wait(); close(told) }()
+	select {
+	case <-told:
+	case <-time.After(5 * time.Second):
 	}
 }
 
@@ -582,7 +592,7 @@ func (b *Bot) note(l store.Level, who, kind, text string) {
 	e := b.store.Log(store.Entry{Time: b.now(), Level: l, Who: who, Kind: kind, Text: text})
 	b.latest = e.ID
 	if l == store.Urgent && b.opt.Alert != nil {
-		go b.opt.Alert(text)
+		b.alerts.Go(func() { b.opt.Alert(text) })
 	}
 }
 

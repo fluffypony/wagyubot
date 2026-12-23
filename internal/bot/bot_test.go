@@ -3,12 +3,14 @@ package bot
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"math"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -366,12 +368,12 @@ func TestLive(t *testing.T) {
 	}
 
 	// Leaving: only when the account is empty.
-	r.refused(r.b.GoPaper(ctx), "still holds")
+	r.refused(r.b.GoPaper(ctx, true), "still holds")
 	r.must(r.b.Stop(ctx, true))
 	r.until("an empty account", func(s *State) bool {
 		return s.Phase == Stopped && s.Money.HXMRUSD < 10 && math.Abs(s.Money.Perp) < 0.03
 	})
-	r.must(r.b.GoPaper(ctx))
+	r.must(r.b.GoPaper(ctx, false))
 	s = r.until("paper", func(s *State) bool { return s.Mode == Paper && trading(s) })
 	if _, err := os.Stat(r.b.keyPath()); !os.IsNotExist(err) {
 		t.Fatal("the key is still there")
@@ -384,6 +386,103 @@ func TestLive(t *testing.T) {
 			t.Errorf("orders left behind: %+v", a.Orders)
 		}
 	})
+}
+
+// live starts a bot that trades with real money and has orders at the exchange.
+func (r *rig) live(budget float64) {
+	r.t.Helper()
+	r.until("a market", func(s *State) bool { return s.Market.Ready })
+	r.approve()
+	r.must(r.b.GoLive(ctx, budget))
+	r.until("live orders", func(s *State) bool { return s.Mode == Live && trading(s) })
+	r.until("orders at the exchange", func(*State) bool { return r.resting() > 0 })
+}
+
+// resting is how many orders the exchange holds for the account.
+func (r *rig) resting() (n int) {
+	r.x.See(wallet, func(a *fakehl.Account) { n = len(a.Orders) })
+	return n
+}
+
+// The exchange does not answer at the moment when the bot must take its orders down.
+func TestOrdersNobodyTakesDown(t *testing.T) {
+	defer func(d time.Duration) { downIn = d }(downIn)
+	for name, c := range map[string]fakehl.Chaos{"broken": {Break: 1}, "refused": {Refuse: 1}} {
+		t.Run(name, func(t *testing.T) {
+			var told []string
+			var mu sync.Mutex
+			alert := func(o *Options) {
+				o.Alert = func(s string) {
+					time.Sleep(300 * time.Millisecond) // as long as a desktop message takes
+					mu.Lock()
+					told = append(told, s)
+					mu.Unlock()
+				}
+			}
+			x, dir := exchange(t), t.TempDir()
+			x.SetStill(true)
+			x.AddUser(wallet, "0xnobody", 1000)
+			r := run(t, x, dir, alert)
+			r.live(1000)
+
+			// Back to paper is not possible while they rest: only the key can cancel them.
+			downIn = time.Second
+			x.SetChaos(c)
+			r.refused(r.b.GoPaper(ctx, false), "could not take its orders down")
+			if _, err := os.Stat(r.b.keyPath()); err != nil || r.b.State().Mode != Live || r.resting() == 0 {
+				t.Fatal("the bot let go of its orders", err, r.b.State().Mode, r.resting())
+			}
+			x.SetChaos(fakehl.Chaos{})
+			r.until("live orders again", func(s *State) bool { return trading(s) && r.resting() == len(s.Orders) })
+
+			// A short disturbance at the end does no harm.
+			downIn = 20 * time.Second
+			x.SetChaos(c)
+			time.AfterFunc(1500*time.Millisecond, func() { x.SetChaos(fakehl.Chaos{}) })
+			r.stop()
+			if n := r.resting(); n != 0 || len(told) != 0 {
+				t.Fatalf("%d orders left; %q", n, told)
+			}
+
+			// A long one does, and the user must hear of it before the program ends.
+			r = run(t, x, dir, alert)
+			r.until("live orders after a restart", func(s *State) bool { return s.Mode == Live && trading(s) && r.resting() == len(s.Orders) })
+			downIn = time.Second
+			x.SetChaos(c)
+			r.stop()
+			if len(told) != 1 || !strings.Contains(told[0], "could not take its orders down") {
+				t.Fatalf("%q", told)
+			}
+			x.SetChaos(fakehl.Chaos{})
+			r = run(t, x, dir, alert)
+			r.until("only new orders", func(s *State) bool { return s.Mode == Live && trading(s) && r.resting() == len(s.Orders) })
+			r.stop()
+		})
+	}
+}
+
+// When the key is dead the bot can close nothing, so it must say what it would leave.
+func TestPaperWithADeadKey(t *testing.T) {
+	defer func(d time.Duration) { downIn = d }(downIn)
+	downIn = time.Second
+	x := exchange(t)
+	x.SetStill(true)
+	x.AddUser(wallet, "0xnobody", 1000)
+	r := run(t, x, t.TempDir())
+	r.live(1000)
+	x.See(wallet, func(a *fakehl.Account) {
+		clear(a.Agents)
+		a.HXMR, a.Perp, a.Entry, a.Orders = 1.5, -1.5, 350, nil
+	})
+	x.SetStill(false)
+	r.until("trouble", func(s *State) bool { return s.Phase == Blind && strings.Contains(s.Headline, "key") })
+	err := r.b.GoPaper(ctx, false)
+	r.refused(err, "1.50 HXMR, a perp position of -1.50 XMR")
+	if c := (*Confirm)(nil); !errors.As(err, &c) || r.b.State().Mode != Live {
+		t.Fatalf("%v", err)
+	}
+	r.must(r.b.GoPaper(ctx, true))
+	r.until("paper", func(s *State) bool { return s.Mode == Paper && trading(s) })
 }
 
 func TestAccountsThatAreNotForTheBot(t *testing.T) {

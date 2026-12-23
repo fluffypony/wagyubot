@@ -509,7 +509,7 @@ func (w *world) set(c engine.Controls, sure bool) error {
 		return err
 	}
 	if what := c.Riskier(w.controls); what != "" && w.mode == bot.Live && !sure {
-		return &bot.Confirm{What: what}
+		return bot.MoreRisk(what)
 	}
 	w.controls = c
 	w.note(time.Now().UnixMilli(), store.Info, "you", "setting", "Changed the settings.")

@@ -91,7 +91,7 @@ func TestWhoMayDoWhat(t *testing.T) {
 		"clear": func() error { return agent.Clear(ctx) },
 		"key":   func() error { return agent.UseKey(ctx, "0x", "0x") },
 		"live":  func() error { return agent.GoLive(ctx, 100) },
-		"paper": func() error { return agent.GoPaper(ctx) },
+		"paper": func() error { return agent.GoPaper(ctx, true) },
 		"check": func() error { _, err := agent.CheckAccount(ctx, "0x"); return err },
 		"login": func() error { _, err := agent.Login(ctx); return err },
 	} {
