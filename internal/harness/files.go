@@ -17,6 +17,10 @@ import (
 // backupSuffix is what the copy of a settings file is called, after its own name.
 const backupSuffix = ".before-wagyubot"
 
+// noFile is what the copy says when the bot made the file. Without it, a later setup
+// would take the bot's own entries for the user's.
+const noFile = "WagyuBot made this file. There was none before.\n"
+
 // settings is a file as it was read.
 type settings struct {
 	path   string
@@ -70,8 +74,12 @@ func target(path string) (string, error) {
 
 // backup keeps the file as it was, once.
 func (s settings) backup() error {
+	text := s.text
 	if !s.exists {
-		return nil
+		text = []byte(noFile)
+		if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+			return err
+		}
 	}
 	f, err := os.OpenFile(s.path+backupSuffix, os.O_WRONLY|os.O_CREATE|os.O_EXCL, s.mode)
 	if errors.Is(err, fs.ErrExist) {
@@ -80,7 +88,7 @@ func (s settings) backup() error {
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(s.text)
+	_, err = f.Write(text)
 	err = errors.Join(err, f.Chmod(s.mode), f.Close())
 	if err != nil {
 		_ = os.Remove(s.path + backupSuffix)
@@ -133,19 +141,26 @@ func (s settings) undo(text []byte) error {
 	}
 	before, err := os.ReadFile(s.path + backupSuffix)
 	if bytes.Equal(text, s.text) {
-		if err == nil && bytes.Equal(text, before) {
+		if err == nil && (bytes.Equal(text, before) || string(before) == noFile) {
 			return os.Remove(s.path + backupSuffix)
 		}
 		return nil
 	}
 	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		if t := squeeze(text); t == "" || t == "{}" {
-			if info, err := os.Lstat(s.path); err == nil && info.Mode().IsRegular() {
-				return os.Remove(s.path)
-			}
+	case errors.Is(err, fs.ErrNotExist) || string(before) == noFile:
+		info, err := os.Lstat(s.path)
+		if t := squeeze(text); (t == "" || t == "{}") && err == nil && info.Mode().IsRegular() {
+			err = os.Remove(s.path)
+		} else {
+			err = s.write(text)
 		}
-		return s.write(text)
+		if err != nil {
+			return err
+		}
+		if err = os.Remove(s.path + backupSuffix); errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
 	case err != nil:
 		return err
 	}
@@ -165,7 +180,7 @@ func squeeze(b []byte) string { return strings.Join(strings.Fields(string(b)), "
 
 func (s settings) before() []byte {
 	b, err := os.ReadFile(s.path + backupSuffix)
-	if err != nil {
+	if err != nil || string(b) == noFile {
 		return nil
 	}
 	return b

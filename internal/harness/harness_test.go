@@ -614,6 +614,22 @@ func TestClaude(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 
+	// The bot made the settings, and an old entry with another path leads to a second
+	// setup. The rule in there is still the bot's, and goes with it.
+	Disconnect(ctx, h)
+	os.Remove(settings)
+	os.Remove(settings + backupSuffix)
+	Connect(ctx, h, "/old/wagyubot")
+	Connect(ctx, h, w.bot)
+	if err := Disconnect(ctx, h); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{settings, settings + backupSuffix} {
+		if got, err := os.ReadFile(path); err == nil {
+			t.Errorf("%s stays: %s", path, got)
+		}
+	}
+
 	// Nothing happens when one of the two files cannot be read.
 	for _, broken := range []string{settings, filepath.Join(w.home, ".claude.json")} {
 		Disconnect(ctx, h)
