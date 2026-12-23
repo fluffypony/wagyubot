@@ -1,0 +1,311 @@
+// Package paper is a simulated exchange account that trades against live or
+// recorded market data. It is built to be hard on the strategy:
+//
+//   - an order becomes active only after it had time to travel to the exchange,
+//     and we learn of a fill only when the public trade reaches us;
+//   - an order joins the back of the queue at its price, and size that is cancelled
+//     is assumed to come from behind us;
+//   - we are filled only by volume that really traded at or beyond our price;
+//   - a post-only order that would cross is rejected, as on the exchange.
+//
+// One thing it cannot know is how other traders would have reacted to our order.
+package paper
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/fluffypony/wagyubot/internal/core"
+)
+
+type order struct {
+	core.Order
+	from  int64   // active for trades at or after this exchange time
+	until int64   // not active for trades at or after this exchange time, 0 = open end
+	ahead float64 // size in front of us, valid once queued
+	ready bool    // checked against the book and queued
+	next  *order  // the order that replaces this one when it is gone
+}
+
+// Account is a simulated account. It is not safe for concurrent use.
+type Account struct {
+	Bal     core.Balance
+	Fees    core.Fees
+	Latency int64 // ms from our decision to the exchange's book
+	// Seen is the delay from an exchange event to our knowledge of it, measured
+	// from the feed; IOC orders execute on the book as it is after this delay.
+	Seen int64
+
+	books   map[string]*core.Book
+	orders  []*order
+	funding float64 // current hourly rate of the XMR perp
+	oracle  float64
+	hour    int64
+	fillID  int64
+	used    int64   // actions sent
+	volume  float64 // USD traded
+	// Funding collects the funding received since the start, in USD.
+	Funding float64
+}
+
+// New returns an account with some USDC.
+func New(usdc float64, fees core.Fees, latency int64) *Account {
+	return &Account{Bal: core.Balance{USDC: usdc}, Fees: fees, Latency: latency, Seen: latency, books: map[string]*core.Book{}}
+}
+
+// Submit takes orders at a local time. Results come back from Handle.
+func (a *Account) Submit(now int64, acts []core.Action) {
+	at := now + a.Latency
+	a.used += int64(len(acts))
+	for _, act := range acts {
+		switch {
+		case act.Place != nil:
+			a.orders = append(a.orders, &order{Order: *act.Place, from: at})
+		case act.Modify != nil:
+			if o := a.find(act.Modify.Cloid); o != nil {
+				o.until = at
+				o.next = &order{Order: *act.Modify, from: at}
+			}
+		case act.Cancel != "":
+			if o := a.find(act.Cancel); o != nil {
+				o.until, o.next = at, nil
+			}
+		}
+	}
+}
+
+func (a *Account) find(cloid string) *order {
+	for _, o := range a.orders {
+		if o.Cloid == cloid {
+			return o
+		}
+	}
+	return nil
+}
+
+// Handle advances the account with one market event and returns what happened to it.
+func (a *Account) Handle(now int64, ev core.Event) []core.Event {
+	var out []core.Event
+	switch e := ev.(type) {
+	case core.BookEvent:
+		b := e.Book
+		a.books[e.Coin] = &b
+		out = a.settle(b.Time, now, e.Coin)
+		a.shrink(e.Coin)
+	case core.TradeEvent:
+		out = a.settle(e.Time, now, e.Coin)
+		out = append(out, a.trade(e)...)
+	case core.CtxEvent:
+		if e.Coin == core.XMR {
+			a.funding, a.oracle = e.Funding, e.Oracle
+		}
+	case core.TickEvent:
+		for _, c := range []string{core.HXMR, core.XMR} {
+			out = append(out, a.settle(now-a.Seen, now, c)...)
+		}
+		a.payFunding(now)
+	}
+	return out
+}
+
+// settle activates, replaces, expires and executes orders up to an exchange time.
+func (a *Account) settle(t, now int64, coin string) []core.Event {
+	var out []core.Event
+	book := a.books[coin]
+	keep := a.orders[:0:0]
+	for _, o := range a.orders {
+		if o.Coin != coin {
+			keep = append(keep, o)
+			continue
+		}
+		if !o.ready && t >= o.from && book != nil && (o.until == 0 || o.until > o.from) {
+			ev, resting := a.arrive(o, book, now)
+			out = append(out, ev...)
+			if !resting {
+				continue
+			}
+		}
+		if o.until != 0 && t >= o.until {
+			if o.next == nil {
+				out = append(out, core.OrderEvent{Cloid: o.Cloid, Status: "canceled", Left: 0})
+				continue
+			}
+			o = o.next
+			if book == nil {
+				keep = append(keep, o)
+				continue
+			}
+			ev, resting := a.arrive(o, book, now)
+			out = append(out, ev...)
+			if !resting {
+				continue
+			}
+		}
+		keep = append(keep, o)
+	}
+	a.orders = keep
+	return out
+}
+
+// arrive puts an order on the book. It returns false when nothing rests.
+func (a *Account) arrive(o *order, book *core.Book, now int64) ([]core.Event, bool) {
+	reject := func(why string) ([]core.Event, bool) {
+		return []core.Event{core.OrderEvent{Cloid: o.Cloid, Status: "rejected: " + why}}, false
+	}
+	if o.Px*o.Sz < core.MinOrderUSD-0.01 && !o.ReduceOnly {
+		return reject("below the 10 USD minimum")
+	}
+	if o.Coin == core.HXMR { // resting spot orders hold their balance
+		held := o.Sz
+		for _, x := range a.orders {
+			if x != o && x.Coin == core.HXMR && x.Side == o.Side && x.ready && x.Cloid != o.Cloid {
+				held += x.Sz
+			}
+		}
+		if o.Side == core.Sell && held > a.Bal.HXMR+1e-9 || o.Side == core.Buy && held*o.Px > a.Bal.USDC {
+			return reject("not enough balance")
+		}
+	}
+	if o.Tif == core.Taker {
+		sz := o.Sz
+		if o.ReduceOnly {
+			sz = math.Min(sz, math.Max(0, -o.Side.F()*a.Bal.Perp))
+		}
+		avg, filled := book.Take(o.Side, sz, o.Px)
+		if filled <= 0 {
+			return reject("no match")
+		}
+		return []core.Event{
+			a.fill(o, avg, filled, now, false),
+			core.OrderEvent{Cloid: o.Cloid, Status: "filled"},
+		}, false
+	}
+	if best := first(book.Side(-o.Side)); best.Px > 0 && o.Side.F()*(o.Px-best.Px) > -1e-9 {
+		return reject("post-only order would match")
+	}
+	o.ready, o.ahead = true, book.SizeAt(o.Side, o.Px)
+	return []core.Event{core.OrderEvent{Cloid: o.Cloid, Status: "open", Left: o.Sz}}, true
+}
+
+func first(l []core.Level) core.Level {
+	if len(l) == 0 {
+		return core.Level{}
+	}
+	return l[0]
+}
+
+// shrink: when less size is shown at our price than we thought was ahead of us,
+// some of it must have gone.
+func (a *Account) shrink(coin string) {
+	b := a.books[coin]
+	for _, o := range a.orders {
+		if o.Coin == coin && o.ready {
+			o.ahead = math.Min(o.ahead, b.SizeAt(o.Side, o.Px))
+		}
+	}
+}
+
+// trade lets a public trade hit our orders, best price first.
+func (a *Account) trade(t core.TradeEvent) []core.Event {
+	var out []core.Event
+	left := t.Sz
+	for left > 1e-12 {
+		var best *order
+		for _, o := range a.orders {
+			if o.Coin != t.Coin || o.Side == t.Side || !o.ready || t.Time < o.from || o.until != 0 && t.Time >= o.until || o.Sz <= 0 {
+				continue
+			}
+			if o.Side.F()*(t.Px-o.Px) > 1e-9 {
+				continue // the trade never reached our price
+			}
+			if best == nil || o.Side.F()*(o.Px-best.Px) > 0 {
+				best = o
+			}
+		}
+		if best == nil {
+			break
+		}
+		if core.SamePx(best.Px, t.Px) { // others at this price go first
+			used := math.Min(best.ahead, left)
+			best.ahead -= used
+			left -= used
+		}
+		if left <= 1e-12 {
+			break
+		}
+		q := math.Min(best.Sz, left)
+		left -= q
+		best.Sz -= q
+		out = append(out, a.fill(best, best.Px, q, t.Time+a.Seen, true))
+		if best.Sz <= 1e-9 {
+			out = append(out, core.OrderEvent{Cloid: best.Cloid, Status: "filled"})
+			a.drop(best)
+		} else {
+			out = append(out, core.OrderEvent{Cloid: best.Cloid, Status: "open", Left: best.Sz})
+		}
+	}
+	return out
+}
+
+func (a *Account) drop(o *order) {
+	for i, x := range a.orders {
+		if x == o {
+			a.orders = append(a.orders[:i], a.orders[i+1:]...)
+			return
+		}
+	}
+}
+
+func (a *Account) fill(o *order, px, sz float64, at int64, maker bool) core.Event {
+	rate := map[bool]map[string]float64{
+		true:  {core.HXMR: a.Fees.SpotMaker, core.XMR: a.Fees.PerpMaker},
+		false: {core.HXMR: a.Fees.SpotTaker, core.XMR: a.Fees.PerpTaker},
+	}[maker][o.Coin]
+	a.fillID++
+	f := core.Fill{Time: at, Coin: o.Coin, Side: o.Side, Px: px, Sz: sz, Maker: maker, FeeUSD: rate * px * sz, Cloid: o.Cloid, ID: a.fillID}
+	if o.Coin == core.HXMR && rate > 0 && o.Side == core.Buy {
+		f.FeeBase = rate * sz
+	}
+	a.Bal.Apply(f)
+	a.volume += px * sz
+	return core.FillEvent{Fill: f}
+}
+
+// payFunding settles funding at each full hour: longs pay shorts when the rate is positive.
+func (a *Account) payFunding(now int64) {
+	h := now / 3_600_000
+	if a.hour != 0 && h > a.hour && a.Bal.Perp != 0 && a.oracle > 0 {
+		pay := -a.Bal.Perp * a.oracle * a.funding
+		a.Bal.USDC += pay
+		a.Funding += pay
+	}
+	a.hour = h
+}
+
+// Open lists the orders that rest or are on their way.
+func (a *Account) Open() []core.Order {
+	out := make([]core.Order, 0, len(a.orders))
+	for _, o := range a.orders {
+		x := o.Order
+		x.Busy = !o.ready || o.until != 0
+		out = append(out, x)
+	}
+	return out
+}
+
+// Balance is what the account holds.
+func (a *Account) Balance() core.Balance { return a.Bal }
+
+// Rates are the fees the account pays.
+func (a *Account) Rates() core.Fees { return a.Fees }
+
+// Quota is how many actions are left. The exchange gives 10,000 and one more for
+// every dollar traded; the simulation has to live with the same.
+func (a *Account) Quota() int64 { return 10_000 + int64(a.volume) - a.used }
+
+// FundingPaid is the funding received since the start, in USD.
+func (a *Account) FundingPaid() float64 { return a.Funding }
+
+func (a *Account) String() string {
+	return fmt.Sprintf("%.2f USDC, %.4f HXMR, %.3f XMR perp", a.Bal.USDC, a.Bal.HXMR, a.Bal.Perp)
+}
