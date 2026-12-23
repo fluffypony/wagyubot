@@ -22,6 +22,9 @@ export function history() {
   let asked = 0;
   let loaded = false;
   let book = "";
+  let reading = null; // the time that is being read off the chart
+  let hovered = false; // a pointer is on the chart
+  let waiting = false; // for the pointer to leave, to draw what is new
 
   async function load() {
     asked = Date.now();
@@ -30,7 +33,10 @@ export function history() {
     if (want !== range) return;
     points = found;
     loaded = true;
-    if (changed("history", [want, points])) draw();
+    if (!changed("history", [want, points])) return;
+    // Not under somebody's pointer.
+    if (hovered) waiting = true;
+    else draw();
   }
 
   function draw() {
@@ -41,9 +47,16 @@ export function history() {
     plot.hidden = view.hidden = !enough;
     const twin = enough && points.some((p) => Math.abs(p.profit - p.alone) >= 0.005);
     legend.hidden = !twin;
+    // The new chart takes over from the old one: the focus, and the place being read.
+    const old = plot.querySelector("svg");
+    const focused = old && document.activeElement === old;
+    const place = reading;
     tip.hide();
-    plot.querySelector("svg")?.remove();
+    old?.remove();
+    reading = null;
+    hovered = waiting = false;
     if (!enough || !width) return;
+    const drawn = points; // the chart reads what it shows, also when newer points wait
 
     const all = points.flatMap((p) => (twin ? [p.profit, p.alone] : [p.profit]));
     let low = Math.min(...all);
@@ -69,7 +82,7 @@ export function history() {
     const path = (key) => points.map((p, i) => `${i ? "L" : "M"}${x(p.time).toFixed(1)} ${y(p[key]).toFixed(1)}`).join("");
 
     const long = t1 - t0 > 2 * 86400000;
-    const times = Math.max(2, Math.min(6, Math.floor(width / 130)));
+    const times = stamps(t0, t1, Math.max(2, Math.min(6, Math.floor(width / 130))));
     const last = points.at(-1);
     const cross = svg("g", { class: "cross", visibility: "hidden" },
       svg("line", { y1: top, y2: HEIGHT - bottom }), svg("circle", { class: "twin", r: 4 }), svg("circle", { class: "own", r: 4 }));
@@ -78,9 +91,10 @@ export function history() {
         svg("line", { class: v === 0 ? "zero" : "grid", x1: left, x2: width - right, y1: y(v), y2: y(v) }),
         svg("text", { class: "tick", x: left - 8, y: y(v) + 4, "text-anchor": "end" }, axis(v, step)),
       ]),
-      Array.from({ length: times }, (_, i) => {
-        const t = t0 + ((t1 - t0) * i) / (times - 1);
-        return svg("text", { class: "tick", x: x(t), y: HEIGHT - 6, "text-anchor": i === 0 ? "start" : i === times - 1 ? "end" : "middle" }, long ? date(t) : clock(t));
+      times.map((t) => {
+        // A label near an end of the axis stays inside it.
+        const anchor = x(t) < left + 24 ? "start" : x(t) > width - right - 24 ? "end" : "middle";
+        return svg("text", { class: "tick", x: x(t), y: HEIGHT - 6, "text-anchor": anchor }, long ? date(t) : clock(t));
       }),
       twin && svg("path", { class: "twin", d: path("alone") }),
       svg("path", { class: "own", d: path("profit") }),
@@ -89,10 +103,11 @@ export function history() {
     );
     plot.append(chart);
 
-    let at = points.length - 1;
+    let at = drawn.length - 1;
     const point = (i) => {
-      at = Math.max(0, Math.min(points.length - 1, i));
-      const p = points[at];
+      at = Math.max(0, Math.min(drawn.length - 1, i));
+      const p = drawn[at];
+      reading = p.time;
       const [line, other, own] = cross.children;
       line.setAttribute("x1", x(p.time));
       line.setAttribute("x2", x(p.time));
@@ -105,26 +120,36 @@ export function history() {
       tip.show(x(p.time), top, when(p.time), [[signed(p.profit), "your account", "own"], ...(twin ? [[signed(p.alone), "without agent and news", "twin"]] : [])]);
     };
     const off = () => {
+      reading = null;
       cross.setAttribute("visibility", "hidden");
       tip.hide();
     };
+    const nearest = (t) => {
+      let i = drawn.findIndex((p) => p.time >= t);
+      if (i < 0) i = drawn.length - 1;
+      else if (i > 0 && t - drawn[i - 1].time < drawn[i].time - t) i--;
+      return i;
+    };
     const read = (e) => {
-      const t = t0 + ((e.offsetX - left) / (width - left - right)) * (t1 - t0);
-      let i = points.findIndex((p) => p.time >= t);
-      if (i < 0) i = points.length - 1;
-      else if (i > 0 && t - points[i - 1].time < points[i].time - t) i--;
-      point(i);
+      hovered = true;
+      point(nearest(t0 + ((e.offsetX - left) / (width - left - right)) * (t1 - t0)));
     };
     chart.addEventListener("pointermove", read);
     chart.addEventListener("pointerdown", read);
-    chart.addEventListener("pointerleave", off);
+    chart.addEventListener("pointerleave", () => {
+      hovered = false;
+      off();
+      if (waiting) draw();
+    });
     chart.addEventListener("blur", off);
     chart.addEventListener("keydown", (e) => {
-      const move = { ArrowLeft: -1, ArrowRight: 1, Home: -points.length, End: points.length }[e.key];
+      const move = { ArrowLeft: -1, ArrowRight: 1, Home: -drawn.length, End: drawn.length }[e.key];
       if (!move) return;
       e.preventDefault();
       point(at + move);
     });
+    if (focused) chart.focus({ preventScroll: true });
+    if (place !== null) point(nearest(place));
     if (view.open) rows(twin);
   }
 
@@ -139,6 +164,7 @@ export function history() {
 
   $("range").addEventListener("change", (e) => {
     range = e.target.value;
+    hovered = false; // another span was asked for, so draw it
     load().catch(() => {});
   });
   let width = 0;
@@ -155,6 +181,17 @@ export function history() {
     book = key;
     load().catch(() => {});
   };
+}
+
+// Where the time axis is named. Over several days that is at midnights, so that no
+// date comes twice.
+function stamps(t0, t1, most) {
+  if (t1 - t0 <= 2 * 86400000) return Array.from({ length: most }, (_, i) => t0 + ((t1 - t0) * i) / (most - 1));
+  const midnights = [];
+  const day = new Date(t0);
+  for (day.setHours(24, 0, 0, 0); day.getTime() <= t1; day.setDate(day.getDate() + 1)) midnights.push(day.getTime());
+  const every = Math.ceil(midnights.length / most);
+  return midnights.filter((_, i) => i % every === 0);
 }
 
 function axis(v, step) {
