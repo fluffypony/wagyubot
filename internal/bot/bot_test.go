@@ -866,6 +866,55 @@ func TestAFullDisk(t *testing.T) {
 	r.until("the same after a restart", func(s *State) bool { return s.Mode == Paper && trading(s) && len(s.Limits) == 0 })
 }
 
+// A person who clears the loss alarm or chooses less risk hears that the losses count
+// from here. The old count must not come back with a new key or a restart, also when the
+// bot could not use or read the account at that moment.
+func TestANewCountLasts(t *testing.T) {
+	defer func(d time.Duration) { downIn = d }(downIn)
+	x, dir := exchange(t), t.TempDir()
+	x.SetStill(true)
+	x.AddUser(wallet, "0xnobody", 1000)
+	r := run(t, x, dir)
+	r.live(1000)
+	lose := func(usd float64) {
+		r.must(r.b.do(ctx, func() error { r.b.e.Main.Score.USD += usd; r.b.save(); return nil }))
+	}
+	same := func(what string) {
+		t.Helper()
+		r.until(what, func(s *State) bool { return s.Money.Known && !s.Unsure && s.Market.Ready && s.Phase != Blind })
+		time.Sleep(1500 * time.Millisecond) // the losses are counted once a second
+		if s := r.b.State(); s.Money.TotalLoss > 1 || len(s.Needs) != 0 {
+			t.Fatalf("%s: a loss of %.2f, and %v", what, s.Money.TotalLoss, s.Needs)
+		}
+	}
+	// The first day uses a quarter of the budget, so the limit is 15 dollars now and 3 with less risk.
+	lose(4.9)
+	r.until("the loss", func(s *State) bool { return s.Money.TotalLoss > 4 })
+	x.See(wallet, func(a *fakehl.Account) { clear(a.Agents) })
+	r.must(r.b.Stop(ctx, false))
+	r.until("a dead key", func(s *State) bool { return s.Phase == Blind && len(s.Needs) == 1 })
+	r.must(r.b.Start(ctx))
+	r.must(r.b.Set(ctx, engine.Controls{Budget: 400, Risk: "calm", News: "guard"}, true))
+	if j, err := r.b.Store().Journal(ctx, 0, 0, 1); err != nil || !strings.HasSuffix(j[0].Text, "The loss limits count from here.") {
+		t.Fatal(j, err)
+	}
+	r.approve()
+	same("a new key")
+
+	lose(5)
+	r.until("the alarm", func(s *State) bool { return len(s.Needs) == 1 && s.Needs[0].Kind == "clear" })
+	downIn = time.Second
+	x.SetChaos(fakehl.Chaos{Break: 1})
+	r.stop()
+	r = run(t, x, dir)
+	r.until("a bot that cannot read its account", func(s *State) bool { return s.Market.Ready && s.Unsure && !s.Money.Known })
+	r.must(r.b.Clear(ctx))
+	r.stop()
+	x.SetChaos(fakehl.Chaos{})
+	r = run(t, x, dir)
+	same("a restart")
+}
+
 // When the key is dead the bot can close nothing, so it must say what it would leave.
 func TestPaperWithADeadKey(t *testing.T) {
 	defer func(d time.Duration) { downIn = d }(downIn)

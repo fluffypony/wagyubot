@@ -611,7 +611,7 @@ func (b *Bot) save() {
 			m.Twins[t.Name] = twin{t.Params.Budget, v.Save(), t.Save()}
 		}
 	}
-	if b.acc != nil && b.acc.Ready() {
+	if b.acc != nil { // also without a working key: a person may just have reset the losses
 		m.LiveBooks, m.LiveUpTo = b.e.Main.Save(), b.acc.Memory()
 	}
 	b.broken = b.store.Put("bot", m)
