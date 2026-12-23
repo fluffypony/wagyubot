@@ -126,9 +126,13 @@ func main() {
 	for _, f := range flag.Args() {
 		if err := feed.ReadFile(f, func(r feed.Raw) error {
 			if first == 0 {
-				first = r.T
+				first, last = r.T, r.T
 			}
-			last = r.T
+			// A recording has no ticks. The running bot gets one every second.
+			for ; last+1000 <= r.T; last += 1000 {
+				e.Apply(last+1000, []core.Event{core.TickEvent{}})
+				watch(last + 1000)
+			}
 			if err := e.Step(r); err != nil {
 				fmt.Fprintln(os.Stderr, r.Src, err)
 			}
