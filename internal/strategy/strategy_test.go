@@ -195,6 +195,8 @@ func TestHedge(t *testing.T) {
 		{"buy back after selling HXMR", core.Balance{USDC: 900, HXMR: 0.5, Perp: -1}, Stay, core.Buy, 0.5, true},
 		{"close everything at the end, band or not", core.Balance{USDC: 900, Perp: -0.1}, Orderly, core.Buy, 0.1, true},
 		{"close it although a little HXMR stays", core.Balance{USDC: 900, HXMR: 0.025, Perp: -0.048}, Orderly, core.Buy, 0.048, true},
+		{"close the last rest, however small", core.Balance{USDC: 900, Perp: -0.012}, Orderly, core.Buy, 0.012, true},
+		{"nothing is left to close", core.Balance{USDC: 900, Perp: -1e-9}, Orderly, 0, 0, false},
 		{"but not while there is something to sell", core.Balance{USDC: 900, HXMR: 0.1, Perp: -0.11}, Flee, 0, 0, false},
 		{"and not just because of that", core.Balance{USDC: 900, HXMR: 0.025, Perp: -0.048}, Stay, 0, 0, false},
 	} {

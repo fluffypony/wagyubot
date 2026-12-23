@@ -177,15 +177,17 @@ func place(b core.Book, g hl.Market, side core.Side, worst, give float64) float6
 // when the exposure is small enough to keep. The order takes: one that rests costs as
 // much on average, and far more when the price runs away.
 func Hedge(m *market.Market, bal core.Balance, g Grids, p Params, lim Limits) *core.Order {
-	x := bal.Delta()
+	x, least := bal.Delta(), core.MinOrderUSD+1.0
 	if lim.Exit != Stay && bal.HXMR*m.Price() < core.MinOrderUSD+1 {
-		x = bal.Perp // that may be too little to sell, so the last order closes the whole hedge
+		// That may be too little to sell, so the last order closes the whole hedge. The
+		// exchange lets an order that does so exactly be smaller than others.
+		x, least = bal.Perp, 0
 	}
-	usd := math.Abs(x) * m.Price()
-	if usd < core.MinOrderUSD+1 || lim.Exit == Stay && usd <= p.Band*p.Budget {
+	usd, sz := math.Abs(x)*m.Price(), g.Perp.RoundSz(math.Abs(x))
+	if sz == 0 || usd < least || lim.Exit == Stay && usd <= p.Band*p.Budget {
 		return nil
 	}
-	o := &core.Order{Slot: "h", Coin: core.XMR, Side: core.Sell, Sz: g.Perp.RoundSz(math.Abs(x)), Tif: core.Taker}
+	o := &core.Order{Slot: "h", Coin: core.XMR, Side: core.Sell, Sz: sz, Tif: core.Taker}
 	if x < 0 {
 		o.Side = core.Buy
 	}

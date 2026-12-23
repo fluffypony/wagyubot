@@ -205,7 +205,8 @@ func (a *Account) arrive(o *order, book *core.Book, now int64) ([]core.Event, bo
 	reject := func(why string) ([]core.Event, bool) {
 		return []core.Event{core.OrderEvent{Cloid: o.Cloid, Status: "rejected: " + why}}, false
 	}
-	if o.Px*o.Sz < core.MinOrderUSD-0.01 && !o.ReduceOnly {
+	// An order that closes a position exactly may be smaller.
+	if o.Px*o.Sz < core.MinOrderUSD-0.01 && !(o.ReduceOnly && core.SamePx(o.Sz, math.Abs(a.Bal.Perp))) {
 		return reject("below the 10 USD minimum")
 	}
 	if o.Coin == core.HXMR { // resting spot orders hold their balance

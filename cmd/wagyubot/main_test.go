@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net"
 	"os"
 	"os/exec"
@@ -392,8 +393,8 @@ func TestAStopWhileAnAlarmSells(t *testing.T) {
 	w.until("live orders", func(s *bot.State) bool { return s.Mode == bot.Live && trading(s) })
 	w.must(done, "service", "stop")
 	_ = p.end(t)
-
 	w.x.See(wallet, func(a *fakehl.Account) { a.HXMR = 0.8 }) // now, or it sells that before
+
 	// The key ends in twelve hours, so the bot sells.
 	db, err := store.Open(filepath.Join(w.dir, dbName))
 	if err != nil {
@@ -608,7 +609,7 @@ func TestCommands(t *testing.T) {
 	w.must(done, "start", "--yes")
 
 	w.must(done, "stop", "--sell", "--yes")
-	w.until("an empty account", func(s *bot.State) bool { return s.Money.HXMRUSD < 10 && s.Money.Perp > -0.03 })
+	w.until("an empty account", func(s *bot.State) bool { return s.Money.HXMRUSD < 10 && math.Abs(s.Money.Perp) < 1e-9 })
 	w.must(done, "paper")
 
 	// A bot that does not run cannot say what a live account holds.

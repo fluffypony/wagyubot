@@ -198,7 +198,7 @@ func TestExitSellsEverything(t *testing.T) {
 		w.e.Holds = []Hold{{From: You, Limits: strategy.Limits{Exit: exit}}}
 		limit := map[strategy.Exit]int{strategy.Orderly: 1500, strategy.Urgent: 30, strategy.Flee: 30}[exit]
 		w.run(limit, nil)
-		if b := tr.Venue.Balance(); b.HXMR*350 > 10 || math.Abs(b.Perp)*350 > 12 {
+		if b := tr.Venue.Balance(); b.HXMR*350 > 10 || math.Abs(b.Perp) > 1e-9 {
 			t.Fatalf("exit %d left %+v", exit, b)
 		}
 	}

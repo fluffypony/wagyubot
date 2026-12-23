@@ -354,7 +354,7 @@ func TestPaperKeepsItsSize(t *testing.T) {
 	r.live(800)
 	r.must(r.b.Stop(ctx, true))
 	empty := func(s *State) bool {
-		return s.Phase == Stopped && s.Money.HXMRUSD < 10 && math.Abs(s.Money.Perp) < 0.03
+		return s.Phase == Stopped && s.Money.HXMRUSD < 10 && math.Abs(s.Money.Perp) < 1e-9
 	}
 	r.until("an empty account", empty)
 	r.stop()
@@ -419,7 +419,7 @@ func TestTheDayOfASecondAccount(t *testing.T) {
 	}
 	r.must(r.b.Stop(ctx, true))
 	r.until("an empty account", func(s *State) bool {
-		return s.Phase == Stopped && s.Money.HXMRUSD < 10 && math.Abs(s.Money.Perp) < 0.03
+		return s.Phase == Stopped && s.Money.HXMRUSD < 10 && math.Abs(s.Money.Perp) < 1e-9
 	})
 	r.must(r.b.GoPaper(ctx, false))
 	before("on paper again", -30)
@@ -571,7 +571,7 @@ func TestLive(t *testing.T) {
 	r.refused(r.b.GoPaper(ctx, true), "still holds")
 	r.must(r.b.Stop(ctx, true))
 	r.until("an empty account", func(s *State) bool {
-		return s.Phase == Stopped && s.Money.HXMRUSD < 10 && math.Abs(s.Money.Perp) < 0.03
+		return s.Phase == Stopped && s.Money.HXMRUSD < 10 && math.Abs(s.Money.Perp) < 1e-9
 	})
 	r.must(r.b.GoPaper(ctx, false))
 	s = r.until("paper", func(s *State) bool { return s.Mode == Paper && trading(s) })
@@ -805,17 +805,20 @@ func TestWhatIsLeftOnTheWayToPaper(t *testing.T) {
 	r.until("the account", func(s *State) bool { return s.Mode == Live && s.Money.HXMR == 0.025 && s.Money.Perp == -0.048 })
 	r.must(r.b.Stop(ctx, true))
 	r.until("the end of the hedge", func(s *State) bool { return s.Phase == Stopped && s.Money.Perp == 0 && len(s.Orders) == 0 })
-	x.See(wallet, func(a *fakehl.Account) { a.Perp, a.Entry = -0.031, 350 })
+	// A last bit that is worth less than an order must be. Left open, it would keep the
+	// account from going live again.
 	r.stop()
+	x.See(wallet, func(a *fakehl.Account) { a.Perp, a.Entry = -0.012, 350 })
 	r = run(t, x, dir)
-	r.until("the last bit", func(s *State) bool { return s.Phase == Stopped && s.Money.Perp == -0.031 })
-	err := r.b.GoPaper(ctx, false)
-	r.refused(err, "a perp position of -0.03 XMR. That is too little for the bot to sell")
-	if c := (*Confirm)(nil); !errors.As(err, &c) {
-		t.Fatal(err)
-	}
-	r.must(r.b.GoPaper(ctx, true))
+	r.until("the end of the last bit", func(s *State) (gone bool) {
+		x.See(wallet, func(a *fakehl.Account) { gone = a.Perp == 0 })
+		return gone && s.Phase == Stopped && s.Money.Perp == 0 && s.Money.HXMR == 0.025
+	})
+	r.must(r.b.GoPaper(ctx, false))
 	r.until("paper", func(s *State) bool { return s.Mode == Paper && trading(s) })
+	if c, err := r.b.CheckAccount(ctx, wallet); err != nil || len(c.Blocks) != 0 {
+		t.Fatalf("it cannot go live again: %+v %v", c, err)
+	}
 }
 
 // The disk takes nothing. A restart would make the bot forget what it was told and what

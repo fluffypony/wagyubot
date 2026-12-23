@@ -736,7 +736,7 @@ func (e *Exchange) place(addr string, a *Account, w orderWire) any {
 		return bad("Price must be divisible by tick size.")
 	case !core.SamePx(m.RoundSz(o.Sz), o.Sz) || o.Sz <= 0:
 		return bad("Order has invalid size.")
-	case o.Px*o.Sz < 9.99 && !o.Reduce:
+	case o.Px*o.Sz < 9.99 && !(o.Reduce && core.SamePx(o.Sz, math.Abs(a.Perp))): // what closes a position exactly may be smaller
 		return bad("Order must have minimum value of $10.")
 	}
 	if o.Reduce {
