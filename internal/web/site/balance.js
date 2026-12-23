@@ -68,8 +68,8 @@ function holdings(m, mode, xmr) {
 // What really happens at each limit is in internal/risk; say exactly that.
 function meters(m) {
   const list = [
-    ["Lost from today's best", m.dayLoss, m.dayLossMax, (max) => `At ${max} it buys no more HXMR until that loss is a day old.`],
-    ["Below the best ever", m.totalLoss, m.totalLossMax, (max) => `At ${max} it buys no more HXMR. If that lasts half an hour, it sells everything and stops until you clear the alarm.`],
+    ["Lost from today's best", m.dayLoss, m.dayLossMax, (max) => `At ${max} it buys no more HXMR until the loss is less than half of that.`],
+    ["Below the best ever", m.totalLoss, m.totalLossMax, (max) => `At ${max} it buys no more HXMR until the loss is less than half of that. If the loss stays above ${max} for half an hour, it sells everything and stops until you clear the alarm.`],
   ];
   if (!changed("meters", list.map(([, v, max]) => [v.toFixed(2), max.toFixed(2)]))) return;
   $("meters").replaceChildren(...list.map(([name, value, max, then]) => {

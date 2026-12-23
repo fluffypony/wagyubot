@@ -76,8 +76,8 @@ func (c *cli) means(x engine.Controls, held float64) {
 		holds = fmt.Sprintf("It buys HXMR up to %s, but the account holds %s now.", usd(x.Params().Cap*x.Budget), usd(held))
 	}
 	c.wrapped("  ", holds+" That is what you lose if HXMR becomes worthless.")
-	c.wrapped("  ", fmt.Sprintf("After a loss of %s within a day it buys no more HXMR for a day.", usd(loss.Day*x.Budget)))
-	c.wrapped("  ", fmt.Sprintf("After a loss of %s from its best point it buys no more. If that lasts half an hour, it sells and stops.", usd(loss.Total*x.Budget)))
+	c.wrapped("  ", fmt.Sprintf("After a loss of %s within a day it buys no more HXMR until the loss is less than half of that.", usd(loss.Day*x.Budget)))
+	c.wrapped("  ", fmt.Sprintf("The same goes for a loss of %s from its best point. If the loss stays above that for half an hour, it sells and stops.", usd(loss.Total*x.Budget)))
 }
 
 var newsMeans = map[string]string{
