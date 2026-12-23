@@ -153,6 +153,30 @@ func (s *Server) session(end string) string {
 	return end + "." + hex.EncodeToString(m.Sum(nil))
 }
 
+// Hello is the answer of /api/hello.
+type Hello struct {
+	Person string `json:"person"`
+	Agent  string `json:"agent"`
+}
+
+// Proof is what a program that knows a token says to a nonce. It shows that it knows
+// the token without telling it.
+func Proof(token, nonce string) string {
+	m := hmac.New(sha256.New, []byte(token))
+	m.Write([]byte("hello " + nonce))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+// hello proves to a client that this is its bot, before the client sends its token.
+func (s *Server) hello(w http.ResponseWriter, r *http.Request) {
+	nonce := r.URL.Query().Get("nonce")
+	if _, err := hex.DecodeString(nonce); err != nil || len(nonce) < 32 || len(nonce) > 128 {
+		fail(w, http.StatusBadRequest, "The nonce must be 32 to 128 hex characters.")
+		return
+	}
+	reply(w, http.StatusOK, Hello{Person: Proof(s.person, nonce), Agent: Proof(s.agent, nonce)})
+}
+
 // handler answers a request with a value for JSON, or an error.
 type handler func(who string, r *http.Request) (any, error)
 
@@ -399,6 +423,7 @@ func (s *Server) routes(site fs.FS) {
 		s.mu.Unlock()
 		return map[string]string{"url": "http://127.0.0.1:" + s.port + "/login?code=" + code}, nil
 	})
+	s.mux.HandleFunc("GET /api/hello", s.hello)
 	s.mux.HandleFunc("GET /login", s.login)
 	s.mux.Handle("GET /", s.pages(site))
 }

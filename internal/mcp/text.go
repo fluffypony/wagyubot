@@ -5,14 +5,9 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
-	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -311,31 +306,6 @@ func between(x, low, high, def int) (int, error) {
 	return x, nil
 }
 
-// points reads the profit over time. The client has no method for it.
-func (s *server) points(ctx context.Context, span string) ([]store.Point, error) {
-	token, err := os.ReadFile(filepath.Join(s.o.Dir, api.AgentToken))
-	if err != nil {
-		return nil, err
-	}
-	ctx, stop := context.WithTimeout(ctx, answer)
-	defer stop()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(s.o.Port)+"/api/history?range="+span, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("the bot answered with HTTP %d", res.StatusCode)
-	}
-	var out []store.Point
-	return out, json.NewDecoder(io.LimitReader(res.Body, 16<<20)).Decode(&out)
-}
-
 func (s *server) history(ctx context.Context, x call, in historyIn) (string, error) {
 	hours, err := between(in.Hours, 1, 720, 24)
 	if err != nil {
@@ -354,12 +324,12 @@ func (s *server) history(ctx context.Context, x call, in historyIn) (string, err
 	case hours <= 7*24:
 		span = "week"
 	}
-	points, err := s.points(ctx, span)
+	ctx, stop := context.WithTimeout(ctx, answer)
+	defer stop()
+	points, err := x.c.History(ctx, span)
 	if err != nil {
 		return "", err
 	}
-	ctx, stop := context.WithTimeout(ctx, answer)
-	defer stop()
 	fills, err := x.c.Fills(ctx, 500)
 	if err != nil {
 		return "", err

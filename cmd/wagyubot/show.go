@@ -35,11 +35,7 @@ func (c *cli) connect(ctx context.Context) (*client.Client, *bot.State, error) {
 	ctx, stop := context.WithTimeout(ctx, answerIn)
 	defer stop()
 	s, err := cl.State(ctx)
-	var refused *client.Refused
-	switch {
-	case errors.As(err, &refused):
-		return nil, nil, fmt.Errorf("the bot on port %d does not use %s. Set WAGYUBOT_DIR to its folder, or WAGYUBOT_PORT to another port", c.port, c.dir)
-	case errors.Is(err, client.ErrNotRunning):
+	if errors.Is(err, client.ErrNotRunning) {
 		if pid, ok := service.Running(c.dir); ok {
 			return nil, nil, fmt.Errorf("WagyuBot runs (process %d) but does not answer on port %d. See %s", pid, c.port, filepath.Join(c.dir, logName))
 		}
