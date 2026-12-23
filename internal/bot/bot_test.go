@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -66,6 +67,10 @@ func run(t *testing.T, x *fakehl.Exchange, dir string, more ...func(*Options)) *
 	b, err := New(opt)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Old orders may rest, so nobody may take the empty list for "there are none".
+	if s := b.State(); s.Money.Known || s.Unsure != (s.Mode == Live) {
+		t.Fatalf("a bot that has read nothing says %+v", s)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan error, 1)
@@ -619,7 +624,7 @@ func TestOrdersNobodyTakesDown(t *testing.T) {
 			// Back to paper is not possible while they rest: only the key can cancel them.
 			downIn = time.Second
 			x.SetChaos(c)
-			r.refused(r.b.GoPaper(ctx, false), "could not take its orders down")
+			r.refused(r.b.GoPaper(ctx, false), "so it stays with real money")
 			if _, err := os.Stat(r.b.keyPath()); err != nil || r.b.State().Mode != Live || r.resting() == 0 {
 				t.Fatal("the bot let go of its orders", err, r.b.State().Mode, r.resting())
 			}
@@ -650,6 +655,163 @@ func TestOrdersNobodyTakesDown(t *testing.T) {
 			r.stop()
 		})
 	}
+}
+
+// The orders are only down when the exchange says so.
+func TestAStopNobodyConfirms(t *testing.T) {
+	x := exchange(t)
+	x.SetStill(true)
+	x.AddUser(wallet, "0xnobody", 1000)
+	r := run(t, x, t.TempDir())
+	r.live(1000)
+	x.SetChaos(fakehl.Chaos{Break: 1})
+	r.must(r.b.Stop(ctx, false))
+	s := r.until("a stop that nobody confirms", func(s *State) bool { return s.Unsure })
+	if s.Phase != Blind || !strings.Contains(s.Headline, "not confirmed") || len(s.Orders) == 0 || r.resting() == 0 {
+		t.Fatalf("%+v", s)
+	}
+	if !s.Money.Known || math.Abs(s.Money.Equity-1000) > 5 || math.Abs(s.Money.Profit) > 5 {
+		t.Fatalf("what the account held a moment ago is still the best answer: %+v", s.Money)
+	}
+	// After some minutes the user hears of it, wherever they are.
+	r.until("its line in the journal", func(*State) (told bool) {
+		r.must(r.b.do(ctx, func() error {
+			r.b.phaseAt -= 3 * minute
+			told = r.b.told == Blind
+			return nil
+		}))
+		return told
+	})
+	j, err := r.b.Store().Journal(ctx, 0, store.Urgent, 1)
+	if r.must(err); len(j) != 1 || !strings.Contains(j[0].Text, "not confirmed") {
+		t.Fatalf("%+v", j)
+	}
+	x.SetChaos(fakehl.Chaos{})
+	r.until("the end of the orders", func(s *State) bool {
+		return s.Phase == Stopped && !s.Unsure && len(s.Orders) == 0 && r.resting() == 0
+	})
+}
+
+// The key dies while orders rest at the exchange. The bot must say so, whatever the
+// person does then, and let them go.
+func TestADeadKeyWithOrders(t *testing.T) {
+	defer func(d time.Duration) { downIn = d }(downIn)
+	downIn = 5 * time.Second
+	var told []string
+	var mu sync.Mutex
+	alert := func(o *Options) {
+		o.Alert = func(s string) {
+			mu.Lock()
+			told = append(told, s)
+			mu.Unlock()
+		}
+	}
+	x, dir := exchange(t), t.TempDir()
+	x.SetStill(true)
+	x.AddUser(wallet, "0xnobody", 1000)
+	r := run(t, x, dir, alert)
+	r.live(1000)
+	x.See(wallet, func(a *fakehl.Account) { clear(a.Agents) })
+	r.stop()
+	n := r.resting()
+	if n == 0 || len(told) != 1 || !strings.Contains(told[0], "Cancel them there yourself") || strings.Contains(told[0], "service start") {
+		t.Fatalf("%d orders, %q", n, told)
+	}
+	told = nil
+
+	r = run(t, x, dir, alert)
+	trouble := func(s *State) bool {
+		return s.Phase == Blind && !s.Unsure && len(s.Orders) == n && len(s.Needs) == 1 && s.Needs[0].Kind == "account"
+	}
+	s := r.until("the trouble", trouble)
+	if !s.Money.Known || math.Abs(s.Money.Equity-1000) > 5 || !strings.Contains(s.Headline, "does not accept the bot's key") || !strings.Contains(s.Headline, fmt.Sprintf("(%d)", n)) {
+		t.Fatalf("%q %+v", s.Headline, s.Money)
+	}
+	if mu.Lock(); len(told) != 1 || !strings.Contains(told[0], "cancel them yourself") {
+		t.Fatalf("%q", told)
+	}
+	mu.Unlock()
+	// A stopped bot sends nothing, so nothing is refused. That is no sign that all is well.
+	r.must(r.b.Stop(ctx, false))
+	for range 20 {
+		time.Sleep(100 * time.Millisecond)
+		if s := r.b.State(); !trouble(s) {
+			t.Fatalf("%+v", s)
+		}
+	}
+	err := r.b.GoPaper(ctx, false)
+	r.refused(err, fmt.Sprintf("open orders (%d)", n))
+	if c := (*Confirm)(nil); !errors.As(err, &c) {
+		t.Fatal(err)
+	}
+	r.must(r.b.GoPaper(ctx, true))
+	r.until("paper", func(s *State) bool { return s.Mode == Paper && trading(s) && len(s.Needs) == 0 })
+}
+
+// The key file is gone. The bot still shows the real account, and what the paper
+// account does beside it is not taken for real.
+func TestAMissingKey(t *testing.T) {
+	x, dir := exchange(t), t.TempDir()
+	x.SetStill(true)
+	x.AddUser(wallet, "0xnobody", 1000)
+	r := run(t, x, dir)
+	r.live(1000)
+	r.stop()
+	r.must(os.Rename(r.b.keyPath(), r.b.keyPath()+".away"))
+	x.SetStill(false)
+	r = run(t, x, dir)
+	s := r.until("the account", func(s *State) bool { return s.Phase == Blind && !s.Unsure && s.Money.Known })
+	if s.Mode != Live || math.Abs(s.Money.Equity-1000) > 5 || s.Money.HXMR != 0 || len(s.Orders) != 0 || len(s.Needs) != 1 || !strings.Contains(s.Headline, "missing") {
+		t.Fatalf("%+v", s)
+	}
+	r.until("a trade on paper", func(*State) (ok bool) {
+		r.must(r.b.do(ctx, func() error { ok = r.b.paper.Ledger.Fills > 0; return nil }))
+		return ok
+	})
+	if f, err := r.b.Store().Fills(ctx, 10); err != nil || len(f) != 0 {
+		t.Fatalf("trades on paper in the books of the real account: %+v %v", f, err)
+	}
+	r.approve()
+	r.until("live orders with a new key", func(s *State) bool { return s.Mode == Live && trading(s) && len(s.Needs) == 0 })
+}
+
+// Leaving real money: an order may be filled while the orders come down, and what is
+// left may be too little to sell.
+func TestWhatIsLeftOnTheWayToPaper(t *testing.T) {
+	x, dir := exchange(t), t.TempDir()
+	x.SetStill(true)
+	x.AddUser(wallet, "0xnobody", 1000)
+	r := run(t, x, dir)
+	r.live(1000)
+	x.SetChaos(fakehl.Chaos{Refuse: 1})
+	time.AfterFunc(time.Second, func() {
+		x.Hit(wallet, core.Buy)
+		x.SetChaos(fakehl.Chaos{})
+	})
+	r.refused(r.b.GoPaper(ctx, false), "filled at the last moment")
+	if _, err := os.Stat(r.b.keyPath()); err != nil || r.b.State().Mode != Live {
+		t.Fatal("nobody looks after what was bought", err)
+	}
+	r.until("a hedge", func(s *State) bool { return s.Money.HXMR > 0.05 && math.Abs(s.Money.HXMR+s.Money.Perp) < 0.03 })
+	r.refused(r.b.GoPaper(ctx, true), "let it sell first")
+
+	r.stop()
+	x.See(wallet, func(a *fakehl.Account) { a.HXMR, a.Perp, a.Entry = 0.025, -0.048, 350 })
+	r = run(t, x, dir)
+	r.until("the account", func(s *State) bool { return s.Mode == Live && s.Money.HXMR == 0.025 && s.Money.Perp == -0.048 })
+	r.must(r.b.Stop(ctx, true))
+	r.until("the end of the hedge", func(s *State) bool { return s.Phase == Stopped && s.Money.Perp == 0 && len(s.Orders) == 0 })
+	x.See(wallet, func(a *fakehl.Account) { a.Perp, a.Entry = -0.031, 350 })
+	r.stop()
+	r = run(t, x, dir)
+	r.until("the last bit", func(s *State) bool { return s.Phase == Stopped && s.Money.Perp == -0.031 })
+	err := r.b.GoPaper(ctx, false)
+	r.refused(err, "a perp position of -0.03 XMR. That is too little for the bot to sell")
+	if c := (*Confirm)(nil); !errors.As(err, &c) {
+		t.Fatal(err)
+	}
+	r.must(r.b.GoPaper(ctx, true))
+	r.until("paper", func(s *State) bool { return s.Mode == Paper && trading(s) })
 }
 
 // The disk takes nothing. A restart would make the bot forget what it was told and what
@@ -733,6 +895,18 @@ func TestAccountsThatAreNotForTheBot(t *testing.T) {
 	r.must(err)
 	if len(c.Blocks) != 3 {
 		t.Fatalf("orders, a position and too little money: %q", c.Blocks)
+	}
+	// A hedge needs USDC. Much HXMR with little of it could not be hedged.
+	x.AddUser("0x"+strings.Repeat("cd", 20), "0xb", 50)
+	x.See("0x"+strings.Repeat("cd", 20), func(a *fakehl.Account) { a.HXMR = 20 })
+	c, err = r.b.CheckAccount(ctx, "0x"+strings.Repeat("cd", 20))
+	if r.must(err); len(c.Blocks) != 1 || !strings.Contains(c.Blocks[0], "20.00 HXMR but only 50 USDC") {
+		t.Fatalf("%q", c.Blocks)
+	}
+	x.See("0x"+strings.Repeat("cd", 20), func(a *fakehl.Account) { a.USDC = 4500 })
+	c, err = r.b.CheckAccount(ctx, "0x"+strings.Repeat("cd", 20))
+	if r.must(err); len(c.Blocks) != 0 {
+		t.Fatalf("%q", c.Blocks)
 	}
 	// The key of the account itself is refused, whatever the user says.
 	r.refused(r.b.UseKey(ctx, wallet, r.wallet().Hex()), "Never give that to anybody")
@@ -920,6 +1094,7 @@ func TestTheKeyEnds(t *testing.T) {
 		r.b.alerts.Wait()
 		mu.Lock()
 		defer mu.Unlock()
+		told = slices.DeleteFunc(told, func(s string) bool { return strings.Contains(s, "within a day") }) // from the rule
 		if strings.Join(told, "|") != strings.Join(want, "|") {
 			t.Fatalf("%q", told)
 		}
@@ -929,7 +1104,17 @@ func TestTheKeyEnds(t *testing.T) {
 	at(14*day-minute, "The key that lets the bot trade ends in 13 days. Approve a new one on the dashboard.")
 	at(5 * day)
 	at(day+hour, "The key that lets the bot trade ends in 1 day. Approve a new one on the dashboard.")
-	at(-hour)
+	if k := r.kinds(); k != "" {
+		t.Fatal(k)
+	}
+	// On its last day it can still sell, later it cannot.
+	at(day - minute)
+	r.until("the sale", func(s *State) bool {
+		return r.kinds() == "rule:sell" && strings.Contains(s.Headline, "ends within a day") && s.Money.HXMRUSD < 10
+	})
+	r.approve()
+	r.until("trading with a new key", func(s *State) bool { return trading(s) && len(s.Limits) == 0 })
+	at(-hour, "The key that lets the bot trade has ended. Approve a new one on the dashboard.")
 	if n := r.until("the need", func(s *State) bool { return len(s.Needs) > 0 }).Needs[0]; n.Kind != "key" || !strings.Contains(n.Text, "has ended") {
 		t.Fatalf("%+v", n)
 	}

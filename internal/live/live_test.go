@@ -227,7 +227,7 @@ func TestARestartBooksNothingTwice(t *testing.T) {
 	_, a, tr := begin(now, m, Memory{Since: now - 1000, Paid: now - 1000})
 	tr.Handle(now, m, core.TickEvent{})
 	tr.Handle(now, m, core.AccountEvent{Time: now, Balance: core.Balance{USDC: 1000}})
-	bought := core.Fill{Time: now + 5000, Coin: core.HXMR, Side: core.Buy, Px: 399, Sz: 1, Maker: true, ID: 7, Oid: 9}
+	bought := core.Fill{Time: now + 5000, Coin: core.HXMR, Side: core.Buy, Px: 399, Sz: 1, Maker: true, ID: 7, Oid: 9, Cloid: engine.PaperMark}
 	tr.Handle(now+5000, m, core.FillEvent{Fill: bought})
 	tr.Handle(now+hour, m, core.FundingEvent{Time: now + hour, USD: 0.5})
 	books, mem := tr.Save(), a.Memory()
@@ -260,6 +260,18 @@ func TestARestartBooksNothingTwice(t *testing.T) {
 	if tr.Ledger.Fills != 2 || math.Abs(tr.Score.Profit(tr.Equity(m))-want) > 0.01 {
 		t.Fatalf("%+v", tr.Ledger)
 	}
+
+	// The exchange closes a position by force: that loss of 20 dollars is the bot's. The
+	// same trade by the user's own hand is not.
+	put := tr.Score.USD
+	dear := core.Fill{Time: now + 2, Coin: core.XMR, Side: core.Buy, Px: 380, Sz: 1, ID: 20, Forced: true}
+	if got := tr.Handle(now+2, m, core.FillEvent{Fill: dear}); len(got) != 1 || math.Abs(tr.Score.Profit(tr.Equity(m))-want+20) > 0.02 || tr.Score.USD != put {
+		t.Fatalf("%+v %+v %+v", got, tr.Ledger, tr.Score)
+	}
+	dear.ID, dear.Forced = 21, false
+	if got := tr.Handle(now+3, m, core.FillEvent{Fill: dear}); len(got) != 0 || math.Abs(tr.Score.Profit(tr.Equity(m))-want+20) > 0.02 || math.Abs(put-tr.Score.USD-20) > 0.02 {
+		t.Fatalf("%+v %+v %+v", got, tr.Ledger, tr.Score)
+	}
 }
 
 func TestLiveRemembersWhatWasPutIn(t *testing.T) {
@@ -291,22 +303,101 @@ func TestLiveNoticesWhatOthersDo(t *testing.T) {
 	}
 }
 
+func TestLiveATradeByHand(t *testing.T) {
+	r := start(t, 9, eager(), func(x *fakehl.Exchange, a *fakehl.Account) {
+		x.SetStill(true) // nobody takes the bot's own orders
+		a.HXMR = 1
+	})
+	r.run(3*time.Second, nil)
+	before, put := r.main.Score.Profit(r.main.Equity(r.e.Market)), r.main.Score.USD
+	r.x.Hand(user, core.HXMR, core.Sell, 300, 0.8) // 40 dollars less than it is worth
+	r.run(3*time.Second, nil)
+	r.same("after a trade by hand")
+	r.explained()
+	if after := r.main.Score.Profit(r.main.Equity(r.e.Market)); math.Abs(after-before) > 3 || put-r.main.Score.USD < 35 {
+		t.Fatalf("a trade by hand is not the bot's: profit %.2f, then %.2f; put in %.2f, then %.2f", before, after, put, r.main.Score.USD)
+	}
+	if r.main.Ledger.Fills != 0 || math.Abs(r.acc.Balance().Delta()) > 0.3 {
+		t.Fatalf("%+v %+v", r.main.Ledger, r.acc.Balance())
+	}
+}
+
+// Without its key the bot can do nothing, but it must see the account and say which
+// orders rest there, and go on when the key works again.
 func TestLiveKeyRevoked(t *testing.T) {
 	r := start(t, 7, eager(), nil)
 	r.run(2*time.Second, nil)
-	r.x.See(user, func(a *fakehl.Account) { clear(a.Agents) })
-	// The account forgets its trouble at each check, to try again, so look all the time.
-	noticed := false
-	for end := time.Now().Add(10 * time.Second); !noticed && time.Now().Before(end); {
-		r.run(100*time.Millisecond, func() { noticed = noticed || r.acc.Trouble != "" && !r.acc.Ready() })
+	r.x.SetStill(true)
+	r.run(2*time.Second, nil)
+	var key map[string]bool
+	r.x.See(user, func(a *fakehl.Account) { key, a.Agents = a.Agents, nil })
+	r.main.Params.Edge = 6 // so it wants to move its orders
+	for end := time.Now().Add(10 * time.Second); r.acc.Trouble == "" && time.Now().Before(end); {
+		r.run(100*time.Millisecond, nil)
 	}
-	if !noticed {
+	if r.acc.Trouble == "" || r.acc.Ready() {
 		t.Fatal("the bot did not notice that its key is dead")
 	}
 	n := r.acc.quota
 	r.run(900*time.Millisecond, nil)
 	if n-r.acc.quota > 12 {
 		t.Fatalf("it keeps knocking: %d actions in a second", n-r.acc.quota)
+	}
+	r.run(3*time.Second, func() {
+		if r.acc.Trouble == "" {
+			t.Fatal("it forgot its trouble")
+		}
+	})
+	rest := func() (out []fakehl.Order) {
+		r.x.See(user, func(a *fakehl.Account) {
+			for _, o := range a.Orders {
+				out = append(out, *o)
+			}
+		})
+		return out
+	}
+	r.same("without a key")
+	open := r.acc.Open()
+	if len(open) == 0 || len(open) != len(rest()) {
+		t.Fatalf("we see %+v, the exchange has %+v", open, rest())
+	}
+	for i, o := range rest() {
+		if open[i].Cloid != o.Cloid || open[i].Side != o.Side || open[i].Px != o.Px || open[i].Sz != o.Sz || open[i].Slot == "" {
+			t.Fatalf("we see %+v, the exchange has %+v", open[i], o)
+		}
+	}
+	// A new start with the dead key finds the same.
+	again := New(r.wire, r.acc.Memory())
+	r.main.Venue, r.acc = again, again
+	r.run(2*time.Second, nil)
+	if r.acc.Trouble == "" || !r.acc.Known() || len(r.acc.Open()) != len(open) {
+		t.Fatalf("%q, known %v, %+v", r.acc.Trouble, r.acc.Known(), r.acc.Open())
+	}
+	r.same("after a start without a key")
+
+	r.x.See(user, func(a *fakehl.Account) { a.Agents = key })
+	r.run(4*time.Second, nil)
+	if r.acc.Trouble != "" || !r.acc.Ready() || len(r.acc.Open()) == 0 || len(r.acc.Open()) != len(rest()) {
+		t.Fatalf("%q, we see %+v, the exchange has %+v", r.acc.Trouble, r.acc.Open(), rest())
+	}
+	r.explained()
+}
+
+// A bot that rests or was stopped sends nothing. It must learn all the same that it
+// could not sell any more.
+func TestLiveAnIdleBotTriesItsKey(t *testing.T) {
+	defer func(d time.Duration) { probeEvery = d }(probeEvery)
+	probeEvery = 1500 * time.Millisecond
+	r := start(t, 10, eager(), nil)
+	r.e.Holds = []engine.Hold{{From: engine.You, Limits: strategy.Limits{Pause: true}}}
+	r.run(3*time.Second, nil)
+	if r.acc.Trouble != "" || !r.acc.Ready() {
+		t.Fatal(r.acc.Trouble)
+	}
+	r.x.See(user, func(a *fakehl.Account) { a.Agents = nil })
+	r.run(4*time.Second, nil)
+	if r.acc.Trouble == "" {
+		t.Fatal("an idle bot did not notice that its key is dead")
 	}
 }
 

@@ -318,7 +318,7 @@ func (w *world) state(now time.Time) *bot.State {
 		Orders: []bot.Quote{}, Limits: w.limits(ms), Needs: append([]bot.Need{}, w.needs...), Full: w.full}
 
 	eq := p.Budget + profit
-	s.Money = bot.Money{Equity: eq, Start: p.Budget, Profit: profit, Day: w.dayGain, Week: w.week, Parts: w.parts,
+	s.Money = bot.Money{Known: !starting, Equity: eq, Start: p.Budget, Profit: profit, Day: w.dayGain, Week: w.week, Parts: w.parts,
 		HXMR: w.hxmr, HXMRUSD: w.hxmr * worth, Perp: w.perp, USDC: eq - w.hxmr*worth, Bare: (w.hxmr + w.perp) * xmr,
 		Budget: budget, Cap: p.Cap * budget, DayLoss: w.dayLoss, DayLossMax: losses.Day * budget, TotalLoss: w.lost, TotalLossMax: losses.Total * budget,
 		Actions: 9967, Fees: core.BaseFees}
@@ -527,7 +527,7 @@ func (w *world) lift(from string) {
 }
 
 func (w *world) stop(sell bool) {
-	kind, text := bot.KindPause, "Stopped. The orders are gone; the HXMR and its hedge stay as they are."
+	kind, text := bot.KindPause, "Stopped. The bot takes its orders down and places no new ones. The HXMR and its hedge stay as they are."
 	if sell {
 		kind, text = bot.KindSell, "Stopped. The bot sells its HXMR and closes the hedge."
 		w.hxmr, w.perp = 0, 0

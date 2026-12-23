@@ -345,6 +345,12 @@ func (g *Guard) Disk(now int64, err error) {
 	g.set(now, "disk", err != nil, 3_000, 3_000, fmt.Sprintf("The bot cannot write to its disk (%v). It places no orders until it can.", err), strategy.Limits{Pause: true})
 }
 
+// Key ends the trading while the bot can still sell. Without its key it could no longer
+// take its orders down, hedge, or flee when Wagyu's reserve is robbed.
+func (g *Guard) Key(now int64, ends bool) {
+	g.set(now, "key", ends, 0, 0, "The key that lets the bot trade ends within a day. The bot sells its HXMR and closes the hedge while it still can, and trades again once you approve a new key.", strategy.Limits{Exit: strategy.Orderly})
+}
+
 // Losses are the limits on the user's own account, as shares of the budget.
 type Losses struct {
 	Day   float64 // below the best moment of the last 24 hours

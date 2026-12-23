@@ -154,9 +154,8 @@ type Bot struct {
 	alarms    map[string]risk.Alarm
 	phase     Phase
 	phaseAt   int64
-	told      Phase // the phase that the journal knows
-	trouble   string
-	troubleAt int64
+	told      Phase  // the phase that the journal knows
+	trouble   string // why the exchange takes nothing from the live account, or ""
 	newer     string
 	harnesses []Harness
 	caller    caller
@@ -198,7 +197,7 @@ func New(opt Options) (*Bot, error) {
 	if b.mem.Twins == nil {
 		b.mem.Twins = map[string]twin{}
 	}
-	b.state.Store(&State{Version: opt.Version, Time: now, Mode: b.mem.Mode, Since: b.mem.Since, Controls: b.mem.Controls, Phase: Starting,
+	b.state.Store(&State{Version: opt.Version, Time: now, Mode: b.mem.Mode, Since: b.mem.Since, Controls: b.mem.Controls, Phase: Starting, Unsure: b.mem.Mode == Live,
 		Headline: "Connecting to Hyperliquid.", Orders: []Quote{}, Limits: []Limit{}, Needs: []Need{}, Agent: AgentUse{HeldMax: maxHeld, Wakes: b.mem.Harness, Can: []Harness{}}})
 	return b, nil
 }
@@ -251,10 +250,7 @@ func (b *Bot) Run(ctx context.Context) error {
 
 	b.note(store.Info, "bot", "start", "WagyuBot "+b.opt.Version+" started.")
 	if b.mem.Mode == Live {
-		if err := b.plug(); err != nil {
-			b.trouble = err.Error()
-			b.note(store.Urgent, "bot", "trouble", b.trouble)
-		}
+		b.plug()
 	} else {
 		b.follow("")
 	}
@@ -470,20 +466,26 @@ func (b *Bot) everySecond(now int64) {
 		b.budget(now)
 	}
 	if b.acc != nil {
-		// The account forgets its trouble when it tries again, so wait before we
-		// believe that it is over.
-		if t := b.acc.Trouble; t != "" {
-			if t != b.trouble {
-				b.note(store.Urgent, "bot", "trouble", t)
-			}
-			b.trouble, b.troubleAt = t, now
-		} else if b.trouble != "" && now-b.troubleAt > 3*minute {
-			b.trouble = ""
+		switch t := b.acc.Trouble; {
+		case t != "" && b.trouble == "":
+			b.trouble = t
+			b.note(store.Urgent, "bot", "trouble", b.stuck())
+		case t == "" && b.trouble != "" && b.acc.Ready():
+			b.trouble, b.told = "", "" // this line says it, so watch need not
 			b.note(store.Notice, "bot", "trouble", "Hyperliquid takes the bot's orders again.")
 		}
 	}
 	b.e.Purse.Disk(now, b.unsaved())
+	b.e.Purse.Key(now, b.mem.Mode == Live && b.mem.KeyEnds != 0 && b.mem.KeyEnds-now < day)
 	b.watch(now)
+}
+
+// stuck says what is wrong with the key, and what that means for the orders.
+func (b *Bot) stuck() string {
+	if n := len(b.acc.Open()); n > 0 {
+		return fmt.Sprintf("%s Until then nobody can take down the orders that rest there (%d) or hedge what they buy. You can cancel them yourself at Hyperliquid.", b.trouble, n)
+	}
+	return b.trouble
 }
 
 func (b *Bot) everyMinute(now int64) {
@@ -573,11 +575,16 @@ func (b *Bot) budget(now int64) {
 		t.Resize(b.e.Market, b.scale)
 	}
 	if b.acc != nil {
-		b.e.Main.Params.Budget = b.scale
-		if now-b.mem.LiveAt < day {
-			b.e.Main.Params.Budget = first(b.scale)
-		}
+		b.e.Main.Params.Budget = b.uses(b.scale, now)
 	}
+}
+
+// uses is how much of a budget the live account may use now.
+func (b *Bot) uses(budget float64, now int64) float64 {
+	if now-b.mem.LiveAt < day {
+		return first(budget)
+	}
+	return budget
 }
 
 func (b *Bot) filled(t *engine.Trader, f core.Fill) {
@@ -644,7 +651,11 @@ func (b *Bot) quit() {
 	b.save() // before the live account goes; what is filled after this is booked at the next start
 	if b.acc != nil {
 		if err := b.pull(); err != nil {
-			b.note(store.Urgent, "bot", "trouble", "The bot has stopped but could not take its orders down ("+err.Error()+"). They rest at Hyperliquid and nobody hedges them. Start the bot again, which takes them down, or cancel them there yourself.")
+			do := "Run wagyubot service start, which takes them down, or cancel them there yourself."
+			if errors.Is(err, live.ErrKey) {
+				do = "Cancel them there yourself."
+			}
+			b.note(store.Urgent, "bot", "trouble", "The bot has stopped but could not take its orders down ("+err.Error()+"). They rest at Hyperliquid and nobody hedges them. "+do)
 		}
 	}
 	// The user must hear of that, so give the message the time to appear.
@@ -683,7 +694,7 @@ func (b *Bot) watch(now int64) {
 			l = store.Urgent
 		}
 		b.note(l, "bot", "alarm", a.Text)
-		if !slices.Contains([]string{"fast", "margin", "day", "disk"}, a.Key) {
+		if !slices.Contains([]string{"fast", "margin", "day", "disk", "key"}, a.Key) {
 			b.wake("The alarm \"" + a.Key + "\" went off.")
 		}
 	}
@@ -715,10 +726,16 @@ func (b *Bot) watch(now int64) {
 	}
 	// Only what lasts is worth a line.
 	if b.phase != b.told && now-b.phaseAt > 2*minute {
-		if b.phase == Blind {
-			b.note(store.Notice, "bot", "trouble", b.State().Headline)
-		} else if b.told == Blind {
-			b.note(store.Notice, "bot", "trouble", "The bot sees the market and its account again.")
+		switch s := b.State(); {
+		case b.phase == Blind && b.trouble != "": // the journal has that already
+		case b.phase == Blind && s.loose():
+			b.note(store.Urgent, "bot", "trouble", s.Headline)
+		case b.phase == Blind:
+			b.note(store.Notice, "bot", "trouble", s.Headline)
+		case b.told == Blind && s.Mode == Live:
+			b.note(store.Notice, "bot", "trouble", "The bot sees the market and its account again. Its old orders are down.")
+		case b.told == Blind:
+			b.note(store.Notice, "bot", "trouble", "The bot sees the market again.")
 		}
 		b.told = b.phase
 	}

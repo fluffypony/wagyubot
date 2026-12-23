@@ -135,7 +135,7 @@ func changes(old, c engine.Controls) string {
 // balance.
 func (b *Bot) Stop(ctx context.Context, sell bool) error {
 	return b.change(ctx, func() error {
-		kind, text := KindPause, "Stopped. The orders are gone; the HXMR and its hedge stay as they are."
+		kind, text := KindPause, "Stopped. The bot takes its orders down and places no new ones. The HXMR and its hedge stay as they are."
 		if sell {
 			kind, text = KindSell, "Stopped. The bot sells its HXMR and closes the hedge."
 		}

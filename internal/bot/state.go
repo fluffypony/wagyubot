@@ -31,6 +31,9 @@ type State struct {
 	Ladder   Ladder          `json:"ladder"`
 	Helpers  Helpers         `json:"helpers"`
 	Agent    AgentUse        `json:"agent"`
+	// Unsure is set while Hyperliquid has not confirmed which of the bot's orders rest
+	// there. Those in Orders may, and so may others.
+	Unsure bool `json:"unsure,omitempty"`
 	// Full is when a live account may use its whole budget; 0 when it does already.
 	Full int64 `json:"full,omitempty"`
 	// Needs lists what only a person can do, most urgent first. Usually it is empty.
@@ -38,6 +41,9 @@ type State struct {
 	// Latest is the number of the newest journal entry, to ask for what comes after it.
 	Latest int64 `json:"latest"`
 }
+
+// loose says that orders may rest that the bot does not want.
+func (s *State) loose() bool { return s.Unsure || s.Phase == Blind && len(s.Orders) > 0 }
 
 // Phase is the bot's situation in one word.
 type Phase string
@@ -56,13 +62,16 @@ const (
 
 // Money is the account.
 type Money struct {
-	Account string  `json:"account,omitempty"` // address, in live mode
-	Equity  float64 `json:"equity"`
-	Start   float64 `json:"start"`  // put in, minus taken out
-	Profit  float64 `json:"profit"` // since the start, after all fees
-	Day     float64 `json:"day"`    // over the last 24 hours
-	Week    float64 `json:"week"`
-	Parts   Parts   `json:"parts"` // where the profit came from; they add up to it
+	Account string `json:"account,omitempty"` // address, in live mode
+	// Known is false until the bot has seen prices and what the account holds. Until
+	// then only the budget and the limits mean something.
+	Known  bool    `json:"known"`
+	Equity float64 `json:"equity"`
+	Start  float64 `json:"start"`  // put in, minus taken out
+	Profit float64 `json:"profit"` // since the start, after all fees
+	Day    float64 `json:"day"`    // over the last 24 hours
+	Week   float64 `json:"week"`
+	Parts  Parts   `json:"parts"` // where the profit came from; they add up to it
 
 	USDC    float64 `json:"usdc"`
 	HXMR    float64 `json:"hxmr"`
@@ -234,26 +243,23 @@ func (b *Bot) build(now int64) *State {
 	bal, price, fair := t.Venue.Balance(), m.Price(), m.Fair()
 	s := &State{Version: b.opt.Version, Time: now, Mode: b.mem.Mode, Since: b.mem.Since, Controls: b.mem.Controls, Latest: b.latest}
 
-	equity := t.Score.USD
-	if price > 0 && t.Venue.Ready() {
-		equity = t.Equity(m)
-	}
-	profit := t.Score.Profit(equity)
-	lostToday, lost := t.Score.Losses(profit)
 	loss := b.mem.Controls.Losses()
-	l := t.Ledger
-	s.Money = Money{
-		Account: b.mem.Account, Equity: equity, Start: t.Score.USD, Profit: profit,
-		Day: profit - b.dayAgo, Week: profit - b.weekAgo,
-		Parts: Parts{Capture: l.Capture, Premium: l.Premium, Price: l.Price, Hedge: l.Hedge, Funding: l.Funding, Fees: l.Fees},
-		USDC:  bal.USDC, HXMR: bal.HXMR, HXMRUSD: bal.HXMR * m.Worth(), Perp: bal.Perp, Bare: bal.Delta() * price,
-		Budget: t.Params.Budget, Cap: t.Params.Cap * t.Params.Budget,
-		DayLoss: lostToday, DayLossMax: loss.Day * t.Params.Budget, TotalLoss: lost, TotalLossMax: loss.Total * t.Params.Budget,
-		Volume: l.Volume, Fills: l.Fills, Hedges: l.Hedges, Actions: t.Venue.Quota(), Fees: t.Venue.Rates(),
+	s.Money = Money{Account: b.mem.Account, Budget: t.Params.Budget, Cap: t.Params.Cap * t.Params.Budget,
+		DayLossMax: loss.Day * t.Params.Budget, TotalLossMax: loss.Total * t.Params.Budget}
+	// While a live account is read again, what it held a moment ago is still the best answer.
+	if price > 0 && t.Venue.Known() {
+		equity, l, x := t.Equity(m), t.Ledger, &s.Money
+		x.Known, x.Equity, x.Start, x.Profit = true, equity, t.Score.USD, t.Score.Profit(equity)
+		x.Day, x.Week = x.Profit-b.dayAgo, x.Profit-b.weekAgo
+		x.Parts = Parts{Capture: l.Capture, Premium: l.Premium, Price: l.Price, Hedge: l.Hedge, Funding: l.Funding, Fees: l.Fees}
+		x.USDC, x.HXMR, x.HXMRUSD, x.Perp, x.Bare = bal.USDC, bal.HXMR, bal.HXMR*m.Worth(), bal.Perp, bal.Delta()*price
+		x.DayLoss, x.TotalLoss = t.Score.Losses(x.Profit)
+		x.Volume, x.Fills, x.Hedges, x.Actions, x.Fees = l.Volume, l.Fills, l.Hedges, t.Venue.Quota(), t.Venue.Rates()
+		if room := engine.Room(bal, price); !math.IsInf(room, 0) {
+			x.Room = room
+		}
 	}
-	if room := engine.Room(bal, price); !math.IsInf(room, 0) {
-		s.Money.Room = room
-	}
+	s.Unsure = b.acc != nil && !b.acc.Sure()
 
 	gap, venues := m.Gap()
 	s.Market = Market{
@@ -334,22 +340,32 @@ func (b *Bot) describe(s *State) (Phase, string) {
 		money = "Real money."
 	}
 	if b.trouble != "" {
-		return Blind, b.trouble
+		return Blind, b.stuck()
 	}
-	if p := b.e.Market.Problem(); p != "" {
-		if !b.learned {
-			return Starting, "Getting ready: " + p + "."
-		}
+	p := b.e.Market.Problem()
+	old := s.Unsure || s.Mode == Live && len(s.Orders) > 0 // may rest although the bot cannot trade
+	stopped := slices.ContainsFunc(s.Limits, func(l Limit) bool { return l.From == engine.You && (l.Kind == KindPause || l.Kind == KindSell) })
+	leaving := len(s.Limits) > 0 && s.Limits[0].Kind == KindSell && s.Money.HXMRUSD > core.MinOrderUSD
+	switch {
+	case p != "" && !b.learned:
+		return Starting, "Getting ready: " + p + "."
+	case p == "" && !s.Unsure: // it can trade
+	case old && stopped:
+		return Blind, "You stopped the bot, but Hyperliquid has not confirmed yet that its orders are down. It keeps trying."
+	case p == "":
+		return Blind, "Reading the account from Hyperliquid. No orders until the bot knows what is there."
+	case old:
+		return Blind, "Cannot trade: " + p + ". Hyperliquid has not confirmed yet that the old orders are down."
+	case !stopped || leaving:
 		return Blind, "No orders: " + p + ". They come back by themselves."
-	}
-	if !b.e.Main.Venue.Ready() {
-		return Blind, "Checking the account with Hyperliquid. No orders until the books are right."
 	}
 	if len(s.Limits) > 0 {
 		l := s.Limits[0]
 		switch {
-		case l.Kind == KindSell && s.Money.HXMRUSD > core.MinOrderUSD:
+		case leaving:
 			return Leaving, "Selling the HXMR. " + l.Text
+		case (l.Kind == KindSell || l.Kind == KindPause) && l.From == engine.You && len(s.Orders) > 0:
+			return Stopped, "Stopped by you. Its orders are on their way down."
 		case (l.Kind == KindSell || l.Kind == KindPause) && l.From == engine.You:
 			return Stopped, "Stopped by you. It keeps watching, and trades again when you say so."
 		case l.Kind == KindSell, l.Kind == KindPause:
@@ -390,7 +406,7 @@ func (b *Bot) needs(now int64) []Need {
 		out = append(out, Need{"clear", a.Text})
 	}
 	if b.trouble != "" {
-		out = append(out, Need{"account", b.trouble})
+		out = append(out, Need{"account", b.stuck()})
 	}
 	if err := b.unsaved(); err != nil {
 		out = append(out, Need{"disk", fmt.Sprintf("The bot cannot write to its disk (%v). Make some room. Until then it places no orders, and a restart would forget what has changed.", err)})

@@ -256,6 +256,11 @@ type (
 	// AccountEvent is our whole live account as the exchange sees it, read while none
 	// of our orders were open.
 	AccountEvent struct {
+		// Refused is set when the exchange does not take our key. Then nobody could cancel
+		// our orders, and Open lists those that rest.
+		Refused bool      `json:"refused,omitempty"`
+		Open    []Resting `json:"open,omitempty"`
+
 		Time    int64   `json:"time"` // no fill before this is missing from Balance
 		Balance Balance `json:"balance"`
 		Fees    Fees    `json:"fees"`
@@ -300,6 +305,12 @@ type OrderAnswer struct {
 	Filled float64 `json:"filled,omitempty"` // size filled at once; the fills themselves come later
 }
 
+// Resting is one of our orders as the exchange has it.
+type Resting struct {
+	Order
+	Oid int64 `json:"oid"`
+}
+
 // Candle is one bar.
 type Candle struct {
 	Time          int64
@@ -321,6 +332,8 @@ type Fill struct {
 	Cloid   string  `json:"cloid,omitempty"`
 	Oid     int64   `json:"oid,omitempty"`
 	ID      int64   `json:"id,omitempty"`
+	// Forced means that nobody ordered it: the exchange closed the position.
+	Forced bool `json:"forced,omitempty"`
 }
 
 // Balance is what an account holds.
@@ -332,8 +345,6 @@ type Balance struct {
 	PerpEntry float64 `json:"perpEntry"`
 	// LiqPx is the perp liquidation price, 0 when there is none.
 	LiqPx float64 `json:"liqPx,omitempty"`
-	// Forced means that nobody ordered it: the exchange closed the position.
-	Forced bool `json:"forced,omitempty"`
 }
 
 // Equity values the account at a spot and a perp price.

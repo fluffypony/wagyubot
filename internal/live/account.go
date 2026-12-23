@@ -27,11 +27,15 @@ type Outbox interface {
 	// Act sends changes of orders. The answer comes back as a core.AnswerEvent.
 	Act(acts []core.Action)
 	// Sync cancels all our orders and then reads the account, with the fills from since
-	// on and the funding after paid. The answer is a core.AccountEvent.
+	// on and the funding after paid. The answer is a core.AccountEvent, which also says
+	// whether the exchange takes our key.
 	Sync(since, paid int64)
 	// Check only reads the account.
 	Check()
 }
+
+// refused is what the user has to hear when the exchange does not take the key.
+const refused = "Hyperliquid does not accept the bot's key any more. Approve it again on the dashboard."
 
 type order struct {
 	core.Order         // Sz is what is still open
@@ -66,7 +70,8 @@ type Account struct {
 	refused  map[string]int    // refusals in a row by slot, to slow down
 	checkAt  int64
 	mismatch int
-	// Trouble is the last refusal that no retry can solve, or "".
+	// Trouble says why the exchange takes nothing from us, which no retry can solve, or
+	// "". It ends only when the exchange takes something again.
 	Trouble string
 	// Resyncs counts how often the books had to be rebuilt.
 	Resyncs int
@@ -104,16 +109,21 @@ func (a *Account) Memory() Memory {
 }
 
 // Ready reports whether the books can be trusted and the exchange takes our orders.
-func (a *Account) Ready() bool { return a.synced && !a.syncing && a.Trouble == "" }
+func (a *Account) Ready() bool { return a.Sure() && a.Trouble == "" }
+
+// Sure reports whether we know which of our orders rest at the exchange. While it is
+// false, those that Open lists may rest, and so may others that a crash left behind.
+func (a *Account) Sure() bool { return a.synced && !a.syncing }
+
+// Known implements engine.Venue.
+func (a *Account) Known() bool { return a.synced }
 
 func (a *Account) resync() {
 	if a.syncing {
 		return
 	}
-	a.syncing = true
+	a.syncing = true // nothing is sent until it is done
 	a.Resyncs++
-	a.Trouble = ""
-	a.orders = nil // Sync cancels them, and nothing is sent until it is done
 	a.out.Sync(a.since, a.paid)
 }
 
@@ -199,8 +209,11 @@ func (a *Account) tick(now int64) {
 	if a.syncing {
 		return
 	}
-	if !a.synced {
+	if !a.synced || a.Trouble != "" && now-a.checkAt > checkEvery {
 		a.resync()
+		return
+	}
+	if a.Trouble != "" {
 		return
 	}
 	for i := 0; i < len(a.orders); {
@@ -218,7 +231,7 @@ func (a *Account) tick(now int64) {
 		i++
 	}
 	if now-a.checkAt > checkEvery {
-		a.checkAt, a.Trouble = now, ""
+		a.checkAt = now
 		a.out.Check()
 	}
 }
@@ -258,8 +271,8 @@ func (a *Account) answer(now int64, e core.AnswerEvent) {
 			// Filled, most likely. It keeps its place until we have booked how much.
 			o.over, o.hold = true, now+fillBy
 		default:
-			if t := strings.ToLower(r.Status); strings.Contains(t, "does not exist") || strings.Contains(t, "not approved") {
-				a.Trouble = "Hyperliquid does not accept the bot's key any more. Approve it again on the dashboard."
+			if keyless(r.Status) {
+				a.Trouble = refused
 			}
 			if next != nil {
 				// A change was refused. It is not certain that the old order still rests,
@@ -339,10 +352,17 @@ func (a *Account) accept(now int64, e core.AccountEvent) []core.Event {
 		}
 	}
 	a.bal, a.fees, a.quota = e.Balance, e.Fees, e.Quota
+	a.orders, a.Trouble = nil, "" // Sync has cancelled them
+	if e.Refused {
+		a.Trouble = refused
+		for _, o := range e.Open {
+			a.orders = append(a.orders, &order{Order: o.Order, size: o.Sz, oid: o.Oid})
+		}
+	}
 	a.funding += e.Funding
 	a.since, a.paid, a.at = max(a.since, e.Time), max(a.paid, e.Time), e.Time
 	a.synced, a.syncing, a.mismatch, a.checkAt = true, false, 0, now
-	clear(a.filled) // no order is open
+	clear(a.filled) // what was filled before is not in the size of any order
 	clear(a.refused)
 	for k := range a.seen {
 		if k.time < a.since-600_000 {
@@ -356,6 +376,10 @@ func (a *Account) accept(now int64, e core.AccountEvent) []core.Event {
 // is on its way makes one, so it only counts when it is there twice.
 func (a *Account) compare(e core.AccountEvent) {
 	if a.syncing || !a.synced {
+		return
+	}
+	if e.Refused {
+		a.Trouble = refused
 		return
 	}
 	a.fees, a.quota = e.Fees, e.Quota

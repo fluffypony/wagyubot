@@ -20,6 +20,7 @@ import (
 	"github.com/fluffypony/wagyubot/internal/live"
 	"github.com/fluffypony/wagyubot/internal/risk"
 	"github.com/fluffypony/wagyubot/internal/store"
+	"github.com/fluffypony/wagyubot/internal/strategy"
 )
 
 // Going live takes three steps, each of them a person's: look at the account, give
@@ -137,6 +138,11 @@ func (b *Bot) CheckAccount(ctx context.Context, addr string) (*Check, error) {
 		if t.Token != 0 && t.Token != b.mem.Spot.Token && t.EntryNtl.F() > 10 {
 			block("The account holds %s. Move it, or use an account that is only for the bot.", t.Coin)
 		}
+	}
+	// The hedge is a short perp, and only USDC counts as its margin. With less than half
+	// of what the HXMR is worth, the bot could not hedge it, or would have to sell at once.
+	if need := c.HXMRUSD / 2; c.HXMRUSD > core.MinOrderUSD && bal.USDC < need {
+		block("The account holds %.2f HXMR but only %.0f USDC, too little to hedge it. Add USDC until there are at least %.0f, or move some of the HXMR.", c.HXMR, math.Max(bal.USDC, 0), math.Ceil(need))
 	}
 	if total := bal.USDC + c.HXMRUSD; total < engine.MinBudget {
 		block("The account holds %.2f dollars. The bot needs at least %d, because an order at Hyperliquid must be worth 10.", total, engine.MinBudget)
@@ -309,13 +315,8 @@ func (b *Bot) renewed(account string, ends int64) {
 		return
 	}
 	b.save()
-	if b.acc != nil {
-		_ = b.pull() // the new connection takes down what is left
-	}
-	b.trouble = ""
-	if err := b.plug(); err != nil {
-		b.trouble = err.Error()
-	}
+	_ = b.pull() // the new connection takes down what is left
+	b.plug()
 }
 
 const leverage = 5
@@ -369,57 +370,77 @@ func (b *Bot) GoLive(ctx context.Context, budget float64) error {
 		b.e.Purse = risk.New(risk.Issuer{})
 		b.compare(now)
 		b.note(store.Notice, engine.You, "mode", fmt.Sprintf("Live with %.0f dollars on %s. On the first day the bot uses %.0f of that.", budget, short(k.Account), first(budget)))
-		if err := b.plug(); err != nil {
-			b.trouble = err.Error()
-		}
+		b.plug()
 		b.save()
 		return nil
 	})
 }
 
-// GoPaper ends live trading. The account must be empty first, because nobody would
-// look after what is left. A bot whose key is dead cannot empty it, so then the person
-// may leave things as they are, if they say that they mean it.
+// GoPaper ends live trading. What the bot can sell it must sell first, because nobody
+// looks after the account then. What it cannot sell, because its key is dead or because
+// it is too little, the person may leave there if they say that they mean it.
 func (b *Bot) GoPaper(ctx context.Context, sure bool) error {
-	var account string
+	var account, text string
 	var works bool
-	if err := b.do(ctx, func() error {
+	check := func() error {
 		if b.mem.Mode != Live {
 			return errors.New("the bot trades on paper already")
 		}
-		account, works = b.mem.Account, b.acc != nil && b.trouble == ""
+		account, works = b.mem.Account, b.trouble == ""
+		switch {
+		case !works:
+			text = "The account still has %s. The bot has no working key, so it cannot close anything, and on paper money it does not look after the account. Close it yourself at Hyperliquid, or give the bot a new key"
+		case !b.seen():
+			text = "The account still has %s. The bot cannot trade right now, and on paper money it does not look after the account. Try again in a minute, or close it yourself at Hyperliquid"
+		case b.canSell():
+			bal, m := b.acc.Balance(), b.e.Market
+			return fmt.Errorf("the account still holds HXMR and its hedge, worth %.0f dollars. Stop the bot and let it sell first", math.Max(bal.HXMR*m.Worth(), math.Abs(bal.Perp)*m.Price()))
+		default:
+			text = "The account still has %s. That is too little for the bot to sell, and on paper money it does not look after the account. You can close it yourself at Hyperliquid"
+		}
 		return nil
-	}); err != nil {
+	}
+	if err := b.do(ctx, check); err != nil {
 		return err
 	}
-	if !works && !sure {
-		left, err := b.left(ctx, account)
-		if err != nil {
-			left = "what the bot cannot see right now (" + err.Error() + ")"
-		}
-		if left != "" {
-			return &Confirm{What: "leaving the account as it is", Text: "The account still has " + left + ". The bot has no working key, so it cannot close anything, and on paper money it does not look after the account. Close it yourself at Hyperliquid, or give the bot a new key"}
-		}
+	worked := works
+	// Orders of its own do not count while the bot can still take them down.
+	left, err := b.left(ctx, account, !works)
+	switch {
+	case err != nil && works:
+		return fmt.Errorf("the bot cannot see the account (%w), so it stays with real money. Try again in a minute", err)
+	case err != nil:
+		left = "what the bot cannot see right now (" + err.Error() + ")"
+	}
+	if left != "" && !sure {
+		return &Confirm{What: "leaving the account as it is", Text: fmt.Sprintf(text, left)}
 	}
 	return b.change(ctx, func() error {
-		if works {
-			bal, price := b.acc.Balance(), b.e.Market.Price()
-			if !b.acc.Ready() || b.e.Market.Problem() != "" {
-				return errors.New("the bot is not sure what the account holds right now; try again in a minute")
-			}
-			if left := math.Max(math.Abs(bal.HXMR), math.Abs(bal.Perp)) * price; left > core.MinOrderUSD {
-				return fmt.Errorf("the account still holds HXMR and its hedge, worth %.0f dollars. Stop the bot and let it sell first", left)
-			}
+		if err := check(); err != nil { // it went on trading while we asked
+			return err
 		}
-		if b.acc != nil {
-			b.save()
-			if err := b.pull(); err != nil && works {
-				// Without the key nobody could take these orders down any more.
-				if err := b.plug(); err != nil {
-					b.trouble = err.Error()
-				}
-				return fmt.Errorf("the bot could not take its orders down (%w), so it stays with real money and keeps trying. Try again in a minute", err)
+		if works != worked {
+			return errors.New("the bot's key has just changed. Try again")
+		}
+		b.save()
+		err := b.pull()
+		if err == nil && works {
+			// An order may have been filled while they came down.
+			look, stop := context.WithTimeout(ctx, 10*time.Second)
+			now, unread := b.left(look, account, false)
+			stop()
+			if unread != nil {
+				err = unread
+			} else if now != left {
+				err = fmt.Errorf("one of its orders was filled at the last moment, so the account has %s", now)
 			}
+		} else if err != nil {
+			err = fmt.Errorf("the bot could not take its orders down (%w)", err)
+		}
+		if err != nil && works {
+			// Without the key nobody could look after that any more.
+			b.plug()
+			return fmt.Errorf("%w, so it stays with real money. Try again in a minute", err)
 		}
 		_ = os.Remove(b.keyPath())
 		m := &b.mem
@@ -436,8 +457,16 @@ func (b *Bot) GoPaper(ctx context.Context, sure bool) error {
 	})
 }
 
+// canSell says whether the bot would still send an order to sell HXMR or to close the
+// hedge if it were told to sell everything.
+func (b *Bot) canSell() bool {
+	m, bal := b.e.Market, b.acc.Balance()
+	return strategy.Sell(m, bal, b.grids(), strategy.Orderly, 0) != nil ||
+		strategy.Hedge(m, bal, b.grids(), b.e.Main.Params, strategy.Limits{Exit: strategy.Orderly}) != nil
+}
+
 // left says what is on an account that somebody has to look after, or "".
-func (b *Bot) left(ctx context.Context, account string) (string, error) {
+func (b *Bot) left(ctx context.Context, account string, orders bool) (string, error) {
 	spot, err := b.client.SpotBalances(ctx, account)
 	if err != nil {
 		return "", err
@@ -446,9 +475,11 @@ func (b *Bot) left(ctx context.Context, account string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	open, err := b.client.OpenOrders(ctx, account)
-	if err != nil {
-		return "", err
+	var open []hl.OpenOrder
+	if orders {
+		if open, err = b.client.OpenOrders(ctx, account); err != nil {
+			return "", err
+		}
 	}
 	const dust = 0.03 // XMR, about as much as the smallest order
 	var parts []string
@@ -465,24 +496,29 @@ func (b *Bot) left(ctx context.Context, account string) (string, error) {
 	return strings.Join(parts, ", "), nil
 }
 
-// plug connects the live account. It runs in the loop.
-func (b *Bot) plug() error {
+// plug connects the live account. Without a key it takes one that nobody approved: then
+// the bot sees the account but can do nothing there. It runs in the loop.
+func (b *Bot) plug() {
 	k, err := b.readKey()
+	var key *hl.Key
+	b.trouble = ""
 	if err != nil || k.Account != b.mem.Account {
-		return errors.New("The key for the account is missing. Approve a new one on the dashboard.")
+		b.trouble = "The key for the account is missing. Approve a new one on the dashboard."
+	} else if key, err = hl.ParseKey(k.Key); err != nil {
+		b.trouble = "The key file is damaged. Approve a new key on the dashboard."
 	}
-	key, err := hl.ParseKey(k.Key)
-	if err != nil {
-		return errors.New("The key file is damaged. Approve a new key on the dashboard.")
+	if b.trouble != "" {
+		b.note(store.Urgent, "bot", "trouble", b.trouble)
+		key, _ = hl.NewKey()
 	}
 	// Not the context of the loop: when that ends, the last orders must still go.
 	ctx, stop := context.WithCancel(context.Background())
 	mark := engine.LiveMark(b.mem.Secret)
 	b.unplug = stop
-	b.wire = live.NewWire(ctx, b.client, key, k.Account, b.grids(), mark, b.Put)
+	b.wire = live.NewWire(ctx, b.client, key, b.mem.Account, b.grids(), mark, b.Put)
 	b.acc = live.New(b.wire, b.mem.LiveUpTo)
 	p := b.mem.Controls.Params()
-	p.Edge = b.e.Ladder.Edge()
+	p.Edge, p.Budget = b.e.Ladder.Edge(), b.uses(p.Budget, b.now())
 	t := engine.NewTrader(Live, idLive, p, b.acc, b.grids())
 	if b.mem.LiveBooks.Score.USD != 0 {
 		t.Load(b.mem.LiveBooks)
@@ -492,8 +528,7 @@ func (b *Bot) plug() error {
 	t.Bound, t.Supervised, t.Follows = true, true, true
 	b.e.Main, b.e.Live = t, true
 	b.e.Traders = append([]*engine.Trader{t}, b.papers()...)
-	b.follow(k.Account)
-	return nil
+	b.follow(b.mem.Account)
 }
 
 func (b *Bot) papers() []*engine.Trader {

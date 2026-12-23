@@ -2,6 +2,7 @@ package live
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,9 +19,11 @@ import (
 
 // actionLife is how long an order may travel before the exchange must ignore it.
 // pause is the time we give the exchange to show the last fills.
+// probeEvery is how often we try the key when there is nothing to send.
 var (
 	actionLife = 5 * time.Second
 	pause      = time.Second
+	probeEvery = time.Hour
 )
 
 // Wire sends orders to Hyperliquid and reads the account. Every method returns at
@@ -34,9 +37,19 @@ type Wire struct {
 	mark    string // how our order IDs start
 	post    func(feed.Raw)
 
-	mu   sync.Mutex
-	sent time.Time // when the last action left
-	busy sync.WaitGroup
+	mu    sync.Mutex
+	sent  time.Time // when the last action left
+	tried time.Time // when we last saw whether the exchange takes our key
+	busy  sync.WaitGroup
+}
+
+// ErrKey means that the exchange does not know the key that we sign with.
+var ErrKey = errors.New("Hyperliquid does not accept the bot's key")
+
+// keyless reports whether a refusal means that.
+func keyless(why string) bool {
+	why = strings.ToLower(why)
+	return strings.Contains(why, "does not exist") || strings.Contains(why, "not approved")
 }
 
 // NewWire connects an API wallet key to the account it was approved for.
@@ -129,6 +142,7 @@ func gone(err error) bool {
 func (w *Wire) send(ids []string, do func(context.Context) ([]core.OrderAnswer, error)) {
 	w.mu.Lock()
 	w.sent = time.Now()
+	w.tried = w.sent
 	w.mu.Unlock()
 	w.busy.Go(func() {
 		ctx, stop := context.WithTimeout(w.ctx, 10*time.Second)
@@ -164,6 +178,10 @@ func (w *Wire) cancel(ctx context.Context, cloids []string) ([]core.OrderAnswer,
 		refs[i] = hl.CancelRef{Asset: w.assetOf(c), Cloid: c}
 	}
 	errs, err := w.x.Cancel(ctx, refs)
+	var no *hl.Refused
+	if errors.As(err, &no) && keyless(no.Why) {
+		err = fmt.Errorf("%w: %w", ErrKey, err)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -177,27 +195,37 @@ func (w *Wire) cancel(ctx context.Context, cloids []string) ([]core.OrderAnswer,
 	return out, nil
 }
 
-// assetOf reads the market from the slot letter that every cloid of ours carries.
+// probe asks for the cancel of an order that never was. What the exchange says to that
+// shows whether it takes our key.
+func (w *Wire) probe(ctx context.Context) error {
+	w.mu.Lock()
+	w.tried = time.Now()
+	w.mu.Unlock()
+	_, err := w.cancel(ctx, []string{w.mark + strings.Repeat("0", 24)})
+	return err
+}
+
+// assetOf reads the market from the slot that every cloid of ours carries.
 func (w *Wire) assetOf(cloid string) int {
-	if slotOf(cloid) == 'h' {
+	if slotOf(cloid) == "h" {
 		return w.grids.Perp.Asset
 	}
 	return w.grids.Spot.Asset
 }
 
-// slotOf is the first letter of the slot: 4 bytes of prefix, 1 of account, then the slot.
-func slotOf(cloid string) byte {
-	var b byte
-	if len(cloid) >= 14 {
-		_, _ = fmt.Sscanf(cloid[12:14], "%02x", &b)
+// slotOf reads the slot: it follows 4 bytes of prefix and 1 of account, and has 3.
+func slotOf(cloid string) string {
+	if len(cloid) < 18 {
+		return ""
 	}
-	return b
+	b, _ := hex.DecodeString(cloid[12:18])
+	return strings.TrimRight(string(b), "\x00")
 }
 
 // Sync implements Outbox.
 func (w *Wire) Sync(since, paid int64) {
 	w.busy.Go(func() {
-		for wait := time.Second; w.ctx.Err() == nil; wait = min(2*wait, 30*time.Second) {
+		for wait := time.Second; w.ctx.Err() == nil; wait = min(2*wait, 10*time.Second) {
 			e, err := w.sync(since, paid)
 			if err == nil {
 				w.say("own.account", e)
@@ -221,35 +249,43 @@ func (w *Wire) sleep(d time.Duration) {
 func (w *Wire) sync(since, paid int64) (core.AccountEvent, error) {
 	ctx, stop := context.WithTimeout(w.ctx, time.Minute)
 	defer stop()
-	if _, err := w.CancelAll(ctx); err != nil {
+	n, err := w.CancelAll(ctx)
+	if n == 0 && err == nil {
+		err = w.probe(ctx)
+	}
+	refused := errors.Is(err, ErrKey) // then nobody can take them down, and we only read
+	if err != nil && !refused {
 		return core.AccountEvent{}, err
 	}
-	// Orders that are still travelling may rest after this. Wait until none can.
-	w.mu.Lock()
-	quiet := time.Until(w.sent.Add(actionLife + pause))
-	w.mu.Unlock()
-	w.sleep(max(quiet, 0))
-	for {
-		n, err := w.CancelAll(ctx)
-		if err != nil {
-			return core.AccountEvent{}, err
-		}
-		w.sleep(pause)
-		if n == 0 {
-			break
+	if !refused {
+		// Orders that are still travelling may rest after this. Wait until none can.
+		w.mu.Lock()
+		quiet := time.Until(w.sent.Add(actionLife + pause))
+		w.mu.Unlock()
+		w.sleep(max(quiet, 0))
+		for n = 1; n > 0; {
+			if n, err = w.CancelAll(ctx); err != nil {
+				return core.AccountEvent{}, err
+			}
+			w.sleep(pause)
 		}
 	}
 	e, _, err := w.read(ctx)
 	if err != nil {
 		return e, err
 	}
+	if e.Refused = refused; refused {
+		if e.Open, err = w.ours(ctx); err != nil {
+			return e, err
+		}
+	}
 	fills, err := w.client.FillsSince(ctx, w.account, since)
 	if err != nil {
 		return e, err
 	}
 	for _, f := range fills {
-		if f.Coin == core.HXMR || f.Coin == core.XMR {
-			e.Fills = append(e.Fills, feed.Fill(f))
+		if (f.Coin == core.HXMR || f.Coin == core.XMR) && f.Time <= e.Time { // a later one is not in the balance yet
+			e.Fills = append(e.Fills, feed.Fill(f, w.account))
 		}
 	}
 	payments, err := w.client.FundingSince(ctx, w.account, paid+1)
@@ -261,20 +297,31 @@ func (w *Wire) sync(since, paid int64) (core.AccountEvent, error) {
 	return e, err
 }
 
+// ours lists the orders that the bot has at the exchange.
+func (w *Wire) ours(ctx context.Context) (out []core.Resting, err error) {
+	open, err := w.client.OpenOrders(ctx, w.account)
+	for _, o := range open {
+		if !strings.HasPrefix(o.Cloid, w.mark) {
+			continue
+		}
+		r := core.Resting{Oid: o.Oid, Order: core.Order{Slot: slotOf(o.Cloid), Coin: o.Coin, Side: core.Buy, Px: o.LimitPx.F(), Sz: o.Sz.F(), Tif: core.PostOnly, Cloid: o.Cloid}}
+		if o.Side == "A" {
+			r.Side = core.Sell
+		}
+		out = append(out, r)
+	}
+	return out, err
+}
+
 // CancelAll cancels every order the bot left on the exchange and says how many.
 func (w *Wire) CancelAll(ctx context.Context) (int, error) {
-	open, err := w.client.OpenOrders(ctx, w.account)
-	if err != nil {
+	open, err := w.ours(ctx)
+	if err != nil || len(open) == 0 {
 		return 0, err
 	}
 	var ids []string
 	for _, o := range open {
-		if strings.HasPrefix(o.Cloid, w.mark) {
-			ids = append(ids, o.Cloid)
-		}
-	}
-	if len(ids) == 0 {
-		return 0, nil
+		ids = append(ids, o.Cloid)
 	}
 	out, err := w.cancel(ctx, ids)
 	for _, a := range out {
@@ -286,13 +333,14 @@ func (w *Wire) CancelAll(ctx context.Context) (int, error) {
 }
 
 // Clear takes down every order that the bot left on the exchange. It tries again until
-// the exchange shows none, or until the context ends.
+// the exchange shows none, or until the context ends. When the exchange does not take
+// our key it gives up at once, with ErrKey.
 func (w *Wire) Clear(ctx context.Context) error {
 	last := errors.New("the exchange still shows some")
 	for wait := pause / 2; ; wait = min(2*wait, 4*pause) {
 		n, err := w.CancelAll(ctx)
-		if err == nil && n == 0 {
-			return nil
+		if err == nil && n == 0 || errors.Is(err, ErrKey) {
+			return err
 		}
 		if err != nil && ctx.Err() == nil {
 			slog.Warn("cannot take the orders down yet", "err", err)
@@ -324,6 +372,13 @@ func (w *Wire) Check() {
 			return
 		}
 		e.Check = true
+		w.mu.Lock()
+		idle := time.Since(w.tried)
+		w.mu.Unlock()
+		// A bot that has nothing to do would learn only when it must sell that it cannot.
+		if idle > probeEvery {
+			e.Refused = errors.Is(w.probe(ctx), ErrKey)
+		}
 		w.say("own.account", e)
 		if volume >= switchFrom {
 			if err := w.x.ScheduleCancel(ctx, w.client.Now().Add(switchIn)); err != nil {
