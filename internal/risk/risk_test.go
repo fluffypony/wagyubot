@@ -2,6 +2,7 @@ package risk
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -157,6 +158,30 @@ func TestManyPayoutsAddUp(t *testing.T) {
 	pay(13)
 	if keys(g) != "hot" || !g.Limits().NoBids {
 		t.Fatal("no alarm")
+	}
+}
+
+// After a reconnect the exchange sends the last payments again, maybe the newest first.
+func TestPayoutsCountOnce(t *testing.T) {
+	now := int64(100 * hour)
+	var day []core.IssuerEvent
+	for i := range int64(23) {
+		day = append(day, core.IssuerEvent{Time: now - i*hour, From: hot, To: thief, HXMR: Wagyu.HotMax * 0.6, Hash: string(rune('a' + i))})
+	}
+	g, m := New(Wagyu), market.New()
+	for range 3 {
+		for _, e := range day {
+			g.Apply(now, m, e)
+		}
+		slices.Reverse(day)
+	}
+	if g.Apply(now, m, core.TickEvent{}); keys(g) != "" {
+		t.Fatalf("%s: %.0f", keys(g), g.hotSum)
+	}
+	// Two that belong together count together, also when the earlier one comes last.
+	g.Apply(now, m, core.IssuerEvent{Time: now - 5*60_000, From: hot, To: thief, HXMR: Wagyu.HotMax * 0.6, Hash: "z"})
+	if g.Apply(now, m, core.TickEvent{}); keys(g) != "hot" || math.Abs(g.hotSum-1.2*Wagyu.HotMax) > 1e-9 {
+		t.Fatalf("%q: %.0f", keys(g), g.hotSum)
 	}
 }
 

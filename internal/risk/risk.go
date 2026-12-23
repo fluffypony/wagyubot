@@ -81,15 +81,16 @@ type Guard struct {
 
 	alarms   map[string]*Alarm
 	since    map[string]int64 // when a condition with a delay became true
-	paid     []payment        // out of the hot wallet to strangers, last ten minutes
+	paid     []payment        // out of the hot wallet to strangers, last day
 	hotAt    int64            // when that was last too much
 	hotSum   float64
 	suspects map[string]bool // accounts that received HXMR from the reserve
 }
 
 type payment struct {
-	at int64
-	sz float64
+	at   int64
+	sz   float64
+	hash string
 }
 
 // New returns a guard for an issuer.
@@ -215,7 +216,7 @@ func (g *Guard) transfer(now int64, e core.IssuerEvent) {
 	known := slices.Contains(g.Issuer.Known, e.To)
 	if !slices.Contains(g.Issuer.Reserve, e.From) {
 		if e.From == g.Issuer.Hot && !known {
-			g.pay(e)
+			g.pay(now, e)
 		}
 		return
 	}
@@ -232,18 +233,27 @@ func (g *Guard) transfer(now int64, e core.IssuerEvent) {
 	}
 }
 
-// pay adds up what the hot wallet pays to strangers within ten minutes.
-func (g *Guard) pay(e core.IssuerEvent) {
-	g.paid = append(g.paid, payment{e.Time, e.HXMR})
-	for g.paid[0].at < e.Time-600_000 {
-		g.paid = g.paid[1:]
+// pay adds up what the hot wallet pays to strangers within ten minutes. The exchange
+// sends the last payments again after every reconnect, and in no certain order.
+func (g *Guard) pay(now int64, e core.IssuerEvent) {
+	p := payment{e.Time, e.HXMR, e.Hash}
+	if slices.Contains(g.paid, p) {
+		return
 	}
-	sum := 0.0
-	for _, p := range g.paid {
-		sum += p.sz
-	}
-	if sum > g.Issuer.HotMax {
-		g.hotAt, g.hotSum = e.Time, sum
+	g.paid = append(slices.DeleteFunc(g.paid, func(p payment) bool { return now-p.at > 86_400_000 }), p)
+	for _, end := range g.paid { // the ten minutes that end with any payment from this one on
+		if end.at < p.at || end.at >= p.at+600_000 || end.at < g.hotAt {
+			continue
+		}
+		sum := 0.0
+		for _, x := range g.paid {
+			if x.at <= end.at && x.at > end.at-600_000 {
+				sum += x.sz
+			}
+		}
+		if sum > g.Issuer.HotMax {
+			g.hotAt, g.hotSum = end.at, sum
+		}
 	}
 }
 
