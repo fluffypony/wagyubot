@@ -303,7 +303,7 @@ func (b *Bot) UseKey(ctx context.Context, addr, secret string) error {
 
 // renewed connects again when a bot that is live got a new key.
 func (b *Bot) renewed(account string, ends int64) {
-	b.mem.KeyEnds = ends
+	b.mem.KeyEnds, b.mem.KeyTold = ends, 0
 	if b.mem.Mode != Live || account != b.mem.Account {
 		return
 	}
@@ -360,7 +360,7 @@ func (b *Bot) GoLive(ctx context.Context, budget float64) error {
 	return b.change(ctx, func() error {
 		now := b.now()
 		m := &b.mem
-		m.Mode, m.Account, m.Since, m.LiveAt, m.KeyEnds = Live, k.Account, now, now, k.Ends
+		m.Mode, m.Account, m.Since, m.LiveAt, m.KeyEnds, m.KeyTold = Live, k.Account, now, now, k.Ends, 0
 		m.LiveBooks, m.LiveUpTo = engine.Saved{}, live.Memory{Since: now, Paid: now}
 		ctl := m.Controls
 		ctl.Budget = budget

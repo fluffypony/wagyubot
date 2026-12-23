@@ -103,7 +103,8 @@ type memory struct {
 	// The live account.
 	Account   string       `json:"account"`
 	KeyEnds   int64        `json:"keyEnds"`
-	LiveAt    int64        `json:"liveAt"` // when it began to trade
+	KeyTold   int          `json:"keyTold"` // how often the user was told that it ends soon
+	LiveAt    int64        `json:"liveAt"`  // when it began to trade
 	LiveUpTo  live.Memory  `json:"liveUpTo"`
 	LiveBooks engine.Saved `json:"liveBooks"`
 }
@@ -508,6 +509,16 @@ func (b *Bot) everyMinute(now int64) {
 	if t := time.UnixMilli(now); b.mem.Harness != "" && t.Hour() >= 9 && b.mem.Reported != t.Format(time.DateOnly) {
 		if b.wake("Write the daily report.") {
 			b.mem.Reported = t.Format(time.DateOnly)
+		}
+	}
+	if text := b.keyEnds(now); text != "" {
+		times := 1
+		if b.mem.KeyEnds-now < 3*day {
+			times = 2
+		}
+		if b.mem.KeyTold < times {
+			b.mem.KeyTold = times
+			b.note(store.Urgent, "bot", "trouble", text)
 		}
 	}
 	if d := now / day; d != b.mem.Thinned {

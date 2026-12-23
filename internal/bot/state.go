@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"time"
 
 	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/engine"
@@ -400,14 +399,31 @@ func (b *Bot) needs(now int64) []Need {
 	if err := b.unsaved(); err != nil {
 		out = append(out, Need{"disk", fmt.Sprintf("The bot cannot write to its disk (%v). Make some room. Until then it places no orders, and a restart would forget what has changed.", err)})
 	}
-	if b.mem.Mode == Live && b.mem.KeyEnds != 0 && b.mem.KeyEnds-now < 14*day {
-		left := time.Duration(b.mem.KeyEnds-now) * time.Millisecond
-		out = append(out, Need{"key", fmt.Sprintf("The key that lets the bot trade ends in %.0f days. Approve a new one on the dashboard.", math.Max(0, left.Hours()/24))})
+	if text := b.keyEnds(now); text != "" {
+		out = append(out, Need{"key", text})
 	}
 	if b.newer != "" {
 		out = append(out, Need{"upgrade", fmt.Sprintf("Version %s is out. Run: wagyubot upgrade", b.newer)})
 	}
 	return out
+}
+
+// keyEnds says when the key of the live account ends, or nothing while that is far away.
+func (b *Bot) keyEnds(now int64) string {
+	left := b.mem.KeyEnds - now
+	if b.mem.Mode != Live || b.mem.KeyEnds == 0 || left > 14*day {
+		return ""
+	}
+	ends := "ends within a day"
+	switch days := left / day; {
+	case left <= 0:
+		ends = "has ended"
+	case days == 1:
+		ends = "ends in 1 day"
+	case days > 1:
+		ends = fmt.Sprintf("ends in %d days", days)
+	}
+	return "The key that lets the bot trade " + ends + ". Approve a new one on the dashboard."
 }
 
 // level says how loudly a rule must be reported.
