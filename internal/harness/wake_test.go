@@ -22,6 +22,9 @@ func fakeHarness(args []string) {
 	case len(args) == 1 && args[0] == "--version":
 		fmt.Println(os.Getenv("FAKE_VERSION"))
 		return
+	case len(args) == 2 && args[1] == "--help":
+		fmt.Println(os.Getenv("FAKE_HELP"))
+		return
 	case len(args) == 2 && args[0] == "features":
 		fmt.Println("shell_tool   stable   true\nunified_exec stable true\nview_image stable true\napps removed false\nhooks stable true")
 		return
@@ -158,18 +161,22 @@ func TestWakeCodex(t *testing.T) {
 		}
 	}
 	// A feature that Codex does not have is not named, and hooks are the user's.
-	for _, not := range []string{"--disable apps", "--disable hooks", "--disable goals", "--ignore-user-config", "mcp_servers.wagyubot.enabled=false"} {
+	for _, not := range []string{"--disable apps", "--disable hooks", "--disable goals", "--no-subagents", "--ignore-user-config", "mcp_servers.wagyubot.enabled=false"} {
 		if strings.Contains(args, not) {
 			t.Errorf("%q in %q", not, args)
 		}
 	}
 	// A server whose name the command line cannot say keeps the whole file out.
 	w.write(config, "[mcp_servers.\"my.server\"]\ncommand = \"x\"\n")
+	t.Setenv("FAKE_HELP", "      --no-subagents\n          Disable subagent tools")
 	if err := Wake(ctx, h, w.bot, dir, "x"); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(last().Args, "--ignore-user-config") {
 		t.Error(last().Args)
+	}
+	if !slices.Contains(last().Args, "--no-subagents") {
+		t.Error("may start more agents:", last().Args)
 	}
 }
 

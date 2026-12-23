@@ -142,23 +142,39 @@ func wakeClaude(bin, dir, reason string) ([]string, error) {
 }
 
 // codexOff are Codex's features that give a model something to act with.
-var codexOff = []string{"shell_tool", "unified_exec", "apps", "plugins", "multi_agent", "computer_use",
+var codexOff = []string{"shell_tool", "unified_exec", "apps", "plugins", "multi_agent", "multi_agent_v2", "computer_use",
 	"browser_use", "image_generation", "goals", "view_image"}
 
 var bareKey = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 func wakeCodex(ctx context.Context, h Harness, bin, dir, reason string) ([]string, error) {
-	// Codex fails on the name of a feature that it does not have, so ask.
-	ask, stop := context.WithTimeout(ctx, 30*time.Second)
-	defer stop()
-	cmd := exec.CommandContext(ask, h.Path, "features", "list")
-	cmd.Env, cmd.WaitDelay = environ(h.Path), time.Second
-	out, err := cmd.Output()
+	// Codex fails on a feature or a flag that it does not have, so ask.
+	ask := func(args ...string) (string, error) {
+		ctx, stop := context.WithTimeout(ctx, 30*time.Second)
+		defer stop()
+		cmd := exec.CommandContext(ctx, h.Path, args...)
+		cmd.Env, cmd.WaitDelay = environ(h.Path), time.Second
+		out, err := cmd.Output()
+		if err != nil {
+			return "", fmt.Errorf("Codex does not say what it can do: %w", err)
+		}
+		return string(out), nil
+	}
+	help, err := ask("exec", "--help")
 	if err != nil {
-		return nil, fmt.Errorf("Codex cannot list its features: %w", err)
+		return nil, err
+	}
+	features, err := ask("features", "list")
+	if err != nil {
+		return nil, err
 	}
 	args := []string{"exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral"}
-	for _, line := range strings.Split(string(out), "\n") {
+	// Newer versions let the model choose its way to start more agents, whatever the
+	// features say.
+	if strings.Contains(help, "--no-subagents") {
+		args = append(args, "--no-subagents")
+	}
+	for _, line := range strings.Split(features, "\n") {
 		f := strings.Fields(line)
 		if len(f) > 1 && slices.Contains(codexOff, f[0]) && !slices.Contains(f, "removed") {
 			args = append(args, "--disable", f[0])
