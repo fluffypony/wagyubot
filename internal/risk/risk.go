@@ -168,6 +168,16 @@ func (g *Guard) Memory() Memory {
 		Alarms: slices.DeleteFunc(g.Alarms(), func(a Alarm) bool { return !a.Latched && a.Key != "day" })}
 }
 
+// Next is the guard of another account. What was wrong with the money of this one does
+// not concern it, but it writes to the same disk.
+func (g *Guard) Next() *Guard {
+	n := New(Issuer{})
+	if a := g.alarms["disk"]; a != nil {
+		n.alarms["disk"] = a
+	}
+	return n
+}
+
 // Recall brings it back.
 func (g *Guard) Recall(m Memory) {
 	g.ClearedAt, g.over = m.ClearedAt, m.Over

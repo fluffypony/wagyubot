@@ -22,6 +22,7 @@ import (
 	"github.com/fluffypony/wagyubot/internal/fakehl"
 	"github.com/fluffypony/wagyubot/internal/feed"
 	"github.com/fluffypony/wagyubot/internal/hl"
+	"github.com/fluffypony/wagyubot/internal/risk"
 	"github.com/fluffypony/wagyubot/internal/store"
 	"github.com/fluffypony/wagyubot/internal/strategy"
 )
@@ -845,6 +846,12 @@ func TestAFullDisk(t *testing.T) {
 		return s.Phase == Paused && strings.Contains(s.Headline, "disk") && r.resting() == 0 && len(s.Needs) == 1 && s.Needs[0].Kind == "disk"
 	})
 	r.refused(r.b.GoPaper(ctx, true), "cannot write it to its disk")
+	r.must(r.b.do(ctx, func() error {
+		if !slices.ContainsFunc(r.b.e.Purse.Alarms(), func(a risk.Alarm) bool { return a.Key == "disk" }) {
+			t.Error("on paper money the disk is still full")
+		}
+		return nil
+	}))
 	r.refused(r.b.GoLive(ctx, 1000), "no key")
 
 	_, err = other.Exec("ROLLBACK")

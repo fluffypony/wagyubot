@@ -18,7 +18,6 @@ import (
 	"github.com/fluffypony/wagyubot/internal/engine"
 	"github.com/fluffypony/wagyubot/internal/hl"
 	"github.com/fluffypony/wagyubot/internal/live"
-	"github.com/fluffypony/wagyubot/internal/risk"
 	"github.com/fluffypony/wagyubot/internal/store"
 	"github.com/fluffypony/wagyubot/internal/strategy"
 )
@@ -367,7 +366,7 @@ func (b *Bot) GoLive(ctx context.Context, budget float64) error {
 		ctl := m.Controls
 		ctl.Budget = budget
 		b.apply(ctl)
-		b.e.Purse = risk.New(risk.Issuer{})
+		b.e.Purse = b.e.Purse.Next()
 		b.compare(now)
 		b.note(store.Notice, engine.You, "mode", fmt.Sprintf("Live with %.0f dollars on %s. On the first day the bot uses %.0f of that.", budget, short(k.Account), first(budget)))
 		b.plug()
@@ -447,7 +446,7 @@ func (b *Bot) GoPaper(ctx context.Context, sure bool) error {
 		m.Mode, m.Account, m.KeyEnds, m.LiveAt, m.Since = Paper, "", 0, 0, m.Born
 		b.trouble = ""
 		b.e.Main, b.e.Live = b.paper, false
-		b.e.Purse = risk.New(risk.Issuer{})
+		b.e.Purse = b.e.Purse.Next()
 		b.compare(b.now())
 		b.lift(engine.You)
 		b.follow("")
