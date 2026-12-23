@@ -1,0 +1,378 @@
+// Package live trades a real Hyperliquid account. Account keeps the books: it is
+// fed by the exchange's stream of fills and compared with the exchange every minute.
+// Wire does the talking. Everything the exchange says comes back through the engine
+// as a message, so a recorded session replays exactly.
+package live
+
+import (
+	"math"
+	"strings"
+
+	"github.com/fluffypony/wagyubot/internal/core"
+)
+
+// Times in ms. Tests make them shorter.
+var (
+	// answerBy: an answer later than this will not come. It must be longer than the
+	// time an action stays valid plus the HTTP timeout.
+	answerBy int64 = 20_000
+	// fillBy is how long we wait for the fills of an order that is known to be filled.
+	fillBy int64 = 5_000
+	// checkEvery is the time between two comparisons with the exchange.
+	checkEvery int64 = 60_000
+)
+
+// Outbox carries requests to the exchange. Its methods must return at once.
+type Outbox interface {
+	// Act sends changes of orders. The answer comes back as a core.AnswerEvent.
+	Act(acts []core.Action)
+	// Sync cancels all our orders and then reads the account, looking at fills and
+	// funding after since. The answer is a core.AccountEvent.
+	Sync(since int64)
+	// Check only reads the account.
+	Check()
+}
+
+type order struct {
+	core.Order         // Sz is what is still open
+	size       float64 // as placed, or as last changed
+	oid        int64
+	next       *core.Order // what it becomes when the exchange accepts a change
+	asked      int64       // when we asked for a change, 0 when nothing is on its way
+	hold       int64       // leave it alone until then: a refusal, or fills on their way
+	over       bool        // nothing rests any more; it only keeps its place until hold
+	due        float64     // fills that must still arrive before hold, or the books are wrong
+}
+
+func (o *order) busy() bool { return o.asked != 0 || o.hold != 0 }
+
+// Account implements engine.Venue. It is not safe for concurrent use.
+type Account struct {
+	out Outbox
+
+	bal     core.Balance
+	fees    core.Fees
+	quota   int64
+	funding float64
+	orders  []*order
+
+	synced   bool
+	syncing  bool
+	since    int64 // fills and funding up to here are in the books
+	at       int64 // when the exchange last told us the whole balance
+	paid     int64 // time of the last funding payment in the books
+	seen     map[fillKey]bool
+	filled   map[int64]float64 // by Oid
+	refused  map[string]int    // refusals in a row by slot, to slow down
+	checkAt  int64
+	mismatch int
+	// Trouble is the last refusal that no retry can solve, or "".
+	Trouble string
+	// Resyncs counts how often the books had to be rebuilt.
+	Resyncs int
+}
+
+type fillKey struct {
+	time int64
+	coin string
+	id   int64
+}
+
+// New returns an account whose books are complete up to a time in Unix ms. It does
+// nothing until the first tick, when it asks for the state of the account.
+func New(out Outbox, since int64) *Account {
+	return &Account{out: out, since: since, paid: since, seen: map[fillKey]bool{}, filled: map[int64]float64{}, refused: map[string]int{}}
+}
+
+// Ready reports whether the books can be trusted and the exchange takes our orders.
+func (a *Account) Ready() bool { return a.synced && !a.syncing && a.Trouble == "" }
+
+func (a *Account) resync() {
+	if a.syncing {
+		return
+	}
+	a.syncing = true
+	a.Resyncs++
+	a.Trouble = ""
+	a.orders = nil // Sync cancels them, and nothing is sent until it is done
+	a.out.Sync(a.since)
+}
+
+// Submit implements engine.Venue.
+func (a *Account) Submit(now int64, acts []core.Action) {
+	if !a.Ready() {
+		return
+	}
+	for _, act := range acts {
+		switch {
+		case act.Place != nil:
+			a.orders = append(a.orders, &order{Order: *act.Place, size: act.Place.Sz, asked: now})
+		case act.Modify != nil:
+			if o := a.find(act.Modify.Cloid); o != nil {
+				next := *act.Modify
+				o.next, o.asked = &next, now
+			}
+		case act.Cancel != "":
+			if o := a.find(act.Cancel); o != nil {
+				o.next, o.asked = nil, now
+			}
+		}
+	}
+	a.quota -= int64(len(acts))
+	a.out.Act(acts)
+}
+
+func (a *Account) find(cloid string) *order {
+	for _, o := range a.orders {
+		if o.Cloid == cloid {
+			return o
+		}
+	}
+	return nil
+}
+
+func (a *Account) drop(o *order) {
+	for i, x := range a.orders {
+		if x == o {
+			a.orders = append(a.orders[:i], a.orders[i+1:]...)
+			return
+		}
+	}
+}
+
+// Handle implements engine.Venue.
+func (a *Account) Handle(now int64, ev core.Event) []core.Event {
+	switch e := ev.(type) {
+	case core.TickEvent:
+		a.tick(now)
+	case core.LinkEvent:
+		if e.Feed == "hyperliquid" && e.Up && a.synced {
+			a.resync() // whatever happened while the line was down is unknown
+		}
+	case core.AnswerEvent:
+		a.answer(now, e)
+	case core.OrderEvent:
+		a.update(now, e)
+	case core.FillEvent:
+		if a.syncing || !a.synced {
+			return nil // the answer to Sync will contain it
+		}
+		if a.book(e.Fill) {
+			return []core.Event{e}
+		}
+	case core.FundingEvent:
+		if a.synced && !a.syncing && e.Time > a.paid {
+			a.paid = e.Time
+			a.bal.USDC += e.USD
+			a.funding += e.USD
+		}
+	case core.AccountEvent:
+		if e.Check {
+			a.compare(e)
+			return nil
+		}
+		return a.accept(now, e)
+	}
+	return nil
+}
+
+func (a *Account) tick(now int64) {
+	if a.syncing {
+		return
+	}
+	if !a.synced {
+		a.resync()
+		return
+	}
+	for i := 0; i < len(a.orders); {
+		o := a.orders[i]
+		switch {
+		case o.asked != 0 && now-o.asked > answerBy, o.hold != 0 && now > o.hold && o.due > 0:
+			a.resync() // no answer, or a fill we were told about never came
+			return
+		case o.hold != 0 && now > o.hold && o.over:
+			a.drop(o)
+			continue
+		case o.hold != 0 && now > o.hold:
+			o.hold = 0
+		}
+		i++
+	}
+	if now-a.checkAt > checkEvery {
+		a.checkAt, a.Trouble = now, ""
+		a.out.Check()
+	}
+}
+
+func (a *Account) answer(now int64, e core.AnswerEvent) {
+	if a.syncing {
+		return
+	}
+	if e.Error != "" {
+		a.resync()
+		return
+	}
+	var clean []core.Action
+	for _, r := range e.Orders {
+		o := a.find(r.Cloid)
+		if o == nil || o.asked == 0 {
+			continue
+		}
+		next := o.next
+		o.next, o.asked = nil, 0
+		switch {
+		case r.Status == "open":
+			if next != nil {
+				o.Order, o.size = *next, next.Sz
+			}
+			o.oid = r.Oid
+			delete(a.refused, o.Slot)
+			a.settle(o)
+		case r.Status == "done" && r.Filled > 0:
+			o.oid = r.Oid
+			o.over, o.hold, o.due = true, now+fillBy, r.Filled
+			delete(a.refused, o.Slot)
+			a.settle(o)
+		case r.Status == "done":
+			a.drop(o) // cancelled, or it found nothing to take
+		case r.Status == "gone":
+			// Filled, most likely. It keeps its place until we have booked how much.
+			o.over, o.hold = true, now+fillBy
+		default:
+			if t := strings.ToLower(r.Status); strings.Contains(t, "does not exist") || strings.Contains(t, "not approved") {
+				a.Trouble = "Hyperliquid does not accept the bot's key any more. Approve it again on the dashboard."
+			}
+			if next != nil {
+				// A change was refused. It is not certain that the old order still rests,
+				// so take it down.
+				o.asked = now
+				clean = append(clean, core.Action{Cancel: o.Cloid})
+				continue
+			}
+			// Wait before the next try, longer each time: 1, 2, 4 … 64 seconds.
+			n := min(a.refused[o.Slot], 6)
+			a.refused[o.Slot] = n + 1
+			o.hold = now + 1000<<n
+			o.over = o.oid == 0 // a refused cancel leaves the order where it was
+		}
+	}
+	if len(clean) > 0 {
+		a.quota -= int64(len(clean))
+		a.out.Act(clean)
+	}
+}
+
+// update handles news about an order that we did not ask for.
+func (a *Account) update(now int64, e core.OrderEvent) {
+	o := a.find(e.Cloid)
+	if o == nil || o.asked != 0 || o.over || o.oid != 0 && e.Oid != o.oid {
+		return // an answer is on its way, or this is about the order before the last change
+	}
+	switch s := strings.ToLower(e.Status); {
+	case s == "open", s == "triggered":
+	case s == "filled":
+		o.over, o.hold = true, now+fillBy
+	default: // cancelled by the exchange: too little margin, traded against ourselves…
+		a.drop(o)
+	}
+}
+
+// book adds a fill and reports whether it was new.
+func (a *Account) book(f core.Fill) bool {
+	k := fillKey{f.Time, f.Coin, f.ID}
+	if a.seen[k] {
+		return false
+	}
+	a.seen[k] = true
+	a.since = max(a.since, f.Time)
+	a.filled[f.Oid] += f.Sz
+	if f.Time > a.at { // an earlier one is already in the balance that we were given
+		a.bal.Apply(f)
+		a.quota += int64(f.Px * f.Sz)
+	}
+	if o := a.find(f.Cloid); o != nil {
+		if o.oid == 0 {
+			o.oid = f.Oid // the fill came faster than the answer
+		}
+		a.settle(o)
+	}
+	return true
+}
+
+// settle works out what is still open and drops an order that is accounted for.
+func (a *Account) settle(o *order) {
+	got := a.filled[o.oid]
+	o.Sz = o.size - got
+	if o.Sz <= 1e-9 || o.over && o.due > 0 && got >= o.due-1e-9 {
+		a.drop(o)
+	}
+}
+
+func (a *Account) accept(now int64, e core.AccountEvent) []core.Event {
+	if !a.syncing {
+		return nil
+	}
+	var out []core.Event
+	for _, f := range e.Fills {
+		if k := (fillKey{f.Time, f.Coin, f.ID}); !a.seen[k] {
+			a.seen[k] = true
+			out = append(out, core.FillEvent{Fill: f})
+		}
+	}
+	a.bal, a.fees, a.quota = e.Balance, e.Fees, e.Quota
+	a.funding += e.Funding
+	a.since, a.paid, a.at = max(a.since, e.Time), max(a.paid, e.Time), e.Time
+	a.synced, a.syncing, a.mismatch, a.checkAt = true, false, 0, now
+	clear(a.filled) // no order is open
+	clear(a.refused)
+	for k := range a.seen {
+		if k.time < a.since-600_000 {
+			delete(a.seen, k)
+		}
+	}
+	return out
+}
+
+// compare looks for differences between our books and the exchange's. A fill that
+// is on its way makes one, so it only counts when it is there twice.
+func (a *Account) compare(e core.AccountEvent) {
+	if a.syncing || !a.synced {
+		return
+	}
+	a.fees, a.quota = e.Fees, e.Quota
+	b := e.Balance
+	scale := math.Abs(b.USDC) + math.Abs(b.Perp)*b.PerpEntry
+	if math.Abs(b.HXMR-a.bal.HXMR) > 2e-5 || math.Abs(b.Perp-a.bal.Perp) > 1e-6 || math.Abs(b.USDC-a.bal.USDC) > 0.05+0.0005*scale {
+		a.mismatch++
+	} else {
+		a.mismatch = 0
+	}
+	if a.mismatch >= 2 {
+		a.resync()
+	}
+}
+
+// Open implements engine.Venue.
+func (a *Account) Open() []core.Order {
+	out := make([]core.Order, len(a.orders))
+	for i, o := range a.orders {
+		out[i] = o.Order
+		out[i].Busy = o.busy()
+	}
+	return out
+}
+
+// Balance implements engine.Venue.
+func (a *Account) Balance() core.Balance { return a.bal }
+
+// Rates implements engine.Venue.
+func (a *Account) Rates() core.Fees { return a.fees }
+
+// Quota implements engine.Venue.
+func (a *Account) Quota() int64 { return a.quota }
+
+// FundingPaid implements engine.Venue.
+func (a *Account) FundingPaid() float64 { return a.funding }
+
+// Since is the time up to which the books are complete, for the next start.
+func (a *Account) Since() int64 { return a.since }

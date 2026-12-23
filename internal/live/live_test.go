@@ -1,0 +1,255 @@
+package live
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"math"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/fluffypony/wagyubot/internal/core"
+	"github.com/fluffypony/wagyubot/internal/engine"
+	"github.com/fluffypony/wagyubot/internal/fakehl"
+	"github.com/fluffypony/wagyubot/internal/feed"
+	"github.com/fluffypony/wagyubot/internal/hl"
+	"github.com/fluffypony/wagyubot/internal/market"
+	"github.com/fluffypony/wagyubot/internal/strategy"
+)
+
+const user = "0x00000000000000000000000000000000000a11ce"
+
+// rig is the whole live path: a real WebSocket feed, real signing and HTTP, the
+// engine and the books, against the fake exchange. Time runs faster than in reality.
+type rig struct {
+	t    *testing.T
+	x    *fakehl.Exchange
+	e    *engine.Engine
+	main *engine.Trader
+	acc  *Account
+	wire *Wire
+	in   chan feed.Raw
+	ctx  context.Context
+	stop context.CancelFunc
+}
+
+func start(t *testing.T, seed uint64, p strategy.Params, prepare func(*fakehl.Exchange, *fakehl.Account)) *rig {
+	t.Helper()
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if os.Getenv("VERBOSE") != "" {
+		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	}
+	actionLife, pause, answerBy, fillBy, checkEvery = 300*time.Millisecond, 100*time.Millisecond, 3000, 700, 1000
+	x := fakehl.New(seed)
+	key, err := hl.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := x.AddUser(user, key.Address(), 1000)
+	if prepare != nil {
+		prepare(x, a)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	r := &rig{t: t, x: x, in: make(chan feed.Raw, 10_000), ctx: ctx, stop: stop}
+	post := func(m feed.Raw) {
+		select {
+		case r.in <- m:
+		case <-ctx.Done():
+		}
+	}
+	g := strategy.Grids{Spot: x.Spot, Perp: x.Perp}
+	r.wire = NewWire(ctx, hl.NewClient(x.URL), key, user, g, engine.Ours, post)
+	r.acc = New(r.wire, time.Now().UnixMilli())
+	r.e = engine.New()
+	r.e.Live = true
+	r.e.Market.Recall(market.Memory{Slow: 0, Variance: 4, Samples: 180})
+	r.main = engine.NewTrader("main", 1, p, r.acc, g)
+	r.main.StartAt(uint64(time.Now().UnixMicro()))
+	r.main.Supervised = true
+	r.e.Main, r.e.Traders = r.main, []*engine.Trader{r.main}
+	go feed.Hyperliquid(ctx, x.WS(), user, nil, post)
+	go func() {
+		for ctx.Err() == nil {
+			x.Step()
+			time.Sleep(30 * time.Millisecond)
+		}
+	}()
+	t.Cleanup(func() {
+		stop()
+		r.wire.Wait()
+		x.Close()
+	})
+	return r
+}
+
+// run plays for a time and calls each after every message.
+func (r *rig) run(d time.Duration, each func()) {
+	end := time.After(d)
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		var m feed.Raw
+		select {
+		case <-end:
+			return
+		case m = <-r.in:
+		case <-tick.C:
+			m = feed.Raw{T: time.Now().UnixMilli(), Src: "tick"}
+		}
+		if err := r.e.Step(m); err != nil {
+			r.t.Fatalf("%s: %v", m.Src, err)
+		}
+		if each != nil {
+			each()
+		}
+	}
+}
+
+func (r *rig) same(what string) {
+	r.t.Helper()
+	b := r.acc.Balance()
+	r.x.See(user, func(a *fakehl.Account) {
+		if math.Abs(a.USDC-b.USDC) > 0.01 || math.Abs(a.HXMR-b.HXMR) > 1e-7 || math.Abs(a.Perp-b.Perp) > 1e-9 {
+			r.t.Fatalf("%s: we think %+v, the exchange has USDC %.4f HXMR %.8f perp %.3f", what, b, a.USDC, a.HXMR, a.Perp)
+		}
+	})
+}
+
+func (r *rig) explained() {
+	r.t.Helper()
+	profit, _ := r.main.Score.Profit(r.main.Equity(r.e.Market), r.e.Market.Price())
+	if d := profit - r.main.Ledger.Total(); math.Abs(d) > 0.01 {
+		r.t.Fatalf("the ledger misses %.4f USD of the profit %.4f: %+v", d, profit, r.main.Ledger)
+	}
+}
+
+func eager() strategy.Params {
+	p := engine.Steady
+	p.Edge, p.Give, p.Step = 1, 0, 2
+	return p
+}
+
+func TestLiveOnACalmExchange(t *testing.T) {
+	r := start(t, 1, eager(), nil)
+	r.run(12*time.Second, nil)
+	r.x.Fund(0.0005)
+	r.run(3*time.Second, nil)
+	if r.main.Ledger.Fills < 10 || r.main.Ledger.Hedges < 5 {
+		t.Fatalf("too little happened: %+v", r.main.Ledger)
+	}
+	if r.acc.Resyncs != 1 {
+		t.Fatalf("%d resyncs, only the first is normal", r.acc.Resyncs)
+	}
+	r.e.Holds = []engine.Hold{{Limits: strategy.Limits{Pause: true}}}
+	r.run(2*time.Second, nil)
+	r.same("after a quiet end")
+	r.explained()
+	r.x.See(user, func(a *fakehl.Account) {
+		if len(a.Orders) != 0 {
+			t.Fatalf("orders left: %+v", a.Orders)
+		}
+	})
+	if limit := 400 * 1.02; r.x.MaxHXMR > limit {
+		t.Fatalf("held %.0f USD of HXMR, the cap is 400", r.x.MaxHXMR)
+	}
+	t.Logf("%d fills, %d hedges, actions %v, equity %.2f", r.main.Ledger.Fills, r.main.Ledger.Hedges, r.x.Actions, r.main.Equity(r.e.Market))
+}
+
+func TestLiveRestart(t *testing.T) {
+	// The bot died while it had two orders on the exchange, one of which was filled
+	// since. It must take the other down, book the fill and count no old money as profit.
+	var before int64
+	r := start(t, 5, eager(), func(x *fakehl.Exchange, a *fakehl.Account) {
+		before = time.Now().UnixMilli() - 1000
+		a.HXMR = 0.5
+		id := func(slot byte, n string) string {
+			return "0x7767796201" + string("0123456789abcdef"[slot>>4]) + string("0123456789abcdef"[slot&15]) + "0000" + n
+		}
+		a.Orders = []*fakehl.Order{
+			{Oid: 1, Cloid: id('b', "0000000000000001"), Coin: core.HXMR, Side: core.Buy, Px: 351, Sz: 0.2, Orig: 0.2}, // will fill at once
+			{Oid: 2, Cloid: id('a', "0000000000000002"), Coin: core.HXMR, Side: core.Sell, Px: 390, Sz: 0.2, Orig: 0.2},
+			{Oid: 3, Cloid: "0x11", Coin: core.HXMR, Side: core.Buy, Px: 200, Sz: 0.2, Orig: 0.2}, // not ours
+		}
+	})
+	r.acc.since = before
+	r.e.Holds = []engine.Hold{{Limits: strategy.Limits{Pause: true}}}
+	r.run(3*time.Second, nil)
+	r.same("after a restart")
+	r.explained()
+	r.x.See(user, func(a *fakehl.Account) {
+		if len(a.Orders) != 1 || a.Orders[0].Oid != 3 {
+			t.Fatalf("only the stranger's order may stay: %+v", a.Orders)
+		}
+	})
+	if r.main.Ledger.Fills != 1 {
+		t.Fatalf("booked %d fills from the time it was away", r.main.Ledger.Fills)
+	}
+	if r.main.Score.USD < 1000 {
+		t.Fatalf("%+v", r.main.Score)
+	}
+}
+
+func TestLiveNoticesWhatOthersDo(t *testing.T) {
+	p := eager()
+	p.Edge = 50 // no fills of our own
+	r := start(t, 6, p, nil)
+	r.run(2*time.Second, nil)
+	r.x.See(user, func(a *fakehl.Account) { a.USDC += 500; a.HXMR += 1 }) // a deposit and a gift
+	r.run(5*time.Second, nil)
+	r.same("after a deposit")
+	r.explained()
+	if r.main.Score.USD < 1800 || math.Abs(r.main.Ledger.Capture) > 1 {
+		t.Fatalf("a deposit is not profit: %+v %+v", r.main.Score, r.main.Ledger)
+	}
+	if b := r.acc.Balance(); math.Abs(b.Delta()) > 0.3 {
+		t.Fatalf("the new HXMR was not hedged: %+v", b)
+	}
+}
+
+func TestLiveKeyRevoked(t *testing.T) {
+	r := start(t, 7, eager(), nil)
+	r.run(2*time.Second, nil)
+	r.x.See(user, func(a *fakehl.Account) { clear(a.Agents) })
+	r.run(1500*time.Millisecond, nil)
+	if r.acc.Trouble == "" || r.acc.Ready() {
+		t.Fatal("the bot did not notice that its key is dead")
+	}
+	n := r.acc.quota
+	r.run(900*time.Millisecond, nil)
+	if n-r.acc.quota > 12 {
+		t.Fatalf("it keeps knocking: %d actions in a second", n-r.acc.quota)
+	}
+}
+
+// The exchange loses answers, refuses, breaks and hangs up. The books must be right
+// again soon after, no order may be forgotten and the cap must hold all the time.
+func TestLiveInChaos(t *testing.T) {
+	seeds := []uint64{2, 3, 4}
+	if testing.Short() {
+		seeds = seeds[:1]
+	}
+	for _, seed := range seeds {
+		r := start(t, seed, eager(), nil)
+		r.run(2*time.Second, nil)
+		r.x.SetChaos(fakehl.Chaos{Lose: 0.02, Refuse: 0.05, Break: 0.03, Delay: 120 * time.Millisecond, Cut: 0.004})
+		r.run(15*time.Second, nil)
+		r.x.SetChaos(fakehl.Chaos{})
+		r.run(4*time.Second, nil)
+		r.e.Holds = []engine.Hold{{Limits: strategy.Limits{Pause: true}}}
+		r.run(4*time.Second, nil)
+		r.same("after chaos")
+		r.explained()
+		r.x.See(user, func(a *fakehl.Account) {
+			if len(a.Orders) != 0 {
+				t.Fatalf("orders left: %+v", a.Orders)
+			}
+		})
+		// One fill that we did not know about can push past the cap by one order.
+		if limit := (400 + 150) * 1.02; r.x.MaxHXMR > limit {
+			t.Fatalf("held %.0f USD of HXMR, the cap is 400", r.x.MaxHXMR)
+		}
+		t.Logf("seed %d: %d fills, %d hedges, %d resyncs, actions %v, most HXMR %.0f USD", seed, r.main.Ledger.Fills, r.main.Ledger.Hedges, r.acc.Resyncs, r.x.Actions, r.x.MaxHXMR)
+		r.stop()
+	}
+}
