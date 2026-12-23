@@ -343,12 +343,13 @@ func (g *Guard) Account(now int64, a Money, lim Losses) {
 	lasts := g.held(now, "total", over)
 	switch {
 	case over:
-		g.Latch(now, "drawdown", fmt.Sprintf("The bot is %.1f%% of its budget below its best point. It buys no more HXMR.", 100*a.Total/a.Budget), noBids)
+		g.Latch(now, "drawdown", fmt.Sprintf("The bot is %.1f%% of its budget below its best point. It buys no more HXMR until that is less than %g%%, or until you clear this.", 100*a.Total/a.Budget, 50*lim.Total), noBids)
 		if lasts >= patience {
 			g.Latch(now, "loss", "The large loss has lasted for half an hour. The bot sells its HXMR and stops.", strategy.Limits{Exit: strategy.Orderly})
 		}
-	case a.Total < lim.Total*a.Budget/2 && g.alarms["loss"] == nil:
-		// The price came back before the bot sold. That needs nobody's judgement.
+	case a.Total < lim.Total*a.Budget/2:
+		// The price came back, which needs nobody's judgement. Once the bot has sold,
+		// the other alarm stays.
 		delete(g.alarms, "drawdown")
 	}
 
