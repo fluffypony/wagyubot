@@ -62,7 +62,7 @@ func (c Controls) Riskier(old Controls) string {
 
 // Steady is the default way to trade.
 var Steady = strategy.Params{
-	Budget: 1000, Cap: 0.4, Clip: 0.15, Levels: 2, Edge: 3.5, Step: 3, Skew: 2.5,
+	Budget: 1000, Cap: 0.4, Clip: 0.15, Levels: 3, Edge: 3.5, Step: 3, Skew: 2.5,
 	Give: 10, Band: 0.08, TolIn: 1, TolOut: 2,
 }
 
