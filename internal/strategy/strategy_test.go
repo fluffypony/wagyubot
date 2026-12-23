@@ -1,0 +1,208 @@
+package strategy
+
+import (
+	"math"
+	"math/rand/v2"
+	"testing"
+
+	"github.com/fluffypony/wagyubot/internal/core"
+	"github.com/fluffypony/wagyubot/internal/hl"
+	"github.com/fluffypony/wagyubot/internal/market"
+)
+
+var grids = Grids{
+	Spot: hl.Market{Coin: core.HXMR, SzDecimals: 5, Spot: true},
+	Perp: hl.Market{Coin: core.XMR, SzDecimals: 3},
+}
+
+var params = Params{Budget: 1000, Cap: 0.4, Clip: 0.15, Levels: 2, Edge: 7, Step: 3, Skew: 1.5, Rho: 0.25, Give: 10, Band: 0.08}
+
+func setup(perp, premium, usual float64, spot core.Book) *market.Market {
+	m := market.New()
+	m.Seed(usual)
+	m.Perp = core.Book{Bids: []core.Level{{Px: grids.Perp.RoundPx(perp*0.9999, true), Sz: 9}}, Asks: []core.Level{{Px: grids.Perp.RoundPx(perp*1.0001, false), Sz: 9}}}
+	m.Spot, m.Fast = spot, premium
+	return m
+}
+
+func randomBook(r *rand.Rand, mid float64) core.Book {
+	var b core.Book
+	bid, ask := mid*(1-r.Float64()*0.002), mid*(1+r.Float64()*0.002)
+	for range 1 + r.IntN(20) {
+		b.Bids = append(b.Bids, core.Level{Px: grids.Spot.RoundPx(bid, true), Sz: r.Float64() * 5})
+		b.Asks = append(b.Asks, core.Level{Px: grids.Spot.RoundPx(ask, false), Sz: r.Float64() * 5})
+		bid *= 1 - 1e-4 - r.Float64()*0.002
+		ask *= 1 + 1e-4 + r.Float64()*0.002
+	}
+	return b
+}
+
+// Whatever the market looks like, our orders must obey these rules.
+func TestWantNeverBreaksTheRules(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	for range 20_000 {
+		price := 50 + r.Float64()*1000
+		premium := r.NormFloat64() * 80
+		m := setup(price, premium, r.NormFloat64()*80, randomBook(r, price*(1+premium/1e4)))
+		p := params
+		p.Budget = 50 + r.Float64()*20_000
+		p.Levels = 1 + r.IntN(4)
+		p.Edge = r.Float64() * 20
+		bal := core.Balance{USDC: r.Float64() * p.Budget, HXMR: r.Float64() * p.Budget / price}
+		lim := Limits{NoBids: r.IntN(5) == 0, NoAsks: r.IntN(5) == 0, Shrink: r.Float64() * float64(r.IntN(2)), Wider: r.Float64() * float64(r.IntN(2))}
+		q := Want(m, bal, core.BaseFees, grids, p, lim)
+
+		bids, asks := 0.0, 0.0
+		for _, o := range q.Orders {
+			usd := o.Px * o.Sz
+			if usd < core.MinOrderUSD || o.Tif != core.PostOnly || o.Coin != core.HXMR {
+				t.Fatalf("%+v", o)
+			}
+			if other := m.Spot.Side(-o.Side); len(other) > 0 && o.Side.F()*(o.Px-other[0].Px) >= 0 {
+				t.Fatalf("crosses the book: %+v against %+v", o, other[0])
+			}
+			worst := m.Price() * (1 + (q.Centre-o.Side.F()*q.Half)/1e4)
+			if o.Side.F()*(o.Px-worst) > 1e-9 {
+				t.Fatalf("more generous than allowed: %+v, limit %f", o, worst)
+			}
+			if o.Px != grids.Spot.RoundPx(o.Px, true) || o.Sz != grids.Spot.RoundSz(o.Sz) {
+				t.Fatalf("off the grid: %+v", o)
+			}
+			if o.Side == core.Buy {
+				bids += usd
+			} else {
+				asks += o.Sz
+			}
+		}
+		held := bal.HXMR * m.Fair()
+		if limit := p.Cap * p.Budget * (1 - lim.Shrink); bids > 0 && held+bids > limit+1e-6 {
+			t.Fatalf("holds %.2f and bids for %.2f, cap %.2f", held, bids, limit)
+		}
+		if bids > bal.USDC || asks > bal.HXMR+1e-9 {
+			t.Fatalf("offers more than it has: bids %.2f of %.2f USDC, asks %.5f of %.5f HXMR", bids, bal.USDC, asks, bal.HXMR)
+		}
+		if lim.NoBids && bids > 0 || lim.NoAsks && asks > 0 {
+			t.Fatalf("ignored a limit: %+v", lim)
+		}
+	}
+}
+
+func TestPauseAndExitTakeQuotesAway(t *testing.T) {
+	m := setup(350, 0, 0, randomBook(rand.New(rand.NewPCG(3, 4)), 350))
+	bal := core.Balance{USDC: 800, HXMR: 0.5}
+	if len(Want(m, bal, core.BaseFees, grids, params, Limits{}).Orders) != 4 {
+		t.Fatal("expected two bids and two asks")
+	}
+	for _, l := range []Limits{{Pause: true}, {Exit: Orderly}, {Exit: Urgent}} {
+		if q := Want(m, bal, core.BaseFees, grids, params, l); len(q.Orders) != 0 {
+			t.Fatalf("%+v still quotes", l)
+		}
+	}
+}
+
+func TestQuotesLeanAgainstInventory(t *testing.T) {
+	m := setup(350, 0, 0, randomBook(rand.New(rand.NewPCG(3, 4)), 350))
+	centre := func(hxmr float64) float64 {
+		return Want(m, core.Balance{USDC: 900, HXMR: hxmr}, core.BaseFees, grids, params, Limits{}).Centre
+	}
+	half := params.Cap * params.Budget / 2 / 350
+	if c := centre(half); math.Abs(c) > 0.01 {
+		t.Fatalf("at half the cap the quotes must be centred, got %.2f", c)
+	}
+	if centre(0) <= 0 || centre(2*half) >= 0 {
+		t.Fatal("without HXMR the bot must bid higher, with a full load it must offer lower")
+	}
+}
+
+func TestPlace(t *testing.T) {
+	b := core.Book{
+		Bids: []core.Level{{Px: 350, Sz: 1}, {Px: 349, Sz: 1}, {Px: 348.99, Sz: 1}, {Px: 340, Sz: 1}},
+		Asks: []core.Level{{Px: 351, Sz: 1}, {Px: 352, Sz: 1}},
+	}
+	for _, c := range []struct {
+		name        string
+		side        core.Side
+		worst, give float64
+		want        float64
+	}{
+		{"rest one step in front of the next bid", core.Buy, 349.2, 10, 349.01},
+		{"nobody near: stay within what we give", core.Buy, 345, 10, 344.65},
+		{"no room to give", core.Buy, 349.2, 0, 349.2},
+		{"join a bid at exactly our limit", core.Buy, 349, 10, 349},
+		{"never cross", core.Buy, 360, 10, 350.63},
+		{"the same for offers", core.Sell, 351.8, 10, 351.99},
+		{"never cross with an offer", core.Sell, 300, 0, 350.01},
+	} {
+		if got := place(b, grids.Spot, c.side, c.worst, c.give); math.Abs(got-c.want) > 1e-6 {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestHedge(t *testing.T) {
+	m := setup(350, 0, 0, core.Book{})
+	for _, c := range []struct {
+		name   string
+		bal    core.Balance
+		monero bool
+		exit   Exit
+		side   core.Side
+		sz     float64
+		reduce bool
+	}{
+		{"inside the band", core.Balance{USDC: 900, HXMR: 0.2}, false, Stay, 0, 0, false},
+		{"sell against HXMR", core.Balance{USDC: 600, HXMR: 1}, false, Stay, core.Sell, 1, false},
+		{"add to a short", core.Balance{USDC: 600, HXMR: 1.5, Perp: -1}, false, Stay, core.Sell, 0.5, false},
+		{"buy back after selling HXMR", core.Balance{USDC: 900, HXMR: 0.5, Perp: -1}, false, Stay, core.Buy, 0.5, true},
+		{"close everything at the end, band or not", core.Balance{USDC: 900, Perp: -0.1}, false, Orderly, core.Buy, 0.1, true},
+		{"count in Monero: hold the whole budget", core.Balance{USDC: 1000}, true, Stay, core.Buy, 2.857, false},
+		{"count in Monero, but leave", core.Balance{USDC: 1000, Perp: 2.857, PerpEntry: 350}, true, Orderly, core.Sell, 2.857, true},
+	} {
+		p := params
+		p.Monero = c.monero
+		o := Hedge(m, c.bal, grids, p, Limits{Exit: c.exit}, false)
+		if c.side == 0 {
+			if o != nil {
+				t.Errorf("%s: %+v", c.name, o)
+			}
+			continue
+		}
+		if o == nil || o.Side != c.side || math.Abs(o.Sz-c.sz) > 1e-9 || o.ReduceOnly != c.reduce || o.Coin != core.XMR {
+			t.Errorf("%s: %+v", c.name, o)
+			continue
+		}
+		if best := m.Perp.Side(-o.Side)[0].Px; o.Side.F()*(o.Px-best) >= 0 {
+			t.Errorf("%s: a resting hedge must not cross: %v against %v", c.name, o.Px, best)
+		}
+		if o = Hedge(m, c.bal, grids, p, Limits{Exit: c.exit}, true); o.Tif != core.Taker || o.Side.F()*(o.Px-m.Perp.Side(-o.Side)[0].Px) <= 0 {
+			t.Errorf("%s: a taking hedge must reach through the book: %+v", c.name, o)
+		}
+	}
+}
+
+func TestSell(t *testing.T) {
+	b := core.Book{Bids: []core.Level{{Px: 349, Sz: 1}}, Asks: []core.Level{{Px: 351, Sz: 1}}}
+	m := setup(350, 0, 0, b)
+	bal := core.Balance{HXMR: 1.234567}
+	first := Sell(m, bal, grids, Orderly, 0)
+	if first.Tif != core.PostOnly || first.Px <= 350 || first.Sz != 1.23456 {
+		t.Fatalf("%+v", first)
+	}
+	later := Sell(m, bal, grids, Orderly, 120_000)
+	if later.Px >= first.Px || later.Tif != core.PostOnly {
+		t.Fatalf("the offer must come down: %+v", later)
+	}
+	if end := Sell(m, bal, grids, Orderly, 600_000); end.Tif != core.Taker || end.Px > 349 {
+		t.Fatalf("after ten minutes it must take the bid: %+v", end)
+	}
+	now := Sell(m, bal, grids, Urgent, 0)
+	if now.Tif != core.Taker || now.Px > 349*0.971 {
+		t.Fatalf("%+v", now)
+	}
+	if worse := Sell(m, bal, grids, Urgent, 3_600_000); worse.Px >= now.Px || worse.Px < 349*0.499 {
+		t.Fatalf("%+v", worse)
+	}
+	if Sell(m, core.Balance{HXMR: 0.02}, grids, Urgent, 0) != nil {
+		t.Fatal("the exchange takes no orders below 10 dollars")
+	}
+}

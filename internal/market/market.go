@@ -1,0 +1,294 @@
+// Package market turns the event stream into the few numbers the strategy needs:
+// the Monero price, how far Wagyu's market trades from it, where that gap usually
+// sits, how fast things move, and whether the data can be trusted right now.
+package market
+
+import (
+	"math"
+	"slices"
+
+	"github.com/fluffypony/wagyubot/internal/core"
+)
+
+const (
+	// fastHalf smooths the premium enough that one small order cannot move it.
+	fastHalf = 60_000
+	// slowHalf is the memory of the usual premium.
+	slowHalf = 12 * 3_600_000
+	// probeUSD is the order size used to measure the real middle of the HXMR book.
+	probeUSD = 300
+	// StaleAfter is how old a book may be before we stop trusting it.
+	StaleAfter = 5_000
+
+	step   = 5_000 // sampling interval for the price history
+	minute = 60_000 / step
+	keep   = 60 * minute
+)
+
+type quote struct {
+	mid   float64
+	at    int64
+	ratio float64 // usual perp price divided by this venue's price
+	seen  int64   // first quote, to know when ratio means something
+}
+
+// Market is the current picture. It never reads the clock: Now is the arrival time
+// of the last event.
+type Market struct {
+	Now        int64
+	Spot, Perp core.Book // HXMR/USDC and the XMR perp
+	Ctx        core.CtxEvent
+	SpotVolume float64 // HXMR/USDC volume over 24 h, USD
+	Bridge     *core.BridgeEvent
+	Status     core.StatusEvent
+
+	Fast float64 // premium of HXMR over the perp, bps, last minute or so
+	Slow float64 // where the premium usually sits, bps
+
+	spotAt, perpAt int64 // arrival of the last book update
+	fastAt         int64
+	seeded         bool
+	spotCandles    []core.Candle
+	perpCandles    []core.Candle
+	venues         map[string]*quote
+	hist           []float64 // perp price every 5 s, newest last
+	histAt         int64
+	variance       float64 // of 5 s returns, bps²
+	varN           int
+	premAt         int64
+	premLast       float64
+	premVar        float64 // of one-minute changes of the premium, bps²
+	premN          int
+}
+
+// New returns an empty market.
+func New() *Market { return &Market{venues: map[string]*quote{}} }
+
+// Apply takes one event that arrived at a local time.
+func (m *Market) Apply(now int64, ev core.Event) {
+	m.Now = max(m.Now, now)
+	switch e := ev.(type) {
+	case core.BookEvent:
+		switch e.Coin {
+		case core.HXMR:
+			m.Spot, m.spotAt = e.Book, now
+		case core.XMR:
+			m.Perp, m.perpAt = e.Book, now
+		}
+		m.update()
+	case core.CtxEvent:
+		if e.Coin == core.XMR {
+			m.Ctx = e
+		} else {
+			m.SpotVolume = e.Vol
+		}
+	case core.CandlesEvent:
+		if e.Coin == core.HXMR {
+			m.spotCandles = e.Candles
+		} else {
+			m.perpCandles = e.Candles
+		}
+		m.seed()
+	case core.QuoteEvent:
+		m.quote(e)
+	case core.BridgeEvent:
+		m.Bridge = &e
+	case core.StatusEvent:
+		m.Status = e
+	case core.LinkEvent:
+		if e.Feed == "hyperliquid" && !e.Up {
+			m.spotAt, m.perpAt = 0, 0
+		}
+	case core.TickEvent:
+		m.sample()
+	}
+}
+
+// Price is the Monero price we measure everything against.
+func (m *Market) Price() float64 { return m.Perp.Mid() }
+
+// Fair is the current value of one HXMR in this market.
+func (m *Market) Fair() float64 { return m.Price() * (1 + m.Fast/1e4) }
+
+// Problem says why the data cannot be used, or "".
+func (m *Market) Problem() string {
+	switch {
+	case m.spotAt == 0 || m.perpAt == 0:
+		return "waiting for market data"
+	case m.Now-m.spotAt > StaleAfter || m.Now-m.perpAt > StaleAfter:
+		return "market data is stale"
+	case !m.Spot.Ok() || !m.Perp.Ok():
+		return "an order book has only one side"
+	case m.fastAt == 0 || !m.seeded || m.premN < 10:
+		return "learning how the premium moves"
+	}
+	return ""
+}
+
+func (m *Market) update() {
+	if !m.Perp.Ok() || !m.Spot.Ok() {
+		return
+	}
+	p := m.premium()
+	switch {
+	case m.fastAt == 0:
+		m.Fast = p
+		if !m.seeded {
+			m.Slow = p
+		}
+	default:
+		dt := float64(m.Now - m.fastAt)
+		m.Slow += (m.Fast - m.Slow) * (1 - math.Exp2(-dt/slowHalf))
+		m.Fast += (p - m.Fast) * (1 - math.Exp2(-dt/fastHalf))
+	}
+	m.fastAt = m.Now
+}
+
+// premium compares the middle of the HXMR book, for an order of ordinary size,
+// with the perp.
+func (m *Market) premium() float64 {
+	size := probeUSD / m.Price()
+	buy, _ := m.Spot.Take(core.Buy, size, 0)
+	sell, _ := m.Spot.Take(core.Sell, size, 0)
+	return core.Bps((buy+sell)/2/m.Price() - 1)
+}
+
+// seed learns the usual premium from candles, so that a fresh start does not have
+// to wait for hours.
+func (m *Market) seed() {
+	if m.seeded || len(m.spotCandles) == 0 || len(m.perpCandles) == 0 {
+		return
+	}
+	perp := make(map[int64]float64, len(m.perpCandles))
+	for _, c := range m.perpCandles {
+		perp[c.Time] = c.Close
+	}
+	var slow float64
+	var last int64
+	for _, c := range m.spotCandles {
+		p := perp[c.Time]
+		if p == 0 || c.Volume == 0 {
+			continue
+		}
+		b := core.Bps(c.Close/p - 1)
+		if last == 0 {
+			slow = b
+		} else {
+			slow += (b - slow) * (1 - math.Exp2(-float64(c.Time-last)/slowHalf))
+		}
+		last = c.Time
+	}
+	if last != 0 {
+		m.Slow, m.seeded = slow, true
+	}
+}
+
+// Seed sets the usual premium directly, for restarts and tests.
+func (m *Market) Seed(slow float64) { m.Slow, m.seeded = slow, true }
+
+// swingHalf is the memory of how fast the premium moves, in minutes.
+const swingHalf = 180
+
+func (m *Market) samplePremium() {
+	if m.fastAt == 0 || m.Now-m.premAt < 60_000 {
+		return
+	}
+	if m.premAt != 0 && m.Now-m.premAt < 180_000 {
+		d := m.Fast - m.premLast
+		m.premN++
+		w := math.Max(1/float64(m.premN), 1-math.Exp2(-1.0/swingHalf))
+		m.premVar += (d*d - m.premVar) * w
+	}
+	m.premAt, m.premLast = m.Now, m.Fast
+}
+
+// Swing is how much the premium usually moves in a minute, in bps, or 0 when not
+// known yet.
+func (m *Market) Swing() float64 {
+	if m.premN < 10 {
+		return 0
+	}
+	return math.Sqrt(m.premVar)
+}
+
+func (m *Market) sample() {
+	m.samplePremium()
+	p := m.Price()
+	if p == 0 || m.Now-m.histAt < step {
+		return
+	}
+	gap := m.histAt != 0 && m.Now-m.histAt > 3*step
+	m.histAt = m.Now
+	if gap {
+		m.hist = m.hist[:0]
+	}
+	if n := len(m.hist); n > 0 {
+		r := core.Bps(math.Log(p / m.hist[n-1]))
+		m.varN++
+		w := math.Max(1/float64(m.varN), 1-math.Exp2(-1.0/float64(10*minute))) // half-life 10 minutes
+		m.variance += (r*r - m.variance) * w
+	}
+	m.hist = append(m.hist, p)
+	if len(m.hist) > keep {
+		m.hist = slices.Delete(m.hist, 0, len(m.hist)-keep)
+	}
+}
+
+// Vol is the usual one-minute move of Monero in bps, or 0 when not known yet.
+func (m *Market) Vol() float64 {
+	if m.varN < 2*minute {
+		return 0
+	}
+	return math.Sqrt(m.variance * minute)
+}
+
+// Move is the change of the Monero price over the last n minutes in bps.
+func (m *Market) Move(n int) float64 {
+	i := len(m.hist) - 1 - n*minute
+	if i < 0 || m.Price() == 0 {
+		return 0
+	}
+	return core.Bps(m.Price()/m.hist[i] - 1)
+}
+
+func (m *Market) quote(e core.QuoteEvent) {
+	mid := (e.Bid + e.Ask) / 2
+	q := m.venues[e.Venue]
+	if q == nil {
+		q = &quote{seen: m.Now}
+		m.venues[e.Venue] = q
+	}
+	if p := m.Price(); p > 0 && m.Now-m.perpAt <= StaleAfter {
+		r := p / mid
+		if q.ratio == 0 {
+			q.ratio = r
+		} else { // half-life 10 minutes: dollars and USDT differ a little, and that drifts
+			q.ratio += (r - q.ratio) * (1 - math.Exp2(-float64(m.Now-q.at)/600_000))
+		}
+	}
+	q.mid, q.at = mid, m.Now
+}
+
+// Gap is how far the perp is from where other exchanges trade Monero, in bps, and
+// how many of them have a fresh price.
+func (m *Market) Gap() (bps float64, venues int) {
+	var gaps []float64
+	for _, q := range m.venues {
+		if m.Now-q.at <= 15_000 && q.ratio > 0 && m.Now-q.seen > 60_000 {
+			gaps = append(gaps, core.Bps(m.Price()/(q.mid*q.ratio)-1))
+		}
+	}
+	if len(gaps) == 0 {
+		return 0, 0
+	}
+	slices.Sort(gaps)
+	return gaps[len(gaps)/2], len(gaps)
+}
+
+// Spread is the HXMR spread in bps.
+func (m *Market) Spread() float64 {
+	if !m.Spot.Ok() {
+		return 0
+	}
+	return core.Bps((m.Spot.Ask() - m.Spot.Bid()) / m.Spot.Mid())
+}
