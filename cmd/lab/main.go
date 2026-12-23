@@ -28,6 +28,7 @@ func main() {
 	base := engine.Steady
 	budget := flag.Float64("budget", 1000, "USD per account")
 	latency := flag.Int64("latency", 450, "ms to the exchange")
+	ahead := flag.Float64("ahead", 0, "USD of other orders before each of ours on a tape")
 	set := flag.String("set", "", "overrides, for example cap=0.3,give=0")
 	sweep := flag.String("sweep", "edge=3:4:5:6:7:8:10:13", "one parameter and its values")
 	dir := flag.String("tape", "", "folder with perp.csv and trades.csv")
@@ -48,7 +49,7 @@ func main() {
 	account := func(usd float64) *paper.Account {
 		a := paper.New(usd, core.BaseFees, *latency)
 		a.Load(paper.Saved{Balance: a.Bal, Used: *used})
-		a.Drawn = *dir != ""
+		a.Drawn, a.Ahead = *dir != "", *ahead
 		return a
 	}
 	e.Unguarded = !*guard

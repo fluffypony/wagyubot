@@ -16,7 +16,8 @@ import (
 
 // A tape is a list of real trades and a price of the perp for every second. There
 // is no order book, so one is drawn around the last trades. That is enough to learn
-// which trades would have reached an order at a given distance.
+// which trades would have reached an order at a given distance, but not who else stood
+// there: our order is the first at its price, unless -ahead says otherwise.
 
 func rows(path string, each func([]float64)) {
 	f, err := os.Open(path)

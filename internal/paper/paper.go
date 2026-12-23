@@ -50,9 +50,11 @@ type Account struct {
 	// Seen is the delay from an exchange event to our knowledge of it, measured
 	// from the feed; IOC orders execute on the book as it is after this delay.
 	Seen int64
-	// Drawn says that the book is not a real one, so that nothing follows from an
-	// order that crosses it. Only the lab's tapes need this.
+	// Drawn says that the book is not a real one, so that nothing follows from what it
+	// shows at our price or beyond. Ahead is then how many USD of other people's orders
+	// stand before each new order of ours. Only the lab's tapes need this.
 	Drawn bool
+	Ahead float64
 
 	books   map[string]*core.Book
 	taken   map[string]map[float64]float64 // by coin and price: what crossed took of a level
@@ -238,6 +240,9 @@ func (a *Account) arrive(o *order, book *core.Book, now int64) ([]core.Event, bo
 		return reject("post-only order would match")
 	}
 	o.ready, o.ahead = true, book.SizeAt(o.Side, o.Px)
+	if a.Drawn {
+		o.ahead = a.Ahead / o.Px
+	}
 	return []core.Event{core.OrderEvent{Cloid: o.Cloid, Status: "open", Left: o.Sz}}, true
 }
 
@@ -262,6 +267,9 @@ func first(l []core.Level) core.Level {
 // shrink: when less size is shown at our price than we thought was ahead of us,
 // some of it must have gone.
 func (a *Account) shrink(coin string) {
+	if a.Drawn {
+		return
+	}
 	b := a.books[coin]
 	for _, o := range a.orders {
 		if o.Coin != coin || !o.ready {
@@ -353,7 +361,7 @@ func (a *Account) trade(t core.TradeEvent) []core.Event {
 		if best == nil {
 			break
 		}
-		if core.SamePx(best.Px, t.Px) { // others at this price go first
+		if a.Drawn || core.SamePx(best.Px, t.Px) { // others at this price go first
 			for i := range best.went { // a book was faster than this trade
 				if g := &best.went[i]; g.at >= t.Time {
 					used := math.Min(g.sz, left)

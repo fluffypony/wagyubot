@@ -264,6 +264,20 @@ func TestACrossingOfferCountsOnce(t *testing.T) {
 	}
 }
 
+// On a tape nobody knows who stood before us, so the lab can say how much to assume.
+func TestOthersFirstOnATape(t *testing.T) {
+	a := setup()
+	a.Drawn, a.Ahead = true, 300
+	a.Submit(2000, []core.Action{place("b", core.Buy, 100, 2)})
+	a.Handle(3000, core.TickEvent{})
+	a.Handle(3400, book(3000, 99, 5, 101, 7)) // shows nothing at our price
+	for i, x := range []struct{ px, sz, want float64 }{{100, 2, 0}, {99, 1.5, 0.5}, {100, 1, 1}, {99, 1, 0.5}} {
+		if _, sz := fills(a.Handle(4000+int64(i), trade(3500+int64(i), core.Sell, x.px, x.sz))); math.Abs(sz-x.want) > 1e-9 {
+			t.Fatalf("trade %d: filled %v, want %v", i, sz, x.want)
+		}
+	}
+}
+
 func TestPerpNeedsMargin(t *testing.T) {
 	a := New(100, core.BaseFees, lat)
 	a.Handle(1400, core.BookEvent{Coin: core.XMR, Book: core.Book{Time: 1000, Bids: []core.Level{{Px: 100, Sz: 50}}, Asks: []core.Level{{Px: 101, Sz: 50}}}})
