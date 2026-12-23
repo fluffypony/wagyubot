@@ -225,6 +225,41 @@ func TestControls(t *testing.T) {
 	}))
 }
 
+// Less risk has smaller loss limits. What was lost before must not pass them at once:
+// the bot would sell because its user wanted to be careful.
+func TestLessRiskStopsNothing(t *testing.T) {
+	r := run(t, exchange(t), t.TempDir())
+	r.until("orders", trading)
+	lose := func(usd float64) {
+		r.must(r.b.do(ctx, func() error {
+			t := r.b.e.Main
+			t.Score.Restart(r.b.now(), t.Score.Profit(t.Equity(r.b.e.Market))+usd)
+			return nil
+		}))
+	}
+	lose(15) // steady allows 20 a day, calm 10
+	c := r.b.State().Controls
+	c.Risk = "calm"
+	r.must(r.b.Set(ctx, c, false))
+	s := r.until("calm", func(s *State) bool { return s.Controls.Risk == "calm" && s.Money.DayLossMax == 10 })
+	if s.Money.DayLoss > 5 || s.Money.TotalLoss > 5 {
+		t.Fatalf("%+v", s.Money)
+	}
+	l, err := r.b.Store().Journal(ctx, 0, store.Info, 1)
+	if r.must(err); !strings.Contains(l[0].Text, "count from here") {
+		t.Fatal(l[0].Text)
+	}
+
+	// A loss that was too large already stays one.
+	lose(15)
+	r.until("no buying", func(s *State) bool { return len(s.Limits) > 0 && s.Limits[0].Kind == KindNoBuying })
+	c.Budget = 900
+	r.must(r.b.Set(ctx, c, false))
+	if s := r.until("the new budget", func(s *State) bool { return s.Controls.Budget == 900 }); s.Money.DayLoss < 10 {
+		t.Fatalf("a change of settings must not wipe an alarm: %+v", s.Money)
+	}
+}
+
 // Everything runs on the exchange's clock, so it does not matter what this computer
 // believes. After it slept, the exchange seems to have jumped ahead.
 func TestAWrongClock(t *testing.T) {

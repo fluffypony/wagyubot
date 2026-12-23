@@ -54,11 +54,30 @@ func (b *Bot) Set(ctx context.Context, c engine.Controls, sure bool) error {
 		if what := c.Riskier(old); what != "" && b.mem.Mode == Live && !sure {
 			return MoreRisk(what)
 		}
+		was := b.tooMuch()
 		b.apply(c)
-		b.note(store.Info, engine.You, "setting", changes(old, c))
+		text := changes(old, c)
+		if !was && b.tooMuch() {
+			// Less risk has smaller limits. What was lost before must not pass them now, or
+			// the wish to be careful would end in a sale.
+			t := b.e.Main
+			t.Score.Restart(b.now(), t.Score.Profit(t.Equity(b.e.Market)))
+			text += " More than these settings allow is lost already, so the loss limits count from here."
+		}
+		b.note(store.Info, engine.You, "setting", text)
 		b.save()
 		return nil
 	})
+}
+
+// tooMuch says whether the account has lost more than the settings allow.
+func (b *Bot) tooMuch() bool {
+	t := b.e.Main
+	if b.e.Market.Problem() != "" || !t.Venue.Ready() {
+		return false
+	}
+	day, total := t.Score.Update(b.now(), t.Score.Profit(t.Equity(b.e.Market)))
+	return day > b.e.Losses.Day*t.Params.Budget || total > b.e.Losses.Total*t.Params.Budget
 }
 
 // apply puts the controls into force. The edge stays with the ladder.
