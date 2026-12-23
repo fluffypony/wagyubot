@@ -73,6 +73,8 @@ export function record() {
     const view = await views[wanted]();
     if (wanted !== tab) return;
     more.hidden = !view.full;
+    // A link that somebody is on stays theirs when the list is built again.
+    const on = panel.contains(document.activeElement) && document.activeElement.getAttribute("href");
     if (!view.rows.length) {
       panel.replaceChildren(h("p", { class: "empty" }, view.empty));
       return;
@@ -81,6 +83,7 @@ export function record() {
       h("thead", { role: "rowgroup" }, h("tr", { role: "row" }, view.head.map((t) => h("th", { scope: "col", role: "columnheader" }, t)))),
       h("tbody", { role: "rowgroup" }, view.rows.map((row) => h("tr", { role: "row" },
         view.cells(row).map((c, i) => h("td", { role: "cell", "data-label": view.head[i] }, c)))))));
+    if (on) panel.querySelector(`a[href="${CSS.escape(on)}"]`)?.focus({ preventScroll: true });
   }
   const reload = () => load().catch((error) => panel.replaceChildren(h("p", { class: "empty" }, error.message)));
 
