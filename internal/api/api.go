@@ -3,6 +3,10 @@
 //
 // Who calls decides what they may do. A person's token, or the browser session that
 // it opens, may do everything. The agent's token can read, and can hold the bot back.
+//
+// The port is open to every user of the computer, both ways: anyone may call, and
+// while the bot is down anyone may listen. So a caller shows a token or a session,
+// and a client first has the server show that it knows the token (see Proof).
 package api
 
 import (
@@ -40,8 +44,6 @@ const (
 // Port is where the bot listens. It is the number of the HXMR market at Hyperliquid.
 const Port = 11193
 
-const cookie = "wagyubot"
-
 // Server is the local web server.
 type Server struct {
 	bot    *bot.Bot
@@ -50,13 +52,16 @@ type Server struct {
 	person string
 	agent  string
 
-	mu    sync.Mutex
-	codes map[string]time.Time // one-time logins and when they end
+	// Both are kept in memory only, so that they end when the bot does: what another
+	// program catches on the port while the bot is down is worth nothing afterwards.
+	mu       sync.Mutex
+	codes    map[string]time.Time // one-time logins and when they end
+	sessions map[string]time.Time // signed-in browsers and when they end
 }
 
 // New returns a server for a bot whose files are in dir. site is the dashboard.
 func New(b *bot.Bot, dir string, port int, site fs.FS) (*Server, error) {
-	s := &Server{bot: b, mux: http.NewServeMux(), port: strconv.Itoa(port), codes: map[string]time.Time{}}
+	s := &Server{bot: b, mux: http.NewServeMux(), port: strconv.Itoa(port), codes: map[string]time.Time{}, sessions: map[string]time.Time{}}
 	var err error
 	if s.person, err = token(filepath.Join(dir, PersonToken)); err != nil {
 		return nil, err
@@ -99,7 +104,7 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 }
 
 // ServeHTTP keeps other websites out: a page from elsewhere can make the browser send
-// requests to this address, but not with our Host, our Origin and our cookie.
+// requests to this address, but not with our Host, our Origin and a session.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("X-Content-Type-Options", "nosniff")
@@ -126,31 +131,37 @@ func same(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byt
 
 // who says who is calling: engine.You, engine.Agent or "".
 func (s *Server) who(r *http.Request) string {
-	if t, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
-		switch {
-		case same(t, s.person):
-			return engine.You
-		case same(t, s.agent):
-			return engine.Agent
-		}
+	t, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	switch {
+	case !ok:
 		return ""
+	case same(t, s.person):
+		return engine.You
+	case same(t, s.agent):
+		return engine.Agent
 	}
-	if c, err := r.Cookie(cookie); err == nil {
-		end, _, _ := strings.Cut(c.Value, ".")
-		if n, err := strconv.ParseInt(end, 10, 64); err == nil && time.Now().Unix() < n && same(c.Value, s.session(end)) {
-			return engine.You
-		}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if time.Now().Before(s.sessions[t]) {
+		return engine.You
 	}
 	return ""
 }
 
-// session makes the cookie of a browser that a person opened. It says when it ends,
-// and only who knows the person's token can make one, so it needs no list and lives
-// on when the bot starts again.
-func (s *Server) session(end string) string {
-	m := hmac.New(sha256.New, []byte(s.person))
-	m.Write([]byte("session " + end))
-	return end + "." + hex.EncodeToString(m.Sum(nil))
+// issue makes a new secret that lasts for a while, and forgets those that are over.
+func (s *Server) issue(into map[string]time.Time, life time.Duration) string {
+	id := secret()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	for old, end := range into {
+		if now.After(end) {
+			delete(into, old)
+		}
+	}
+	// By the clock on the wall: the other one stands while the computer sleeps.
+	into[id] = now.Round(0).Add(life)
+	return id
 }
 
 // Hello is the answer of /api/hello.
@@ -288,6 +299,9 @@ type (
 	agentRequest struct {
 		Harness string `json:"harness"`
 	}
+	sessionRequest struct {
+		Code string `json:"code"`
+	}
 )
 
 // Wait is the answer of /api/wait.
@@ -416,35 +430,39 @@ func (s *Server) routes(site fs.FS) {
 		return nil, b.GoLive(r.Context(), q.Budget)
 	})
 	s.handle("POST /api/live/paper", true, func(_ string, r *http.Request) (any, error) { return nil, b.GoPaper(r.Context()) })
-	s.handle("POST /api/login", true, func(_ string, r *http.Request) (any, error) {
-		code := secret()
-		s.mu.Lock()
-		s.codes[code] = time.Now().Add(time.Minute)
-		s.mu.Unlock()
-		return map[string]string{"url": "http://127.0.0.1:" + s.port + "/login?code=" + code}, nil
+	s.handle("POST /api/login", true, func(string, *http.Request) (any, error) {
+		code := s.issue(s.codes, codeLife)
+		// The part after # stays in the browser: it reaches no server and no log.
+		return map[string]string{"url": "http://127.0.0.1:" + s.port + "/#code=" + code}, nil
 	})
+
+	// Open to all: neither says anything to who has no code, or no token to compare.
 	s.mux.HandleFunc("GET /api/hello", s.hello)
-	s.mux.HandleFunc("GET /login", s.login)
+	s.mux.HandleFunc("POST /api/session", s.session)
 	s.mux.Handle("GET /", s.pages(site))
 }
 
-const sessionLife = 30 * 24 * time.Hour
+const (
+	codeLife    = time.Minute
+	sessionLife = 30 * 24 * time.Hour
+)
 
-// login turns a one-time code into a session of the browser.
-func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	code := r.URL.Query().Get("code")
-	s.mu.Lock()
-	end, ok := s.codes[code]
-	delete(s.codes, code)
-	s.mu.Unlock()
-	if ok && time.Now().Before(end) {
-		id := s.session(strconv.FormatInt(time.Now().Add(sessionLife).Unix(), 10))
-		http.SetCookie(w, &http.Cookie{Name: cookie, Value: id, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLife.Seconds())})
+// session turns a one-time code into a session of the browser.
+func (s *Server) session(w http.ResponseWriter, r *http.Request) {
+	q, err := read[sessionRequest](r)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
 	}
-	// Not a redirect: a browser may not send a new strict cookie along with one.
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write([]byte(`<!doctype html><meta charset="utf-8"><title>WagyuBot</title><meta http-equiv="refresh" content="0;url=/">`))
+	s.mu.Lock()
+	end := s.codes[q.Code]
+	delete(s.codes, q.Code)
+	s.mu.Unlock()
+	if !time.Now().Before(end) {
+		fail(w, http.StatusUnauthorized, "This link was used already or is too old. Run `wagyubot` in a terminal for a new one.")
+		return
+	}
+	reply(w, http.StatusOK, map[string]string{"session": s.issue(s.sessions, sessionLife)})
 }
 
 // pages serves the dashboard. The files hold nothing secret, so they need no login;
