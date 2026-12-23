@@ -63,7 +63,7 @@ func (windowsRun) start() error {
 }
 
 func (w windowsRun) stop() error {
-	dir, _, ok := w.installed()
+	dir, _, _, ok := w.installed()
 	if !ok {
 		return nil
 	}
@@ -80,11 +80,11 @@ func (w windowsRun) remove() error {
 	return deleteRunValue(runKey)
 }
 
-func (windowsRun) installed() (string, string, bool) {
+func (windowsRun) installed() (string, string, string, bool) {
 	c, ok := runValue(runKey)
 	if !ok {
-		return "", "", false
+		return "", "", "", false
 	}
-	_, dir, _ := parts(c)
-	return dir, "an entry in your Run key that starts when you log in", true
+	_, dir, port := parts(c)
+	return dir, port, "an entry in your Run key that starts when you log in", true
 }

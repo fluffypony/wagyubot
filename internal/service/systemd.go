@@ -116,22 +116,27 @@ func (s systemd) remove() error {
 	return err
 }
 
-var unitDir = regexp.MustCompile(`(?m)^Environment="WAGYUBOT_DIR=(.*)"$`)
+var (
+	unitDir  = regexp.MustCompile(`(?m)^Environment="WAGYUBOT_DIR=(.*)"$`)
+	unitPort = regexp.MustCompile(`(?m)^Environment="WAGYUBOT_PORT=(.*)"$`)
+)
 
-func (s systemd) installed() (string, string, bool) {
+func (s systemd) installed() (string, string, string, bool) {
 	path, err := s.path()
 	if err != nil {
-		return "", "", false
+		return "", "", "", false
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return "", "", false
+		return "", "", "", false
 	}
-	dir := ""
-	if m := unitDir.FindSubmatch(b); m != nil {
-		dir = strings.NewReplacer(`%%`, `%`, `\"`, `"`, `\\`, `\`).Replace(string(m[1]))
+	value := func(of *regexp.Regexp) string {
+		if m := of.FindSubmatch(b); m != nil {
+			return strings.NewReplacer(`%%`, `%`, `\"`, `"`, `\\`, `\`).Replace(string(m[1]))
+		}
+		return ""
 	}
-	return dir, "a systemd service of your user (" + unit + ".service)", true
+	return value(unitDir), value(unitPort), "a systemd service of your user (" + unit + ".service)", true
 }
 
 // Advice is what the user should still do so that the service does what they expect,
