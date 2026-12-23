@@ -518,7 +518,10 @@ func TestUninstall(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{dbName, "token", "holiday.jpg"} {
+	if err := os.Mkdir(filepath.Join(dir, "agent"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{dbName, "token", "agent-mcp.json", "agent/opencode.json", "holiday.jpg"} {
 		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}

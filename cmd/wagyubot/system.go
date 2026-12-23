@@ -574,10 +574,18 @@ func purgeData(dir string) error {
 		return os.RemoveAll(dir)
 	}
 	for _, name := range []string{dbName, dbName + "-wal", dbName + "-shm", "key.json", "key.json.new", "token", "agent-token",
-		logName, logName + ".old", service.ErrFile, "bot.lock", "keeper.lock", "agent.log", positionName, choicesName} {
+		logName, logName + ".old", service.ErrFile, "bot.lock", "keeper.lock", "agent.log", "agent-mcp.json", positionName, choicesName} {
 		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
+	}
+	// The empty folder that an agent is started in, and OpenCode's settings there.
+	agent := filepath.Join(dir, "agent")
+	if st, err := os.Lstat(agent); err == nil && st.IsDir() {
+		if err := os.Remove(filepath.Join(agent, "opencode.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		_ = os.Remove(agent) // it stays, and dir with it, if it holds anything else
 	}
 	if err := os.Remove(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("%s holds other files, so it stays", dir)
