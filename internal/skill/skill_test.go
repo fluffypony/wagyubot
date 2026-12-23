@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -97,6 +98,39 @@ func TestInstall(t *testing.T) {
 	if err := Remove(home); err != nil {
 		t.Error(err)
 	}
+}
+
+func TestNoEmptyFoldersStay(t *testing.T) {
+	home := clean(t)
+	round := func(want ...string) {
+		t.Helper()
+		if _, err := Install(home); err != nil {
+			t.Fatal(err)
+		}
+		if err := Remove(home); err != nil {
+			t.Fatal(err)
+		}
+		got := []string{}
+		filepath.WalkDir(home, func(path string, _ fs.DirEntry, err error) error {
+			if path != home {
+				got = append(got, path)
+			}
+			return err
+		})
+		if got = rel(home, got); !slices.Equal(got, want) {
+			t.Error(got)
+		}
+	}
+	os.Mkdir(filepath.Join(home, ".hermes"), 0o700)
+	round(".hermes")
+	if runtime.GOOS == "windows" {
+		return
+	}
+	// Skills that live in a folder of the user's own, which is empty by chance.
+	os.Mkdir(filepath.Join(home, "dotfiles"), 0o700)
+	os.Mkdir(filepath.Join(home, ".claude"), 0o700)
+	os.Symlink(filepath.Join(home, "dotfiles"), filepath.Join(home, ".claude", "skills"))
+	round(".claude", ".claude/skills", ".hermes", "dotfiles")
 }
 
 func TestOthersFileStays(t *testing.T) {

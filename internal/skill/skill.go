@@ -138,9 +138,22 @@ func Remove(home string) error {
 		case have == nil || !ours:
 		default:
 			errs = append(errs, os.Remove(path))
-			// The folder goes only when nothing of the user's is in it.
-			_ = os.Remove(filepath.Dir(path))
+			p.tidy()
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// tidy takes away the folders that Install may have made, when nothing is in them.
+// The folder of a harness that had to be there is not ours, and neither is a link.
+func (p place) tidy() {
+	dirs := []string{filepath.Dir(p.file()), p.skills}
+	if len(p.needs) == 0 {
+		dirs = append(dirs, filepath.Dir(p.skills))
+	}
+	for _, dir := range dirs {
+		if info, err := os.Lstat(dir); err != nil || !info.IsDir() || os.Remove(dir) != nil {
+			return
+		}
+	}
 }
