@@ -1,0 +1,547 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/fluffypony/wagyubot/internal/bot"
+	"github.com/fluffypony/wagyubot/internal/fakehl"
+	"github.com/fluffypony/wagyubot/internal/feed"
+	"github.com/fluffypony/wagyubot/internal/hl"
+	"github.com/fluffypony/wagyubot/internal/news"
+)
+
+// The test binary is also the program: started with this variable, it runs main
+// against a fake exchange, and reaches no news site, desktop or agent.
+const asProgram = "WAGYUBOT_TEST_PROGRAM"
+
+func TestMain(m *testing.M) {
+	if api := os.Getenv(asProgram); api != "" {
+		ws := "ws" + strings.TrimPrefix(api, "http") + "/ws"
+		tune = func(o *bot.Options) {
+			o.API, o.WS = api, ws
+			o.Feeds = func(ctx context.Context, b *bot.Bot, user string) { go feed.Hyperliquid(ctx, ws, user, nil, b.Put) }
+			o.Harnesses, o.Newest = nil, nil
+		}
+		readNews = func(ctx context.Context, _ news.Options) { <-ctx.Done() }
+		showAlert = func(string, string) error { return nil }
+		keepAwake = func() (func(), error) { return func() {}, nil }
+		retry = 100 * time.Millisecond
+		main()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+const wallet = "0x1111111111111111111111111111111111111111"
+
+// world is a fake exchange, a home and a bot's directory of one test.
+type world struct {
+	t    *testing.T
+	x    *fakehl.Exchange
+	dir  string
+	port int
+	key  string
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("runs the whole program")
+	}
+	home := t.TempDir()
+	w := &world{t: t, x: fakehl.New(1), dir: filepath.Join(home, ".wagyubot"), port: freePort(t)}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("WAGYUBOT_DIR", w.dir)
+	t.Setenv("WAGYUBOT_PORT", strconv.Itoa(w.port))
+	t.Setenv(asProgram, w.x.URL)
+	key, err := hl.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.key = key.Hex()
+	w.x.AddUser(wallet, key.Address(), 800)
+	done := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-time.After(30 * time.Millisecond):
+				w.x.Step()
+			}
+		}
+	}()
+	t.Cleanup(func() { close(done); w.x.Close() })
+	return w
+}
+
+// process is a running "wagyubot run".
+type process struct {
+	cmd   *exec.Cmd
+	ended chan error
+	errs  *buffer
+}
+
+type buffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (b *buffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.Write(p)
+}
+
+func (b *buffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.String()
+}
+
+func (w *world) start(env ...string) *process {
+	w.t.Helper()
+	p := &process{cmd: exec.Command(os.Args[0], "run"), ended: make(chan error, 1), errs: &buffer{}}
+	p.cmd.Env = append(os.Environ(), env...)
+	p.cmd.Stdout, p.cmd.Stderr = p.errs, p.errs
+	if err := p.cmd.Start(); err != nil {
+		w.t.Fatal(err)
+	}
+	go func() { p.ended <- p.cmd.Wait() }()
+	w.t.Cleanup(func() { _ = p.cmd.Process.Kill() })
+	return p
+}
+
+func (p *process) end(t *testing.T) error {
+	t.Helper()
+	select {
+	case err := <-p.ended:
+		p.ended <- err
+		return err
+	case <-time.After(40 * time.Second):
+		t.Fatalf("the program does not end:\n%s", p.errs)
+		return nil
+	}
+}
+
+// command runs a command line in this process.
+func (w *world) command(term bool, input string, args ...string) (int, string) {
+	w.t.Helper()
+	var out bytes.Buffer
+	c := &cli{dir: w.dir, port: w.port, in: strings.NewReader(input), out: &out, errs: &out, term: term, width: 80}
+	ctx, stop := context.WithTimeout(context.Background(), time.Minute)
+	defer stop()
+	return c.run(ctx, args), out.String()
+}
+
+// must runs a command that has to end with a code, and returns what it printed.
+func (w *world) must(code int, args ...string) string {
+	w.t.Helper()
+	got, out := w.command(false, "", args...)
+	if got != code {
+		w.t.Fatalf("wagyubot %s: exit %d, want %d\n%s", strings.Join(args, " "), got, code, out)
+	}
+	return out
+}
+
+func (w *world) state() (s *bot.State) {
+	code, out := w.command(false, "", "status", "--json")
+	if code == 0 {
+		_ = json.Unmarshal([]byte(out), &s)
+	}
+	return s
+}
+
+func (w *world) until(what string, ok func(*bot.State) bool) *bot.State {
+	w.t.Helper()
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		if s := w.state(); s != nil && ok(s) {
+			return s
+		}
+	}
+	log, _ := os.ReadFile(filepath.Join(w.dir, logName))
+	w.t.Fatalf("waited in vain for %s\n%s", what, log)
+	return nil
+}
+
+func (w *world) orders() (n int) {
+	w.x.See(wallet, func(a *fakehl.Account) { n = len(a.Orders) })
+	return n
+}
+
+func trading(s *bot.State) bool { return s.Phase == bot.Trading && len(s.Orders) > 0 }
+
+// goLive types the three steps at a terminal.
+func (w *world) goLive() {
+	w.t.Helper()
+	old := secret
+	w.t.Cleanup(func() { secret = old })
+	secret = func(*cli, context.Context, string) (string, error) { return w.key, nil }
+	code, out := w.command(true, wallet+"\n600\n\n600\n", "live")
+	if code != 0 || !strings.Contains(out, "now trades with real money") {
+		w.t.Fatalf("exit %d\n%s", code, out)
+	}
+	if strings.Contains(out, w.key) {
+		w.t.Fatal("the key was printed")
+	}
+}
+
+// The promise that matters most: whatever asks the program to end, no live order
+// stays behind, and the log says why it ended.
+func TestEndTakesLiveOrdersDown(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no such signals")
+	}
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP, syscall.SIGQUIT} {
+		t.Run(sig.String(), func(t *testing.T) {
+			w := newWorld(t)
+			p := w.start()
+			w.until("paper orders", trading)
+			w.goLive()
+			w.until("live orders", func(s *bot.State) bool { return s.Mode == bot.Live && trading(s) })
+			if w.orders() == 0 {
+				t.Fatal("no live orders to take down")
+			}
+			if err := p.cmd.Process.Signal(sig); err != nil {
+				t.Fatal(err)
+			}
+			// A second, impatient signal changes nothing.
+			_ = p.cmd.Process.Signal(sig)
+			if err := p.end(t); err != nil {
+				t.Fatalf("%v\n%s", err, p.errs)
+			}
+			if n := w.orders(); n != 0 {
+				t.Fatalf("%d orders left behind\n%s", n, p.errs)
+			}
+			log, err := os.ReadFile(filepath.Join(w.dir, logName))
+			if err != nil || !strings.Contains(string(log), "received the signal "+sig.String()) || !strings.Contains(string(log), "WagyuBot ended") {
+				t.Fatalf("%v\n%s", err, log)
+			}
+		})
+	}
+}
+
+// Whoever read the output may go away. The program must not die of the broken pipe
+// with its orders out.
+func TestBrokenOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no SIGPIPE")
+	}
+	w := newWorld(t)
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0], "run")
+	cmd.Stdout, cmd.Stderr = write, write
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill() }()
+	write.Close()
+	read.Close()
+	w.until("orders", trading)
+	w.goLive()
+	w.until("live orders", func(s *bot.State) bool { return s.Mode == bot.Live && trading(s) })
+	_ = cmd.Process.Signal(syscall.SIGTERM) // it now logs into the broken pipe
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if n := w.orders(); n != 0 {
+		t.Fatalf("%d orders left behind", n)
+	}
+}
+
+func TestOneBot(t *testing.T) {
+	w := newWorld(t)
+	first := w.start()
+	w.until("the bot", func(*bot.State) bool { return true })
+
+	// The same directory on another port, and the same port with another directory.
+	for _, env := range []string{"WAGYUBOT_PORT=" + strconv.Itoa(freePort(t)), "WAGYUBOT_DIR=" + t.TempDir()} {
+		second := w.start(env)
+		if err := second.end(t); err == nil {
+			t.Fatalf("a second bot ran with %s", env)
+		}
+		if out := second.errs.String(); !strings.Contains(out, "runs already") && !strings.Contains(out, "Another program uses the port") {
+			t.Fatal(out)
+		}
+	}
+
+	// In the background it waits instead, and takes over.
+	waiting := w.start("WAGYUBOT_SERVICE=1")
+	time.Sleep(500 * time.Millisecond)
+	select {
+	case err := <-waiting.ended:
+		t.Fatalf("it did not wait: %v\n%s", err, waiting.errs)
+	default:
+	}
+	_ = first.cmd.Process.Signal(syscall.SIGTERM)
+	if err := first.end(t); err != nil {
+		t.Fatal(err)
+	}
+	w.until("the second bot", func(*bot.State) bool { return true })
+	if !strings.Contains(waiting.errs.String(), "Waiting.") {
+		t.Fatal(waiting.errs)
+	}
+	// service stop asks it to end in good order.
+	out := w.must(done, "service", "stop")
+	if !strings.Contains(out, "orders are down") {
+		t.Fatal(out)
+	}
+	if err := waiting.end(t); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCommands(t *testing.T) {
+	w := newWorld(t)
+	out := w.must(failed, "status")
+	if !strings.Contains(out, "not running") {
+		t.Fatal(out)
+	}
+	// "start" starts the program when it does not run: in a process of its own.
+	w.must(done, "start")
+	t.Cleanup(func() { w.command(false, "", "service", "stop") })
+	w.until("orders", trading)
+
+	for _, x := range []struct {
+		args []string
+		code int
+		says string
+	}{
+		{[]string{"status"}, done, "paper money"},
+		{[]string{"trades"}, done, ""},
+		{[]string{"news"}, done, "Nothing that matters"},
+		{[]string{"log", "-n", "5"}, done, "started"},
+		{[]string{"agent"}, done, "no AI agent by itself"},
+		{[]string{"agent", "claude"}, failed, "cannot find claude"},
+		{[]string{"agent", "cursor"}, wrongUse, "one of: claude"},
+		{[]string{"set"}, wrongUse, "what to set"},
+		{[]string{"set", "budget", "50"}, wrongUse, "from $100 to $25,000"},
+		{[]string{"set", "risk", "wild"}, wrongUse, "calm, steady or bold"},
+		{[]string{"set", "colour", "red"}, wrongUse, "no setting"},
+		{[]string{"trades", "-n", "0"}, wrongUse, "from 1 to 500"},
+		{[]string{"trades", "now"}, wrongUse, "nothing to do"},
+		{[]string{"nonsense"}, wrongUse, "no command"},
+		{[]string{"status", "--nope"}, wrongUse, "nope"},
+		{[]string{"live"}, needsYes, "person at a terminal"},
+		{[]string{"paper"}, failed, "already"},
+		{[]string{"clear"}, done, "No alarm"},
+		{[]string{"set", "--help"}, done, "--yes"},
+		{[]string{"help"}, done, "wagyubot uninstall"},
+		{[]string{"version"}, done, "wagyubot dev"},
+		// On paper nobody has to agree to anything.
+		{[]string{"set", "budget", "$2,000", "risk", "calm"}, done, "$1,000 -> $2,000"},
+		{[]string{"set", "budget", "2000"}, done, "already"},
+		{[]string{"stop"}, done, "orders are down"},
+		{[]string{"start"}, done, "Started."},
+	} {
+		if out := w.must(x.code, x.args...); !strings.Contains(out, x.says) {
+			t.Fatalf("wagyubot %v does not say %q:\n%s", x.args, x.says, out)
+		}
+	}
+	for _, args := range [][]string{{"status", "--json"}, {"trades", "--json"}, {"news", "--json"}, {"log", "--json"}, {"agent", "--json"}, {"version", "--json"}} {
+		if out := w.must(done, args...); !json.Valid([]byte(out)) {
+			t.Fatalf("%v: %s", args, out)
+		}
+	}
+
+	// wait keeps its place: what happens between two calls is shown by the next.
+	if out := w.must(done, "wait", "--for", "1s"); !strings.Contains(out, "Nothing happened") {
+		t.Fatal(out)
+	}
+	w.must(done, "set", "risk", "steady")
+	w.must(done, "stop")
+	if out := w.must(done, "wait", "--for", "30s"); !strings.Contains(out, "The orders are gone") {
+		t.Fatal(out)
+	}
+	if out := w.must(done, "wait", "--for", "1s"); !strings.Contains(out, "Nothing happened") {
+		t.Fatal(out)
+	}
+	w.must(done, "start")
+
+	w.until("orders", trading)
+	// The account holds some HXMR already. A stopped bot goes live stopped, and keeps
+	// what it finds: a trading one would soon sell it.
+	w.must(done, "stop")
+	w.x.See(wallet, func(a *fakehl.Account) { a.HXMR = 0.5 })
+	w.goLive()
+	s := w.until("the HXMR", func(s *bot.State) bool { return s.Mode == bot.Live && s.Money.HXMRUSD > 100 })
+	if s.Controls.Budget != 600 {
+		t.Fatalf("%+v", s.Controls)
+	}
+	if out := w.must(done, "status"); !strings.Contains(out, "REAL MONEY on 0x1111") || !strings.Contains(out, "the first day") {
+		t.Fatal(out)
+	}
+	// The account is not left alone by accident.
+	if out := w.must(needsYes, "uninstall"); !strings.Contains(out, "still holds") {
+		t.Fatal(out)
+	}
+	w.must(failed, "paper")
+	w.must(needsYes, "start")
+	w.must(done, "start", "--yes")
+	w.until("live orders", trading)
+
+	// With real money, what allows more or sells needs a person's yes.
+	for _, args := range [][]string{{"set", "risk", "bold"}, {"set", "budget", "700"}, {"set", "news", "off"}, {"stop", "--sell"}} {
+		w.must(needsYes, args...)
+		if code, out := w.command(true, "n\n", args...); code != failed || !strings.Contains(out, "Nothing was changed") {
+			t.Fatalf("%v: %d %s", args, code, out)
+		}
+	}
+	if s := w.state(); s.Controls.Risk != "steady" || s.Controls.Budget != 600 {
+		t.Fatalf("something changed: %+v", s.Controls)
+	}
+	w.must(done, "set", "risk", "calm") // less risk needs nobody
+	w.must(done, "set", "risk", "steady", "--yes")
+	if code, out := w.command(true, "yes\n", "set", "budget", "700"); code != done {
+		t.Fatal(out)
+	}
+	w.must(done, "stop")
+	w.must(needsYes, "start")
+	w.must(done, "start", "--yes")
+
+	w.must(done, "stop", "--sell", "--yes")
+	w.until("an empty account", func(s *bot.State) bool { return s.Money.HXMRUSD < 10 && s.Money.Perp > -0.03 })
+	w.must(done, "paper")
+
+	// A bot that does not run cannot say what a live account holds.
+	w.must(done, "start")
+	w.goLive()
+	w.must(done, "service", "stop")
+	if n := w.orders(); n != 0 {
+		t.Fatalf("%d orders left behind", n)
+	}
+	if out := w.must(needsYes, "uninstall"); !strings.Contains(out, "does not run") {
+		t.Fatal(out)
+	}
+}
+
+// A part that fails must still take the orders down, and count as a crash, so that
+// the service starts the bot again.
+func TestFailedPartIsACrash(t *testing.T) {
+	w := newWorld(t)
+	old := tune
+	t.Cleanup(func() { tune = old })
+	api := w.x.URL
+	tune = func(o *bot.Options) {
+		o.API, o.WS = api, "ws"+strings.TrimPrefix(api, "http")+"/ws"
+		o.Feeds = func(context.Context, *bot.Bot, string) {}
+	}
+	quiet := readNews
+	t.Cleanup(func() { readNews = quiet })
+	readNews = func(ctx context.Context, _ news.Options) { <-ctx.Done() }
+	var out bytes.Buffer
+	c := &cli{dir: w.dir, port: w.port, out: &out, errs: &out}
+	if err := os.MkdirAll(w.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A listener that is closed already makes the web server fail at once.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var failure error
+	err = c.trade(ctx, l, func(e error) { failure = e; cancel() })
+	if failure == nil || !strings.Contains(failure.Error(), "web server") {
+		t.Fatal(failure, err)
+	}
+}
+
+func TestUninstall(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "mine")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{dbName, "token", "holiday.jpg"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// WAGYUBOT_DIR may point anywhere: only the bot's files go.
+	if err := purgeData(dir); err == nil || !strings.Contains(err.Error(), "stays") {
+		t.Fatal(err)
+	}
+	left, _ := os.ReadDir(dir)
+	if len(left) != 1 || left[0].Name() != "holiday.jpg" {
+		t.Fatal(left)
+	}
+	if err := removeProgram(os.Args[0]); err == nil {
+		t.Fatal("removed a program that is not the installed one")
+	}
+}
+
+func TestLogKeepsTheReason(t *testing.T) {
+	path := filepath.Join(t.TempDir(), logName)
+	l, err := openLog(path, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 10 {
+		if _, err := io.WriteString(l, strings.Repeat(strconv.Itoa(i), 39)+"\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	now, _ := os.ReadFile(path)
+	old, _ := os.ReadFile(path + ".old")
+	if len(now) > 100 || len(old) > 100 || !bytes.HasPrefix(now, []byte("8")) || !bytes.HasPrefix(old, []byte("6")) {
+		t.Fatalf("%q %q", now, old)
+	}
+	names, _ := filepath.Glob(path + "*")
+	if !slices.Equal(names, []string{path, path + ".old"}) {
+		t.Fatal(names)
+	}
+}
+
+func TestText(t *testing.T) {
+	for x, want := range map[float64]string{0: "$0", 12.4: "$12.40", -3.1: "-$3.10", 100: "$100", 1234.4: "$1,234", 1234567: "$1,234,567", -0.001: "$0", -2000: "-$2,000"} {
+		if got := usd(x); got != want {
+			t.Errorf("usd(%v) = %q, want %q", x, got, want)
+		}
+	}
+	for _, l := range wrap("the quick brown fox jumps over the lazy dog and runs for a long way", 20) {
+		if len(l) > 20 {
+			t.Errorf("too wide: %q", l)
+		}
+	}
+	if got := sentence("cannot find it"); got != "Cannot find it." {
+		t.Error(got)
+	}
+	if got := sentence("wagyubot: see /tmp/x"); got != "wagyubot: see /tmp/x." {
+		t.Error(got)
+	}
+}

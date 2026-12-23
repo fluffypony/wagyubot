@@ -1,0 +1,338 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/fluffypony/wagyubot/internal/bot"
+	"github.com/fluffypony/wagyubot/internal/client"
+	"github.com/fluffypony/wagyubot/internal/engine"
+)
+
+// input reads one line that a person typed.
+func (c *cli) input(ctx context.Context, question string) (string, error) {
+	fmt.Fprint(c.out, question+" ")
+	type answer struct {
+		s   string
+		err error
+	}
+	got := make(chan answer, 1)
+	go func() {
+		// One byte at a time, so that nothing of the next answer is taken along.
+		s, err := bufio.NewReader(oneByte{c.in}).ReadString('\n')
+		got <- answer{strings.TrimSpace(s), err}
+	}()
+	select {
+	case a := <-got:
+		if a.err != nil && a.s == "" {
+			c.line()
+			return "", errors.New("no answer, so nothing was changed")
+		}
+		return a.s, nil
+	case <-ctx.Done():
+		c.line()
+		return "", ctx.Err()
+	}
+}
+
+// yes asks a person to agree. Only "y" or "yes" does.
+func (c *cli) yes(ctx context.Context, question string) error {
+	a, err := c.input(ctx, question+" [y/N]")
+	if err != nil {
+		return err
+	}
+	if a = strings.ToLower(a); a != "y" && a != "yes" {
+		return errors.New("nothing was changed")
+	}
+	return nil
+}
+
+// agree gets a person's yes for something that real money hangs on: from the flag,
+// or by asking. Without a terminal and without the flag the answer is no.
+func (c *cli) agree(ctx context.Context, flagged bool, question, what string) error {
+	switch {
+	case flagged:
+		return nil
+	case c.term:
+		return c.yes(ctx, question)
+	}
+	return ask(what + ". That needs a person's yes: run it in a terminal, or add --yes if the user asked for it")
+}
+
+// means says what settings allow, in dollars.
+func (c *cli) means(x engine.Controls) {
+	loss := x.Losses()
+	c.say("With budget %s and risk %s:", usd(x.Budget), x.Risk)
+	c.wrapped("  ", fmt.Sprintf("It holds at most %s of HXMR. That is what you lose if HXMR becomes worthless.", usd(x.Params().Cap*x.Budget)))
+	c.wrapped("  ", fmt.Sprintf("After a loss of %s within a day it buys no more HXMR for a day.", usd(loss.Day*x.Budget)))
+	c.wrapped("  ", fmt.Sprintf("After a loss of %s from its best point it buys no more. If that lasts half an hour, it sells and stops.", usd(loss.Total*x.Budget)))
+}
+
+var newsMeans = map[string]string{
+	"off":      "It reads no news.",
+	"guard":    "Only critical news from official sources and the press holds it back.",
+	"balanced": "Serious news holds it back too, and critical rumours make it careful.",
+	"fast":     "Also minor news makes it careful, and critical news from the press takes the orders down.",
+}
+
+func (c *cli) setCmd(f *flag.FlagSet) func(context.Context, []string) error {
+	sure := f.Bool("yes", false, "")
+	return func(ctx context.Context, args []string) error {
+		if len(args) == 0 || len(args)%2 != 0 {
+			return usage("say what to set, for example: wagyubot set budget 2000 risk calm")
+		}
+		var want engine.Controls
+		for i := 0; i < len(args); i += 2 {
+			name, v := args[i], strings.ToLower(args[i+1])
+			switch name {
+			case "budget":
+				n, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimPrefix(v, "$"), ",", ""), 64)
+				if err != nil || !(n >= engine.MinBudget && n <= engine.MaxBudget) {
+					return usage(fmt.Sprintf("the budget must be from %s to %s", usd(engine.MinBudget), usd(engine.MaxBudget)))
+				}
+				want.Budget = n
+			case "risk":
+				if !slices.Contains(engine.RiskLevels, v) {
+					return usage("the risk must be calm, steady or bold")
+				}
+				want.Risk = v
+			case "news":
+				if !slices.Contains(engine.NewsLevels, v) {
+					return usage("the attention to news must be off, guard, balanced or fast")
+				}
+				want.News = v
+			default:
+				return usage(fmt.Sprintf("there is no setting %q: there are budget, risk and news", name))
+			}
+		}
+		cl, s, err := c.connect(ctx)
+		if err != nil {
+			return err
+		}
+		old, x := s.Controls, s.Controls
+		if want.Budget != 0 {
+			x.Budget = want.Budget
+		}
+		if want.Risk != "" {
+			x.Risk = want.Risk
+		}
+		if want.News != "" {
+			x.News = want.News
+		}
+		if x == old {
+			c.line("It is set like that already.")
+			return nil
+		}
+		if x.Budget != old.Budget {
+			c.row("Budget", usd(old.Budget)+" -> "+c.bold(usd(x.Budget)))
+		}
+		if x.Risk != old.Risk {
+			c.row("Risk", old.Risk+" -> "+c.bold(x.Risk))
+		}
+		if x.News != old.News {
+			c.row("News", old.News+" -> "+c.bold(x.News))
+			c.row("", newsMeans[x.News])
+		}
+		if x.Budget != old.Budget || x.Risk != old.Risk {
+			c.means(x)
+		}
+		risky := x.Riskier(old)
+		if risky != "" && s.Mode == bot.Live {
+			if err := c.agree(ctx, *sure, "This allows "+risky+" with real money. Go ahead?", "this allows "+risky+" with real money"); err != nil {
+				return err
+			}
+		}
+		ctx, stop := context.WithTimeout(ctx, answerIn)
+		defer stop()
+		_, err = cl.Set(ctx, x, risky != "" && s.Mode == bot.Live)
+		var refused *client.Refused
+		if errors.As(err, &refused) && refused.Confirm != "" {
+			return ask(refused.Text) // it went live a moment ago
+		}
+		if err != nil {
+			return err
+		}
+		c.line("Done.")
+		return nil
+	}
+}
+
+// after prints what the bot does once a command went through.
+func (c *cli) after(ctx context.Context, cl *client.Client) error {
+	ctx, stop := context.WithTimeout(ctx, answerIn)
+	defer stop()
+	s, err := cl.State(ctx)
+	if err != nil {
+		return err
+	}
+	c.say("%s", bot.Plain(s.Headline, 600))
+	for _, n := range s.Needs {
+		if n.Kind == "clear" {
+			c.say("%s", c.warn("An alarm still waits for you: "+bot.Plain(n.Text, 600)+" When you have checked it, run: wagyubot clear"))
+		}
+	}
+	return nil
+}
+
+func (c *cli) stopCmd(f *flag.FlagSet) func(context.Context, []string) error {
+	sell, sure := f.Bool("sell", false, ""), f.Bool("yes", false, "")
+	return func(ctx context.Context, args []string) error {
+		if err := none(args); err != nil {
+			return err
+		}
+		cl, s, err := c.connect(ctx)
+		if err != nil {
+			return err
+		}
+		if *sell && s.Mode == bot.Live {
+			q := fmt.Sprintf("Sell %.3f HXMR (%s) and close the hedge, with real money?", s.Money.HXMR, usd(s.Money.HXMRUSD))
+			if err := c.agree(ctx, *sure, q, "this sells the HXMR of the real account"); err != nil {
+				return err
+			}
+		}
+		ctx, stop := context.WithTimeout(ctx, answerIn)
+		defer stop()
+		if err := cl.Stop(ctx, *sell); err != nil {
+			return err
+		}
+		if *sell {
+			c.say("Stopped. The bot now sells its HXMR and closes the hedge. To follow it, run: wagyubot status")
+		} else {
+			c.say("Stopped. The orders are down. The HXMR and its hedge stay as they are. To trade again, run: wagyubot start")
+		}
+		return nil
+	}
+}
+
+func (c *cli) startCmd(f *flag.FlagSet) func(context.Context, []string) error {
+	sure := f.Bool("yes", false, "")
+	return func(ctx context.Context, args []string) error {
+		if err := none(args); err != nil {
+			return err
+		}
+		cl, s, err := c.up(ctx)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(s.Limits, func(l bot.Limit) bool { return l.From == engine.You }) {
+			c.say("The bot is not stopped.")
+			return c.after(ctx, cl)
+		}
+		if s.Mode == bot.Live {
+			if err := c.agree(ctx, *sure, "Trade with real money again?", "this trades with real money again"); err != nil {
+				return err
+			}
+		}
+		within, stop := context.WithTimeout(ctx, answerIn)
+		defer stop()
+		if err := cl.Start(within); err != nil {
+			return err
+		}
+		c.line("Started.")
+		return c.after(ctx, cl)
+	}
+}
+
+func (c *cli) clearCmd(f *flag.FlagSet) func(context.Context, []string) error {
+	sure := f.Bool("yes", false, "")
+	return func(ctx context.Context, args []string) error {
+		if err := none(args); err != nil {
+			return err
+		}
+		cl, s, err := c.connect(ctx)
+		if err != nil {
+			return err
+		}
+		waiting := 0
+		for _, n := range s.Needs {
+			if n.Kind == "clear" {
+				c.say("%s", bot.Plain(n.Text, 600))
+				waiting++
+			}
+		}
+		if waiting == 0 {
+			c.line("No alarm waits for you.")
+			return nil
+		}
+		if s.Mode == bot.Live {
+			if err := c.agree(ctx, *sure, "Have you checked this, and may the bot use real money again?", "this ends the alarms of the real account"); err != nil {
+				return err
+			}
+		}
+		within, stop := context.WithTimeout(ctx, answerIn)
+		defer stop()
+		if err := cl.Clear(within); err != nil {
+			return err
+		}
+		c.line("Cleared. The loss limits count from here.")
+		return c.after(ctx, cl)
+	}
+}
+
+var agents = []string{"claude", "codex", "opencode", "off"}
+
+func (c *cli) agentCmd(f *flag.FlagSet) func(context.Context, []string) error {
+	asJSON := f.Bool("json", false, "")
+	return func(ctx context.Context, args []string) error {
+		if len(args) > 1 || len(args) == 1 && !slices.Contains(agents, args[0]) {
+			return usage("choose one of: " + strings.Join(agents, ", "))
+		}
+		cl, s, err := c.connect(ctx)
+		if err != nil {
+			return err
+		}
+		if len(args) == 0 {
+			if *asJSON {
+				return c.printJSON(s.Agent)
+			}
+			now, can := "The bot starts no AI agent by itself.", []string{}
+			for _, h := range s.Agent.Can {
+				can = append(can, h.ID)
+				if h.ID == s.Agent.Wakes {
+					now = "The bot starts " + h.Name + " when something needs judgement, and once a day for a report."
+				}
+			}
+			c.say("%s", now)
+			if len(can) > 0 {
+				c.say("To change it: wagyubot agent %s", strings.Join(append(can, "off"), "|"))
+			} else {
+				c.say("It found none that it can start: claude, codex or opencode.")
+			}
+			return nil
+		}
+		id := args[0]
+		if id == "off" {
+			id = ""
+		}
+		ctx, stop := context.WithTimeout(ctx, answerIn)
+		defer stop()
+		if err := cl.SetHarness(ctx, id); err != nil {
+			return err
+		}
+		if id == "" {
+			c.say("The bot starts no AI agent by itself.")
+			return nil
+		}
+		name := id
+		for _, h := range s.Agent.Can {
+			if h.ID == id {
+				name = h.Name
+			}
+		}
+		c.say("The bot now starts %s when something needs judgement, and once a day for a report. Each run uses your account there.", name)
+		return nil
+	}
+}
+
+// oneByte reads single bytes, so that a buffer never holds what a later read, such
+// as that of a password, should get.
+type oneByte struct{ r io.Reader }
+
+func (o oneByte) Read(p []byte) (int, error) { return o.r.Read(p[:min(len(p), 1)]) }
