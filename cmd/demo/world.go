@@ -287,7 +287,7 @@ func (w *world) limits(ms int64) []bot.Limit {
 	}
 	if w.scene == "badday" {
 		out = append(out, bot.Limit{From: "rule", Kind: bot.KindNoBuying, Since: ms - 40*minute,
-			Text: "The bot lost 1.8% of its budget within a day. It buys no more HXMR until that is a day ago."})
+			Text: "The bot lost 1.8% of its budget within a day. It buys no more HXMR until that is less than 1%."})
 	}
 	slices.SortStableFunc(out, func(a, b bot.Limit) int { return order[a.Kind] - order[b.Kind] })
 	return out
