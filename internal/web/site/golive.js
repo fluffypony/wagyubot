@@ -50,6 +50,7 @@ export function golive(state) {
   /** Runs a command for a button and shows what went wrong under it. */
   async function attempt(button, out, command) {
     const mine = flow;
+    const held = document.activeElement === button;
     button.disabled = true;
     button.setAttribute("aria-busy", "true");
     out.hidden = true;
@@ -60,10 +61,26 @@ export function golive(state) {
     } finally {
       button.disabled = false;
       button.removeAttribute("aria-busy");
+      if (held && button.isConnected && [document.body, dialog].includes(document.activeElement)) button.focus();
     }
   }
 
   const still = (mine) => flow === mine; // the dialog may be closed meanwhile
+
+  // What the bot is asked to do goes on whether or not the dialog is open. So while
+  // it runs, the dialog stays, nothing in it can be pressed, and the button says why.
+  async function commit(button, label, command) {
+    const off = [...dialog.querySelectorAll("button, input")].filter((el) => !el.disabled);
+    for (const el of off) el.disabled = true;
+    const was = button.textContent;
+    button.textContent = label;
+    try {
+      await command();
+    } finally {
+      for (const el of off) el.disabled = false;
+      button.textContent = was;
+    }
+  }
 
   function accountStep() {
     const out = error();
@@ -141,7 +158,7 @@ export function golive(state) {
         attempt(paste, out, async (mine) => {
           const secret = key.value;
           key.value = "";
-          await post("/api/live/key", { address: mine.address, key: secret });
+          await commit(paste, "Checking the key\u2026", () => post("/api/live/key", { address: mine.address, key: secret }));
           done(mine);
         });
       },
@@ -160,9 +177,12 @@ export function golive(state) {
         const accounts = await provider.request({ method: "eth_requestAccounts" });
         const account = accounts.find((a) => a.toLowerCase() === mine.address) || accounts[0];
         const chainId = Number(await provider.request({ method: "eth_chainId" }));
+        if (!still(mine) || !button.isConnected) return; // cancelled, or gone back
         const message = await post("/api/live/approval", { address: mine.address, chainId });
         const signature = await provider.request({ method: "eth_signTypedData_v4", params: [account, JSON.stringify(message)] });
-        await post("/api/live/approve", { signature });
+        // A wallet can take its time. Whoever left meanwhile approves nothing.
+        if (!still(mine) || !button.isConnected) return;
+        await commit(button, "Approving\u2026", () => post("/api/live/approve", { signature }));
         done(mine);
       }));
       return button;
@@ -221,21 +241,28 @@ export function golive(state) {
     const again = h("input", { id: "again", type: "number", inputmode: "numeric", autocomplete: "off", step: "any" });
     again.addEventListener("input", () => (start.disabled = again.valueAsNumber !== flow.budget));
     const cap = RISK[flow.risk].cap * flow.budget;
+    // What is in HXMR already can be more than the bot would buy; then that is at stake.
+    const inHXMR = c.hxmrUsd >= cap + 1
+      ? `${round(c.hxmrUsd)} of it sits in HXMR now, which is a claim on Wagyu. That is more than the bot buys up to. Wagyu holds the Monero.`
+      : `Up to ${round(cap)} of it sits in HXMR, which is a claim on Wagyu. Wagyu holds the Monero.`;
     page("Read this before you start", stepName(4),
       h("ul", { class: "facts" },
-        h("li", null, `On the first day the bot uses a quarter of the budget: ${round(flow.budget / 4)}.`),
+        h("li", null, `On the first day the bot uses a quarter of the budget, ${round(Math.max(flow.budget / 4, MIN_BUDGET))}.`),
         h("li", null, `The most you can lose is the whole balance of this account, now ${money(c.usdc + c.hxmrUsd)}. The loss limits make that unlikely, not impossible.`),
-        h("li", null, `Up to ${round(cap)} of it sits in HXMR, which is a claim on Wagyu. Wagyu holds the Monero.`),
+        h("li", null, inHXMR),
         h("li", null, "Hyperliquid's fees are paid from the profit."),
         h("li", null, "Live trading with this program is new. Start small.")),
       h("form", {
         novalidate: true, onsubmit: (e) => {
           e.preventDefault();
           attempt(start, out, async (mine) => {
-            const now = state().controls;
-            // The risk is a setting of its own; the budget goes with the start.
-            if (now.risk !== mine.risk) await post("/api/set", { ...now, risk: mine.risk, confirm: true });
-            send(await post("/api/live/start", { budget: mine.budget }));
+            await commit(start, "Starting\u2026", async () => {
+              const now = state().controls;
+              // The risk is a setting of its own; the budget goes with the start. It is
+              // still paper money, so the bot asks for no second yes.
+              if (now.risk !== mine.risk) await post("/api/set", { ...now, risk: mine.risk, confirm: false });
+              send(await post("/api/live/start", { budget: mine.budget }));
+            });
             if (!still(mine)) return;
             close();
             toast("The bot now trades with real money.");

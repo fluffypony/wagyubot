@@ -14,10 +14,12 @@ const PARTS = [
 export function balance() {
   return (state) => {
     bars(state.money);
-    holdings(state.money, state.mode);
+    holdings(state.money, state.mode, state.market.xmr);
     meters(state.money);
-    const worst = state.money.cap;
-    text($("worst"), `If HXMR became worthless, you would lose up to ${round(worst)}.`);
+    // What it holds now can be more than it may buy: after a lower budget, or a stop.
+    const { cap, hxmrUsd } = state.money;
+    const over = hxmrUsd >= cap + 1 ? " That is what it holds now, more than it may buy." : "";
+    text($("worst"), `If HXMR became worthless, you would lose up to ${round(Math.max(cap, hxmrUsd))}.${over}`);
   };
 }
 
@@ -48,7 +50,7 @@ function bars(m) {
   );
 }
 
-function holdings(m, mode) {
+function holdings(m, mode, xmr) {
   const bare = Math.abs(m.bare);
   const rows = [
     ["USDC", money(m.usdc)],
@@ -56,7 +58,8 @@ function holdings(m, mode) {
     ["Hedge", m.perp ? `${m.perp < 0 ? "Short" : "Long"} ${coins(Math.abs(m.perp))} XMR` : "None"],
     ["Exposed to the Monero price", bare < 0.5 ? money(0) : `${money(bare)} ${m.bare > 0 ? "long" : "short"}`],
   ];
-  if (m.perp && m.room > 0) rows.push(["Hedge closes by force if Monero", `${m.perp < 0 ? "rises" : "falls"} ${Math.round(m.room * 100)}%`]);
+  // Behind a hedge too small to trade stands all the margin, and the figure says nothing.
+  if (Math.abs(m.perp) * xmr >= 10 && m.room > 0) rows.push(["Hedge closes by force if Monero", `${m.perp < 0 ? "rises" : "falls"} ${Math.round(m.room * 100)}%`]);
   if (mode === "live" && m.account) rows.push(["Account", `${m.account.slice(0, 6)}\u2026${m.account.slice(-4)}`]);
   if (!changed("holdings", rows)) return;
   $("holdings").replaceChildren(...rows.map(([name, value]) => h("div", null, h("dt", null, name), h("dd", null, value))));
