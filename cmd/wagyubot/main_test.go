@@ -579,3 +579,28 @@ func TestText(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// The address that opens the dashboard holds a one-time code, which other users must
+// not find in the list of processes.
+func TestTheCodeIsNoArgument(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only macOS can take the address on standard input")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\necho \"$*\" > " + bin + "/args\ncat > " + bin + "/input\n"
+	for _, name := range []string{"open", "osascript"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+":/bin:/usr/bin")
+	address := "http://127.0.0.1:11193/#code=0123456789abcdef"
+	if err := openBrowser(address); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(filepath.Join(bin, "args"))
+	input, _ := os.ReadFile(filepath.Join(bin, "input"))
+	if strings.Contains(string(args), "0123456789abcdef") || string(input) != "open location \""+address+"\"\n" {
+		t.Fatalf("arguments %q, input %q", args, input)
+	}
+}

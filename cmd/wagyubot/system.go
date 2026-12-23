@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -102,11 +103,18 @@ func lastLines(path string, n int) string {
 }
 
 // openBrowser shows an address to the person. Tests replace it.
+//
+// The address carries a one-time code, and other users of the computer can read the
+// arguments of a program. So on macOS it goes to osascript on its standard input,
+// and reaches the browser as an event. On Linux it cannot be kept out of the
+// browser's arguments, so there the bot serves only our own user. On Windows a
+// normal user cannot read the arguments of another user's program.
 var openBrowser = func(url string) error {
 	cmd := exec.Command("xdg-open", url)
 	switch runtime.GOOS {
 	case "darwin":
-		cmd = exec.Command("open", url)
+		cmd = exec.Command("osascript")
+		cmd.Stdin = strings.NewReader("open location " + strconv.Quote(url) + "\n")
 	case "windows":
 		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
 	}
