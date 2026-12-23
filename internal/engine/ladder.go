@@ -1,0 +1,109 @@
+package engine
+
+import (
+	"math"
+
+	"github.com/fluffypony/wagyubot/internal/market"
+	"github.com/fluffypony/wagyubot/internal/strategy"
+)
+
+// The edge ladder answers one question all day: how far from the price must an
+// order stand to pay, after this user's fees and delay, in the market as it is now?
+// Every rung is a paper account that trades the same strategy at its own distance.
+// The user's account follows the rung that does best, one step at a time, and
+// stops quoting when no rung pays.
+
+// Rung is one distance and what it earned.
+type Rung struct {
+	Edge   float64 `json:"edge"`   // swings
+	Prior  float64 `json:"prior"`  // bps of budget a day, from the 30 days before release
+	Sum    float64 `json:"sum"`    // bps earned here, recent hours count most
+	Weight float64 `json:"weight"` // days behind Sum
+	Equity float64 `json:"equity"` // at the last full hour
+}
+
+// Pay is the best estimate of what the rung earns, in bps of budget a day.
+func (r Rung) Pay() float64 { return (r.Prior*priorDays + r.Sum) / (priorDays + r.Weight) }
+
+const (
+	// priorDays is how much the history before release counts.
+	priorDays = 3
+	// ladderHalf is the memory of the ladder in hours.
+	ladderHalf = 72
+	// better is how many bps a day another rung must promise before we move.
+	better = 4
+)
+
+// Rungs are the distances we try.
+var Rungs = []Rung{
+	{Edge: 3.5, Prior: 60}, {Edge: 5, Prior: 65}, {Edge: 7, Prior: 65}, {Edge: 10, Prior: 55}, {Edge: 14, Prior: 40}, {Edge: 20, Prior: 25},
+}
+
+// Ladder is the set of rungs and the one in use.
+type Ladder struct {
+	Rungs []Rung `json:"rungs"`
+	At    int    `json:"at"`
+	Rest  bool   `json:"rest"` // no rung pays
+
+	traders []*Trader
+	hour    int64
+}
+
+// NewLadder starts one paper account per rung.
+func NewLadder(p strategy.Params, open func(name string, p strategy.Params) *Trader) *Ladder {
+	l := &Ladder{Rungs: append([]Rung(nil), Rungs...)}
+	for i, r := range l.Rungs {
+		q := p
+		q.Edge = r.Edge
+		l.traders = append(l.traders, open("rung", q))
+		l.Rungs[i].Equity = q.Budget
+		if math.Abs(r.Edge-p.Edge) < math.Abs(l.Rungs[l.At].Edge-p.Edge) {
+			l.At = i
+		}
+	}
+	return l
+}
+
+// Step books each full hour and moves at most one rung. It reports whether
+// anything changed.
+func (l *Ladder) Step(now int64, m *market.Market) bool {
+	h := now / 3_600_000
+	if h == l.hour || m.Problem() != "" {
+		return false
+	}
+	first := l.hour == 0
+	l.hour = h
+	fade := math.Exp2(-1.0 / ladderHalf)
+	for i := range l.Rungs {
+		r, t := &l.Rungs[i], l.traders[i]
+		eq := t.Equity(m)
+		if !first {
+			r.Sum = r.Sum*fade + (eq-r.Equity)/t.Params.Budget*1e4
+			r.Weight = r.Weight*fade + 1.0/24
+		}
+		r.Equity = eq
+	}
+	if first {
+		return false
+	}
+	best := 0
+	for i, r := range l.Rungs {
+		if r.Pay() > l.Rungs[best].Pay() {
+			best = i
+		}
+	}
+	at, rest := l.At, l.Rest
+	if l.Rungs[best].Pay() > l.Rungs[at].Pay()+better {
+		if best > at {
+			l.At++
+		} else {
+			l.At--
+		}
+	}
+	// Start again only when a rung clearly pays, so that we do not flap.
+	l.Rest = l.Rungs[best].Pay() < map[bool]float64{true: better, false: 0}[l.Rest]
+	return at != l.At || rest != l.Rest
+}
+
+// Edge is the distance to use now, in swings.
+func (l *Ladder) Edge() float64 { return l.Rungs[l.At].Edge }

@@ -1,0 +1,251 @@
+package engine
+
+import (
+	"math"
+	"math/rand/v2"
+	"testing"
+
+	"github.com/fluffypony/wagyubot/internal/core"
+	"github.com/fluffypony/wagyubot/internal/hl"
+	"github.com/fluffypony/wagyubot/internal/paper"
+	"github.com/fluffypony/wagyubot/internal/strategy"
+)
+
+var grids = strategy.Grids{
+	Spot: hl.Market{Coin: core.HXMR, SzDecimals: 5, Spot: true},
+	Perp: hl.Market{Coin: core.XMR, SzDecimals: 3},
+}
+
+func account(name string, id byte, p strategy.Params) *Trader {
+	return NewTrader(name, id, p, paper.New(p.Budget, core.BaseFees, 400), grids)
+}
+
+// world drives an engine with a random but repeatable market: a wandering price, a
+// premium that swings and returns, and takers that sweep the book.
+type world struct {
+	r          *rand.Rand
+	e          *Engine
+	now        int64
+	perp, prem float64
+	id         int64
+}
+
+func newWorld(seed uint64, traders ...*Trader) *world {
+	w := &world{r: rand.New(rand.NewPCG(seed, 7)), e: New(), now: 1_800_000_000_000, perp: 350}
+	w.e.Market.Seed(0)
+	w.e.Traders = traders
+	return w
+}
+
+func (w *world) book(mid, half float64) core.Book {
+	b := core.Book{Time: w.now - 200}
+	for i := range 6 {
+		d := half * math.Pow(1.7, float64(i)) / 1e4
+		b.Bids = append(b.Bids, core.Level{Px: grids.Spot.RoundPx(mid*(1-d), true), Sz: 1 + w.r.Float64()*3})
+		b.Asks = append(b.Asks, core.Level{Px: grids.Spot.RoundPx(mid*(1+d), false), Sz: 1 + w.r.Float64()*3})
+	}
+	return b
+}
+
+func (w *world) second(step func()) {
+	w.now += 1000
+	w.perp *= 1 + w.r.NormFloat64()*1e-4
+	w.prem = w.prem*0.995 + w.r.NormFloat64()*2
+	mid := w.perp * (1 + w.prem/1e4)
+	w.e.Apply(w.now, []core.Event{core.BookEvent{Coin: core.XMR, Book: w.book(w.perp, 1)}})
+	w.e.Apply(w.now+100, []core.Event{core.BookEvent{Coin: core.HXMR, Book: w.book(mid, 6)}})
+	if w.now/1000%600 == 0 {
+		w.e.Apply(w.now+150, []core.Event{core.CtxEvent{Coin: core.XMR, Funding: 1.25e-5, Oracle: w.perp}})
+	}
+	if w.r.IntN(20) == 0 { // a taker sweeps some distance into the book
+		side := core.Side(1 - 2*w.r.IntN(2))
+		w.id++
+		px := grids.Spot.RoundPx(mid*(1+side.F()*w.r.ExpFloat64()*30/1e4), side == core.Buy)
+		w.e.Apply(w.now+200, []core.Event{core.TradeEvent{Coin: core.HXMR, Time: w.now, Side: side, Px: px, Sz: w.r.ExpFloat64(), ID: w.id}})
+	}
+	w.e.Apply(w.now+300, []core.Event{core.TickEvent{}})
+	if step != nil {
+		step()
+	}
+}
+
+func (w *world) run(seconds int, step func()) {
+	for range seconds {
+		w.second(step)
+	}
+}
+
+func TestLedgerExplainsEveryCent(t *testing.T) {
+	p := Steady
+	p.Edge = 3
+	tr := account("main", 1, p)
+	w := newWorld(1, tr)
+	w.run(6*3600, func() {
+		if d := tr.Equity(w.e.Market) - p.Budget - tr.Ledger.Total(); w.e.Market.Problem() == "" && math.Abs(d) > 1e-6 {
+			t.Fatalf("the parts miss the profit by %g", d)
+		}
+	})
+	if tr.Ledger.Fills < 20 || tr.Ledger.Hedges < 5 || tr.Ledger.Funding == 0 {
+		t.Fatalf("too little happened to prove anything: %+v", tr.Ledger)
+	}
+}
+
+func TestSameInputSameResult(t *testing.T) {
+	run := func() (float64, Ledger) {
+		tr := account("main", 1, Steady)
+		w := newWorld(2, tr)
+		w.run(3*3600, nil)
+		return tr.Equity(w.e.Market), tr.Ledger
+	}
+	e1, l1 := run()
+	e2, l2 := run()
+	if e1 != e2 || l1 != l2 {
+		t.Fatalf("two runs differ: %v %v", e1, e2)
+	}
+}
+
+func TestExposureStaysSmall(t *testing.T) {
+	p := Steady
+	p.Edge = 3
+	tr := account("main", 1, p)
+	w := newWorld(3, tr)
+	over, side := 0, false // seconds outside the band, and on which side
+	w.run(6*3600, func() {
+		bal := tr.Venue.Balance()
+		if held := bal.HXMR * w.e.Market.Fair(); held > p.Cap*p.Budget*1.1 {
+			t.Fatalf("holds %.0f USD of HXMR, the cap is %.0f", held, p.Cap*p.Budget)
+		}
+		if math.Abs(bal.Delta())*w.perp > p.Band*p.Budget*1.2 && side == (bal.Delta() > 0) {
+			over++
+		} else {
+			over, side = 0, bal.Delta() > 0
+		}
+		if over > 20 { // 15 s of patience, plus the way there and back
+			t.Fatalf("exposed to the Monero price for %d s: %+v", over, bal)
+		}
+	})
+}
+
+func TestQuotesGoWhenDataIsStale(t *testing.T) {
+	tr := account("main", 1, Steady)
+	w := newWorld(4, tr)
+	w.run(1200, nil)
+	if len(tr.Venue.Open()) == 0 {
+		t.Fatal("no quotes in a healthy market")
+	}
+	for range 10 { // only the clock goes on
+		w.now += 1000
+		w.e.Apply(w.now, []core.Event{core.TickEvent{}})
+	}
+	if open := tr.Venue.Open(); len(open) != 0 {
+		t.Fatalf("still quoting blind: %+v", open)
+	}
+}
+
+func TestHoldsApplyToSupervisedTradersAndEnd(t *testing.T) {
+	main, alone := account("main", 1, Steady), account("alone", 2, Steady)
+	main.Supervised = true
+	w := newWorld(5, main, alone)
+	w.run(1200, nil)
+	w.e.Holds = []Hold{{From: "agent", Limits: strategy.Limits{Pause: true}, Until: w.now + 60_000}}
+	w.run(10, nil)
+	quotes := func(t *Trader) (n int) {
+		for _, o := range t.Venue.Open() {
+			if o.Coin == core.HXMR {
+				n++
+			}
+		}
+		return
+	}
+	if quotes(main) != 0 || quotes(alone) == 0 {
+		t.Fatalf("main has %d quotes, the trader without agent %d", quotes(main), quotes(alone))
+	}
+	w.run(70, nil)
+	if quotes(main) == 0 || len(w.e.Holds) != 0 {
+		t.Fatal("the hold did not end")
+	}
+}
+
+func TestExitSellsEverything(t *testing.T) {
+	for _, exit := range []strategy.Exit{strategy.Orderly, strategy.Urgent} {
+		p := Steady
+		p.Edge = 3
+		tr := account("main", 1, p)
+		tr.Supervised = true
+		w := newWorld(6, tr)
+		for i := 0; tr.Venue.Balance().HXMR*350 < 100 && i < 100; i++ {
+			w.run(600, nil)
+		}
+		if tr.Venue.Balance().HXMR == 0 {
+			t.Fatal("never bought anything")
+		}
+		w.e.Holds = []Hold{{From: "you", Limits: strategy.Limits{Exit: exit}}}
+		limit := map[strategy.Exit]int{strategy.Orderly: 1500, strategy.Urgent: 30}[exit]
+		w.run(limit, nil)
+		if b := tr.Venue.Balance(); b.HXMR*350 > 10 || math.Abs(b.Perp)*350 > 12 {
+			t.Fatalf("exit %d left %+v", exit, b)
+		}
+	}
+}
+
+// An account that used up its actions must slow down, not stop and not break the quota.
+func TestLowQuota(t *testing.T) {
+	p := Steady
+	p.TolIn, p.TolOut = 0.01, 0.01 // wants to send a change on every move
+	tr := account("main", 1, p)
+	w := newWorld(7, tr)
+	fills := 0
+	w.run(12*3600, func() {
+		if q := tr.Venue.Quota(); q < 0 && q < -int64(w.now-1_800_000_000_000)/slowly {
+			t.Fatalf("quota %d", q)
+		}
+		fills = tr.Ledger.Fills
+	})
+	if tr.tol <= 1 {
+		t.Fatal("the governor did nothing")
+	}
+	if fills == 0 {
+		t.Fatal("no fills")
+	}
+}
+
+func TestLadder(t *testing.T) {
+	w := newWorld(8)
+	w.run(1200, nil)
+	l := NewLadder(Steady, func(name string, p strategy.Params) *Trader { return account(name, 9, p) })
+	if l.Edge() != Steady.Edge {
+		t.Fatalf("starts at %v", l.Edge())
+	}
+	earn := func(hours int, bps func(rung int) float64) {
+		for range hours {
+			w.now += 3_600_000
+			for i, tr := range l.traders {
+				v := tr.Venue.(*paper.Account)
+				v.Bal.USDC += bps(i) / 1e4 * Steady.Budget
+			}
+			before := l.At
+			l.Step(w.now, w.e.Market)
+			if d := l.At - before; d > 1 || d < -1 {
+				t.Fatalf("jumped from rung %d to %d", before, l.At)
+			}
+		}
+	}
+	earn(1, func(int) float64 { return 0 })
+	earn(24*4, func(i int) float64 { // only the widest rung pays
+		if i == len(l.Rungs)-1 {
+			return 5
+		}
+		return -5
+	})
+	if l.At != len(l.Rungs)-1 || l.Rest {
+		t.Fatalf("at rung %d, rest %v: %+v", l.At, l.Rest, l.Rungs)
+	}
+	earn(24*4, func(int) float64 { return -8 })
+	if !l.Rest {
+		t.Fatalf("keeps trading although nothing pays: %+v", l.Rungs)
+	}
+	earn(24*6, func(i int) float64 { return 6 })
+	if l.Rest {
+		t.Fatalf("never comes back: %+v", l.Rungs)
+	}
+}

@@ -1,0 +1,284 @@
+package engine
+
+import (
+	"cmp"
+	"encoding/binary"
+	"encoding/hex"
+	"math"
+	"slices"
+	"strings"
+
+	"github.com/fluffypony/wagyubot/internal/core"
+	"github.com/fluffypony/wagyubot/internal/market"
+	"github.com/fluffypony/wagyubot/internal/strategy"
+)
+
+// Venue executes orders, on paper or for real.
+type Venue interface {
+	// Submit asks for changes. What came of them arrives later through Handle.
+	Submit(now int64, acts []core.Action)
+	// Handle shows the venue one event and returns what happened to our account.
+	Handle(now int64, ev core.Event) []core.Event
+	Open() []core.Order
+	Balance() core.Balance
+	Rates() core.Fees
+	// Quota is how many more actions the exchange will take from us.
+	Quota() int64
+	// FundingPaid is the funding received since the start, in USD.
+	FundingPaid() float64
+}
+
+const (
+	// patience is how long a hedge may rest before we pay to get it done.
+	patience = 15_000
+	// rush: exposure beyond this many bands is hedged at once.
+	rush = 2.5
+	// reserve is the part of the action quota kept for hedges and exits.
+	reserve = 500
+	// slowly: an account without quota may still send one action in this time, ms.
+	slowly = 10_000
+)
+
+// Trader runs the strategy on one account.
+type Trader struct {
+	Name   string
+	Params strategy.Params
+	Venue  Venue
+	Ledger Ledger
+	Quotes strategy.Quotes // the thinking behind the current orders
+	// Supervised traders follow the limits that the agent and the news set.
+	Supervised bool
+
+	grids strategy.Grids
+	id    byte
+	seq   uint64
+
+	hedgeSince, exitSince int64
+	funding               float64
+
+	tol     float64 // tolerance multiplier, grows when actions run short
+	tolAt   int64
+	slowAt  int64   // last quote action while the quota was low
+	sent    [60]int // actions per minute of the last hour
+	minute  int64
+	balance core.Balance
+}
+
+// NewTrader returns a trader. id keeps the order IDs of traders apart.
+func NewTrader(name string, id byte, p strategy.Params, v Venue, g strategy.Grids) *Trader {
+	return &Trader{Name: name, id: id, Params: p, Venue: v, grids: g, tol: 1, balance: v.Balance()}
+}
+
+// Equity is what the account is worth now.
+func (t *Trader) Equity(m *market.Market) float64 {
+	return t.Venue.Balance().Equity(m.Fair(), m.Price())
+}
+
+// Handle shows an event to the account and books the results. It returns our fills.
+func (t *Trader) Handle(now int64, m *market.Market, ev core.Event) []core.Fill {
+	t.Ledger.Mark(t.balance, m.Fair(), m.Price())
+	var fills []core.Fill
+	for _, r := range t.Venue.Handle(now, ev) {
+		if f, ok := r.(core.FillEvent); ok {
+			t.Ledger.Fill(f.Fill)
+			fills = append(fills, f.Fill)
+		}
+	}
+	t.balance = t.Venue.Balance()
+	if paid := t.Venue.FundingPaid(); paid != t.funding {
+		t.Ledger.Funding += paid - t.funding
+		t.funding = paid
+	}
+	return fills
+}
+
+// change is an action and how much it matters, for when we cannot send them all.
+type change struct {
+	core.Action
+	rank float64
+}
+
+const (
+	rankHedge  = 1e6 // hedges and exits
+	rankCancel = 1e3
+	rankPlace  = -1e3
+)
+
+// Decide compares the orders we want with the orders we have and sends the difference.
+func (t *Trader) Decide(now int64, m *market.Market, lim strategy.Limits) {
+	t.governor(now)
+	open := t.Venue.Open()
+	bal := t.Venue.Balance()
+	var out []change
+
+	if m.Problem() != "" { // blind: take every quote down and touch nothing else
+		for _, o := range open {
+			if !o.Busy && o.Tif == core.PostOnly {
+				out = append(out, change{core.Action{Cancel: o.Cloid}, rankCancel})
+			}
+		}
+		t.send(now, out)
+		return
+	}
+	t.Quotes = strategy.Want(m, bal, t.Venue.Rates(), t.grids, t.Params, lim)
+	want := t.Quotes.Orders
+
+	quotesOpen := false
+	for _, o := range open {
+		quotesOpen = quotesOpen || o.Slot != "h" && o.Slot != "x"
+	}
+	if lim.Exit == strategy.Stay {
+		t.exitSince = 0
+	} else {
+		if t.exitSince == 0 {
+			t.exitSince = now
+		}
+		if !quotesOpen { // resting offers hold the HXMR until they are gone
+			if o := strategy.Sell(m, bal, t.grids, lim.Exit, now-t.exitSince); o != nil {
+				want = append(want, *o)
+			}
+		}
+	}
+	if o := t.hedge(now, m, bal, lim); o != nil {
+		want = append(want, *o)
+	}
+
+	for i := range want {
+		w := &want[i]
+		urgent := 0.0
+		if w.Slot == "h" || w.Slot == "x" {
+			urgent = rankHedge
+		}
+		have := find(open, w.Slot)
+		switch {
+		case have == nil:
+			w.Cloid = t.cloid(w.Slot)
+			out = append(out, change{core.Action{Place: w}, urgent + rankPlace})
+		case have.Busy:
+		case have.Side != w.Side || w.Tif == core.Taker:
+			// The new one follows when this one is gone.
+			out = append(out, change{core.Action{Cancel: have.Cloid}, urgent + rankCancel})
+		default:
+			if off, generous := t.off(have, w); off {
+				w.Cloid = have.Cloid
+				out = append(out, change{core.Action{Modify: w}, urgent + generous})
+			}
+		}
+	}
+	for _, o := range open {
+		if find(want, o.Slot) == nil && !o.Busy {
+			out = append(out, change{core.Action{Cancel: o.Cloid}, rankCancel})
+		}
+	}
+	t.send(now, out)
+}
+
+// off reports whether an order is far enough from what we want to spend an action on
+// it, and by how many bps it offers more than we want to give.
+func (t *Trader) off(have, want *core.Order) (bool, float64) {
+	generous := core.Bps(have.Px/want.Px-1) * have.Side.F()
+	switch want.Slot {
+	case "h":
+		return math.Abs(generous) > 1 || math.Abs(have.Sz/want.Sz-1) > 0.1, generous
+	case "x":
+		return math.Abs(generous) > 5, generous
+	}
+	unit := t.Quotes.Swing * t.tol
+	return generous > t.Params.TolIn*unit || generous < -t.Params.TolOut*unit ||
+		have.Sz < 0.5*want.Sz || have.Sz > 1.3*want.Sz, generous
+}
+
+func find(orders []core.Order, slot string) *core.Order {
+	for i := range orders {
+		if orders[i].Slot == slot {
+			return &orders[i]
+		}
+	}
+	return nil
+}
+
+// hedge first tries to rest, which is cheaper, and then takes.
+func (t *Trader) hedge(now int64, m *market.Market, bal core.Balance, lim strategy.Limits) *core.Order {
+	o := strategy.Hedge(m, bal, t.grids, t.Params, lim, false)
+	if o == nil {
+		t.hedgeSince = 0
+		return nil
+	}
+	if t.hedgeSince == 0 {
+		t.hedgeSince = now
+	}
+	far := math.Abs(strategy.Exposure(m, bal, t.Params, lim))*m.Price() > rush*t.Params.Band*t.Params.Budget
+	if far || lim.Exit == strategy.Urgent || now-t.hedgeSince > patience {
+		return strategy.Hedge(m, bal, t.grids, t.Params, lim, true)
+	}
+	return o
+}
+
+// governor makes the trader less fussy about its prices when it uses more actions
+// than the exchange gives it, and fussy again when there is room.
+func (t *Trader) governor(now int64) {
+	if min := now / 60_000; min != t.minute {
+		for i := t.minute + 1; i <= min && i < t.minute+61; i++ {
+			t.sent[i%60] = 0
+		}
+		t.minute = min
+	}
+	if now-t.tolAt < 60_000 {
+		return
+	}
+	t.tolAt = now
+	used := 0
+	for _, n := range t.sent {
+		used += n
+	}
+	// Spread what is left over two days; trading earns more on the way.
+	perHour := float64(max(t.Venue.Quota()-reserve, 0)) / 48
+	if float64(used) > perHour {
+		t.tol = math.Min(t.tol*1.05, 4)
+	} else {
+		t.tol = math.Max(t.tol*0.97, 1)
+	}
+}
+
+func (t *Trader) send(now int64, out []change) {
+	left := t.Venue.Quota()
+	if left < reserve { // few actions left: the important ones first, the others one at a time
+		slices.SortStableFunc(out, func(a, b change) int { return cmp.Compare(b.rank, a.rank) })
+		n := 0
+		for n < len(out) && out[n].rank >= rankHedge/2 && int64(n) < left {
+			n++
+		}
+		if n < len(out) && now-t.slowAt >= slowly {
+			t.slowAt = now
+			n++
+		}
+		out = out[:n]
+	}
+	if len(out) == 0 {
+		return
+	}
+	acts := make([]core.Action, len(out))
+	for i, c := range out {
+		acts[i] = c.Action
+	}
+	t.sent[t.minute%60] += len(acts)
+	t.Venue.Submit(now, acts)
+}
+
+// cloidPrefix marks our orders ("wgyb"), so that after a restart we find the ones we left behind.
+const cloidPrefix = "0x77677962"
+
+func (t *Trader) cloid(slot string) string {
+	t.seq++
+	var b [12]byte
+	b[0] = t.id
+	copy(b[1:4], slot)
+	binary.BigEndian.PutUint64(b[4:], t.seq)
+	return cloidPrefix + hex.EncodeToString(b[:])
+}
+
+// Ours reports whether an order ID was made by WagyuBot.
+func Ours(cloid string) bool { return strings.HasPrefix(cloid, cloidPrefix) }
+
+// Tolerance is how much the governor has relaxed our prices, 1 when not at all.
+func (t *Trader) Tolerance() float64 { return t.tol }
