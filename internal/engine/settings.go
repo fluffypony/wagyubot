@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/fluffypony/wagyubot/internal/risk"
 	"github.com/fluffypony/wagyubot/internal/strategy"
@@ -46,18 +47,24 @@ func (c Controls) Check() error {
 	return nil
 }
 
-// Riskier names the first way in which these controls allow more than old does, or
-// "". An agent may only make changes that return "".
+// Riskier names every way in which these controls allow more than old does, or "",
+// so that whoever agrees knows all of it. An agent may only make changes that return
+// "".
 func (c Controls) Riskier(old Controls) string {
-	switch {
-	case c.Budget > old.Budget:
-		return "a larger budget"
-	case slices.Index(RiskLevels, c.Risk) > slices.Index(RiskLevels, old.Risk):
-		return "more risk"
-	case slices.Index(NewsLevels, c.News) < slices.Index(NewsLevels, old.News):
-		return "less attention to news"
+	var more []string
+	if c.Budget > old.Budget {
+		more = append(more, "a larger budget")
 	}
-	return ""
+	if slices.Index(RiskLevels, c.Risk) > slices.Index(RiskLevels, old.Risk) {
+		more = append(more, "more risk")
+	}
+	if slices.Index(NewsLevels, c.News) < slices.Index(NewsLevels, old.News) {
+		more = append(more, "less attention to news")
+	}
+	if n := len(more); n > 1 {
+		return strings.Join(more[:n-1], ", ") + " and " + more[n-1]
+	}
+	return strings.Join(more, "")
 }
 
 // Steady is the default way to trade.
