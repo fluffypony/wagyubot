@@ -93,6 +93,7 @@ type memory struct {
 	Reported  string           `json:"reported"` // the day of the last daily report
 	Stories   map[string]int64 `json:"stories"`  // what the bot reacted to and how, and when
 
+	Thinned   int64            `json:"thinned"`  // the day on which old history was last removed
 	Market market.Memory   `json:"market"`
 	Ladder engine.Ladder   `json:"ladder"`
 	Fees   core.Fees       `json:"fees"`
@@ -506,8 +507,8 @@ func (b *Bot) everyMinute(now int64) {
 			b.mem.Reported = t.Format(time.DateOnly)
 		}
 	}
-	b.save()
-	if now/minute%(24*60) == 0 {
+	if d := now / day; d != b.mem.Thinned {
+		b.mem.Thinned = d
 		b.store.Thin(now)
 	}
 }
