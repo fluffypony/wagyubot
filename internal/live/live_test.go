@@ -59,12 +59,14 @@ func start(t *testing.T, seed uint64, p strategy.Params, prepare func(*fakehl.Ex
 		}
 	}
 	g := strategy.Grids{Spot: x.Spot, Perp: x.Perp}
-	r.wire = NewWire(ctx, hl.NewClient(x.URL), key, user, g, engine.Ours, post)
+	mark := engine.LiveMark([]byte("test"))
+	r.wire = NewWire(ctx, hl.NewClient(x.URL), key, user, g, mark, post)
 	r.acc = New(r.wire, time.Now().UnixMilli())
 	r.e = engine.New()
 	r.e.Live = true
 	r.e.Market.Recall(market.Memory{Slow: 0, Variance: 4, Samples: 180})
 	r.main = engine.NewTrader("main", 1, p, r.acc, g)
+	r.main.Mark = mark
 	r.main.StartAt(uint64(time.Now().UnixMicro()))
 	r.main.Supervised = true
 	r.e.Main, r.e.Traders = r.main, []*engine.Trader{r.main}
@@ -118,11 +120,16 @@ func (r *rig) same(what string) {
 
 func (r *rig) explained() {
 	r.t.Helper()
-	profit, _ := r.main.Score.Profit(r.main.Equity(r.e.Market), r.e.Market.Price())
+	profit := r.main.Score.Profit(r.main.Equity(r.e.Market))
 	if d := profit - r.main.Ledger.Total(); math.Abs(d) > 0.01 {
 		r.t.Fatalf("the ledger misses %.4f USD of the profit %.4f: %+v", d, profit, r.main.Ledger)
 	}
 }
+
+// mostHXMR: a change of an order sets its full size again. When part of the order was
+// filled while the change was on its way, that part comes on top. So the cap of 400
+// can be passed by one order of 150, until the next decision takes it back.
+const mostHXMR = (400 + 150) * 1.02
 
 func eager() strategy.Params {
 	p := engine.Steady
@@ -150,7 +157,7 @@ func TestLiveOnACalmExchange(t *testing.T) {
 			t.Fatalf("orders left: %+v", a.Orders)
 		}
 	})
-	if limit := 400 * 1.02; r.x.MaxHXMR > limit {
+	if r.x.MaxHXMR > mostHXMR {
 		t.Fatalf("held %.0f USD of HXMR, the cap is 400", r.x.MaxHXMR)
 	}
 	t.Logf("%d fills, %d hedges, actions %v, equity %.2f", r.main.Ledger.Fills, r.main.Ledger.Hedges, r.x.Actions, r.main.Equity(r.e.Market))
@@ -164,7 +171,7 @@ func TestLiveRestart(t *testing.T) {
 		before = time.Now().UnixMilli() - 1000
 		a.HXMR = 0.5
 		id := func(slot byte, n string) string {
-			return "0x7767796201" + string("0123456789abcdef"[slot>>4]) + string("0123456789abcdef"[slot&15]) + "0000" + n
+			return engine.LiveMark([]byte("test")) + "01" + string("0123456789abcdef"[slot>>4]) + string("0123456789abcdef"[slot&15]) + "0000" + n
 		}
 		a.Orders = []*fakehl.Order{
 			{Oid: 1, Cloid: id('b', "0000000000000001"), Coin: core.HXMR, Side: core.Buy, Px: 351, Sz: 0.2, Orig: 0.2}, // will fill at once
@@ -245,8 +252,7 @@ func TestLiveInChaos(t *testing.T) {
 				t.Fatalf("orders left: %+v", a.Orders)
 			}
 		})
-		// One fill that we did not know about can push past the cap by one order.
-		if limit := (400 + 150) * 1.02; r.x.MaxHXMR > limit {
+		if r.x.MaxHXMR > mostHXMR {
 			t.Fatalf("held %.0f USD of HXMR, the cap is 400", r.x.MaxHXMR)
 		}
 		t.Logf("seed %d: %d fills, %d hedges, %d resyncs, actions %v, most HXMR %.0f USD", seed, r.main.Ledger.Fills, r.main.Ledger.Hedges, r.acc.Resyncs, r.x.Actions, r.x.MaxHXMR)

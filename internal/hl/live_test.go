@@ -29,19 +29,13 @@ func TestServerRecoversOurAddress(t *testing.T) {
 	refs := []CancelRef{{eth.Asset, o.Cloid}, {eth.Asset, "0x57420000000000000000000000000002"}}
 
 	for name, call := range map[string]func() error{
-		"place":          func() error { _, err := x.Place(ctx, []Order{o, noCloid}); return err },
-		"modify":         func() error { _, err := x.Modify(ctx, []Order{o}); return err },
-		"cancel":         func() error { _, err := x.Cancel(ctx, refs); return err },
-		"schedule":       func() error { return x.ScheduleCancel(ctx, time.Now().Add(time.Minute)) },
-		"unschedule":     func() error { return x.ScheduleCancel(ctx, time.Time{}) },
-		"leverage":       func() error { return x.SetLeverage(ctx, eth, 3) },
-		"unified":        func() error { return x.UseUnifiedAccount(ctx) },
-		"presigned soon": func() error { s, _ := x.PresignCancel(refs, time.Now()); _, err := x.c.Send(ctx, s); return err },
-		"presigned +12h": func() error {
-			s, _ := x.PresignCancel(refs, time.Now().Add(12*time.Hour))
-			_, err := x.c.Send(ctx, s)
-			return err
-		},
+		"place":      func() error { _, err := x.Place(ctx, []Order{o, noCloid}); return err },
+		"modify":     func() error { _, err := x.Modify(ctx, []Order{o}); return err },
+		"cancel":     func() error { _, err := x.Cancel(ctx, refs); return err },
+		"schedule":   func() error { return x.ScheduleCancel(ctx, time.Now().Add(time.Minute)) },
+		"unschedule": func() error { return x.ScheduleCancel(ctx, time.Time{}) },
+		"leverage":   func() error { return x.SetLeverage(ctx, eth, 3) },
+		"unified":    func() error { return x.UseUnifiedAccount(ctx) },
 	} {
 		err := call()
 		if err == nil {

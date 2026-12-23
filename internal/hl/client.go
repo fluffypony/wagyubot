@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -40,6 +41,30 @@ func (n Num) F() float64 { return float64(n) }
 type Client struct {
 	URL  string
 	HTTP *http.Client
+
+	ahead atomic.Int64 // how far the exchange's clock is ahead of ours, ms
+}
+
+// Now is the time on the exchange's clock, as far as we can tell. The exchange judges
+// our orders by its own clock, and computers are sometimes minutes off.
+func (c *Client) Now() time.Time { return time.Now().Add(c.Ahead()) }
+
+// Ahead is how far the exchange's clock is ahead of this computer's.
+func (c *Client) Ahead() time.Duration { return time.Duration(c.ahead.Load()) * time.Millisecond }
+
+// learnClock reads the Date header, which has full seconds only. Small differences
+// are delay and rounding, and are ignored.
+func (c *Client) learnClock(date string, sent time.Time) {
+	at, err := http.ParseTime(date)
+	if err != nil {
+		return
+	}
+	middle := sent.Add(time.Since(sent) / 2)
+	off := at.Add(500 * time.Millisecond).Sub(middle).Milliseconds()
+	if off > -2000 && off < 2000 {
+		off = 0
+	}
+	c.ahead.Store(off)
 }
 
 // NewClient returns a client for a base URL such as MainnetURL.
@@ -63,11 +88,13 @@ func (c *Client) post(ctx context.Context, path string, body, out any) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	sent := time.Now()
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
+	c.learnClock(resp.Header.Get("Date"), sent)
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if err != nil {
 		return err
@@ -275,10 +302,21 @@ type Fill struct {
 	Hash     string
 }
 
-// FillsSince returns fills from a time in Unix ms, oldest first, at most 2,000.
-func (c *Client) FillsSince(ctx context.Context, user string, ms int64) (f []Fill, err error) {
-	err = c.info(ctx, &f, "userFillsByTime", "user", user, "startTime", ms)
-	return
+// FillsSince returns all fills from a time in Unix ms, oldest first. The exchange
+// remembers the last 10,000 and hands out 2,000 at a time.
+func (c *Client) FillsSince(ctx context.Context, user string, ms int64) ([]Fill, error) {
+	var out []Fill
+	for {
+		var f []Fill
+		if err := c.info(ctx, &f, "userFillsByTime", "user", user, "startTime", ms); err != nil {
+			return nil, err
+		}
+		out = append(out, f...)
+		if len(f) < 2000 || f[len(f)-1].Time <= ms {
+			return out, nil
+		}
+		ms = f[len(f)-1].Time // the last block may be cut, so it comes twice; readers drop doubles
+	}
 }
 
 // UserFunding is one funding payment to the account; negative means it paid.

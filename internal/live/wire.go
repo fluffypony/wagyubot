@@ -31,7 +31,7 @@ type Wire struct {
 	x       *hl.Exchange
 	account string
 	grids   strategy.Grids
-	ours    func(cloid string) bool
+	mark    string // how our order IDs start
 	post    func(feed.Raw)
 
 	mu   sync.Mutex
@@ -40,10 +40,10 @@ type Wire struct {
 }
 
 // NewWire connects an API wallet key to the account it was approved for.
-func NewWire(ctx context.Context, c *hl.Client, key *hl.Key, account string, g strategy.Grids, ours func(string) bool, post func(feed.Raw)) *Wire {
+func NewWire(ctx context.Context, c *hl.Client, key *hl.Key, account string, g strategy.Grids, mark string, post func(feed.Raw)) *Wire {
 	x := hl.NewExchange(c, key)
 	x.TTL = actionLife
-	return &Wire{ctx: ctx, client: c, x: x, account: strings.ToLower(account), grids: g, ours: ours, post: post}
+	return &Wire{ctx: ctx, client: c, x: x, account: strings.ToLower(account), grids: g, mark: mark, post: post}
 }
 
 func (w *Wire) say(src string, v any) {
@@ -239,7 +239,7 @@ func (w *Wire) sync(since int64) (core.AccountEvent, error) {
 			break
 		}
 	}
-	e, err := w.read(ctx)
+	e, _, err := w.read(ctx)
 	if err != nil {
 		return e, err
 	}
@@ -269,7 +269,7 @@ func (w *Wire) CancelAll(ctx context.Context) (int, error) {
 	}
 	var ids []string
 	for _, o := range open {
-		if w.ours(o.Cloid) {
+		if strings.HasPrefix(o.Cloid, w.mark) {
 			ids = append(ids, o.Cloid)
 		}
 	}
@@ -285,23 +285,35 @@ func (w *Wire) CancelAll(ctx context.Context) (int, error) {
 	return len(ids), err
 }
 
+// The exchange cancels all orders of an account that goes silent, if the account asks
+// for it and has traded this much.
+const (
+	switchFrom = 1_000_000 // USD
+	switchIn   = 3 * time.Minute
+)
+
 // Check implements Outbox.
 func (w *Wire) Check() {
 	w.busy.Go(func() {
 		ctx, stop := context.WithTimeout(w.ctx, 20*time.Second)
 		defer stop()
-		e, err := w.read(ctx)
+		e, volume, err := w.read(ctx)
 		if err != nil {
 			slog.Warn("cannot check the account", "err", err)
 			return
 		}
 		e.Check = true
 		w.say("own.account", e)
+		if volume >= switchFrom {
+			if err := w.x.ScheduleCancel(ctx, w.client.Now().Add(switchIn)); err != nil {
+				slog.Warn("the exchange did not take the dead man's switch", "err", err)
+			}
+		}
 	})
 }
 
-// Read returns the account as the exchange sees it.
-func (w *Wire) read(ctx context.Context) (core.AccountEvent, error) {
+// read returns the account as the exchange sees it, and how much it has ever traded.
+func (w *Wire) read(ctx context.Context) (core.AccountEvent, float64, error) {
 	var e core.AccountEvent
 	var spot []hl.SpotBalance
 	var perp hl.PerpState
@@ -311,17 +323,17 @@ func (w *Wire) read(ctx context.Context) (core.AccountEvent, error) {
 	g.Go(func() { perp, err2 = w.client.PerpState(ctx, w.account) })
 	g.Wait()
 	if err := errors.Join(err1, err2); err != nil {
-		return e, err
+		return e, 0, err
 	}
 	e.Time, e.Balance = perp.Time, Balance(spot, perp, w.grids.Spot.Token)
 	fees, err := w.client.UserFees(ctx, w.account)
 	if err != nil {
-		return e, err
+		return e, 0, err
 	}
 	e.Fees = core.Fees{SpotMaker: fees.SpotMaker.F(), SpotTaker: fees.SpotTaker.F(), PerpMaker: fees.PerpMaker.F(), PerpTaker: fees.PerpTaker.F()}
 	quota, err := w.client.UserRateLimit(ctx, w.account)
 	e.Quota = quota.Cap - quota.Used
-	return e, err
+	return e, quota.Volume.F(), err
 }
 
 // Balance reads a unified account. The USDC there includes the open profit of all

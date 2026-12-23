@@ -71,21 +71,3 @@ type abstractionAction struct {
 	Type        string `json:"type" msgpack:"type"`
 	Abstraction string `json:"abstraction" msgpack:"abstraction"`
 }
-
-// sendAssetAction moves USDC between the spot and perp sides of one account. An
-// API wallet may sign it only when the destination is the account itself.
-type sendAssetAction struct {
-	Type           string `json:"type" msgpack:"type"`
-	Destination    string `json:"destination" msgpack:"destination"`
-	SourceDex      string `json:"sourceDex" msgpack:"sourceDex"`
-	DestinationDex string `json:"destinationDex" msgpack:"destinationDex"`
-	Token          string `json:"token" msgpack:"token"`
-	Amount         string `json:"amount" msgpack:"amount"`
-	FromSubAccount string `json:"fromSubAccount" msgpack:"fromSubAccount"`
-	Nonce          uint64 `json:"nonce" msgpack:"nonce"`
-}
-
-type reserveWeightAction struct {
-	Type   string `json:"type" msgpack:"type"`
-	Weight int    `json:"weight" msgpack:"weight"`
-}

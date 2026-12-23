@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -38,7 +37,8 @@ type Exchange struct {
 	c     *Client
 	key   *Key
 	nonce atomic.Uint64
-	// TTL makes the exchange reject an action that arrives later than this.
+	// TTL makes the exchange reject an order that arrives later than this. A cancel
+	// is welcome at any time.
 	TTL time.Duration
 }
 
@@ -53,7 +53,7 @@ func (x *Exchange) Agent() string { return x.key.Address() }
 func (x *Exchange) nextNonce() uint64 {
 	for {
 		last := x.nonce.Load()
-		next := max(uint64(time.Now().UnixMilli()), last+1)
+		next := max(uint64(x.c.Now().UnixMilli()), last+1)
 		if x.nonce.CompareAndSwap(last, next) {
 			return next
 		}
@@ -78,10 +78,14 @@ func (x *Exchange) sign(action any, nonce, expires uint64) (Signed, error) {
 	return s, err
 }
 
-// send returns the raw per-item statuses of an action.
-func (x *Exchange) send(ctx context.Context, action any) ([]json.RawMessage, error) {
-	nonce := x.nextNonce()
-	signed, err := x.sign(action, nonce, nonce+uint64(x.TTL.Milliseconds()))
+// send returns the raw per-item statuses of an action. An action with a life is
+// ignored by the exchange when it arrives later than that.
+func (x *Exchange) send(ctx context.Context, action any, life time.Duration) ([]json.RawMessage, error) {
+	var expires uint64
+	if life > 0 {
+		expires = uint64(x.c.Now().Add(life).UnixMilli())
+	}
+	signed, err := x.sign(action, x.nextNonce(), expires)
 	if err != nil {
 		return nil, err
 	}
@@ -119,8 +123,11 @@ func (c *Client) Send(ctx context.Context, signed any) ([]json.RawMessage, error
 func orderResults(n int, raw []json.RawMessage) ([]OrderResult, error) {
 	// A batch that fails validation as a whole returns one error for all orders.
 	if len(raw) == 1 && n > 1 {
-		for len(raw) < n {
-			raw = append(raw, raw[0])
+		var all struct{ Error string }
+		if json.Unmarshal(raw[0], &all) == nil && all.Error != "" {
+			for len(raw) < n {
+				raw = append(raw, raw[0])
+			}
 		}
 	}
 	if len(raw) != n {
@@ -161,7 +168,7 @@ func (x *Exchange) Place(ctx context.Context, orders []Order) ([]OrderResult, er
 	for _, o := range orders {
 		a.Orders = append(a.Orders, o.wire())
 	}
-	raw, err := x.send(ctx, a)
+	raw, err := x.send(ctx, a, x.TTL)
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +183,7 @@ func (x *Exchange) Modify(ctx context.Context, orders []Order) ([]OrderResult, e
 	for _, o := range orders {
 		a.Modifies = append(a.Modifies, modifyWire{Oid: o.Cloid, Order: o.wire()})
 	}
-	raw, err := x.send(ctx, a)
+	raw, err := x.send(ctx, a, x.TTL)
 	if err != nil {
 		return nil, err
 	}
@@ -189,17 +196,13 @@ type CancelRef struct {
 	Cloid string
 }
 
-func cancelByCloid(refs []CancelRef) cancelAction {
+// Cancel cancels by client order ID. It returns one error per order, nil for success.
+func (x *Exchange) Cancel(ctx context.Context, refs []CancelRef) ([]error, error) {
 	a := cancelAction{Type: "cancelByCloid", Fast: true}
 	for _, r := range refs {
 		a.Cancels = append(a.Cancels, cancelWire(r))
 	}
-	return a
-}
-
-// Cancel cancels by client order ID. It returns one error per order, nil for success.
-func (x *Exchange) Cancel(ctx context.Context, refs []CancelRef) ([]error, error) {
-	raw, err := x.send(ctx, cancelByCloid(refs))
+	raw, err := x.send(ctx, a, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -211,13 +214,6 @@ func (x *Exchange) Cancel(ctx context.Context, refs []CancelRef) ([]error, error
 	return out, err
 }
 
-// PresignCancel signs a cancel that stays usable until about two days after
-// `nonceAt`. Someone who holds it can cancel these orders and nothing else, so it
-// can be left with a watchdog that must never see the key.
-func (x *Exchange) PresignCancel(refs []CancelRef, nonceAt time.Time) (Signed, error) {
-	return x.sign(cancelByCloid(refs), uint64(nonceAt.UnixMilli()), 0)
-}
-
 // ScheduleCancel asks the exchange to cancel everything at a time; the zero time
 // removes the schedule. The exchange only accepts it from high-volume accounts.
 func (x *Exchange) ScheduleCancel(ctx context.Context, at time.Time) error {
@@ -225,45 +221,19 @@ func (x *Exchange) ScheduleCancel(ctx context.Context, at time.Time) error {
 	if !at.IsZero() {
 		a.Time = uint64(at.UnixMilli())
 	}
-	_, err := x.send(ctx, a)
+	_, err := x.send(ctx, a, x.TTL)
 	return err
 }
 
 // SetLeverage sets cross leverage for a perp.
 func (x *Exchange) SetLeverage(ctx context.Context, m Market, lev int) error {
-	_, err := x.send(ctx, updateLeverageAction{Type: "updateLeverage", Asset: m.Asset, Cross: true, Leverage: lev})
+	_, err := x.send(ctx, updateLeverageAction{Type: "updateLeverage", Asset: m.Asset, Cross: true, Leverage: lev}, x.TTL)
 	return err
 }
 
 // UseUnifiedAccount lets spot and perps share one USDC balance.
 func (x *Exchange) UseUnifiedAccount(ctx context.Context) error {
-	_, err := x.send(ctx, abstractionAction{Type: "agentSetAbstraction", Abstraction: "u"})
-	return err
-}
-
-// usdcID is the token string for USDC in transfers.
-const usdcID = "USDC:0x6d1e7cde53ba9467b783cb7c530ce054"
-
-// MoveUSDC moves USDC between spot and perp of the account that approved this key.
-// The exchange slows all other actions of the account until it has settled, so
-// use it rarely.
-func (x *Exchange) MoveUSDC(ctx context.Context, account string, usd float64, toPerp bool) error {
-	a := sendAssetAction{Type: "agentSendAsset", Destination: strings.ToLower(account), SourceDex: "spot",
-		Token: usdcID, Amount: wire(roundDir(usd, 2, false)), Nonce: x.nextNonce()}
-	if !toPerp {
-		a.SourceDex, a.DestinationDex = "", "spot"
-	}
-	signed, err := x.sign(a, a.Nonce, 0) // the inner and the outer nonce must be equal
-	if err != nil {
-		return err
-	}
-	_, err = x.c.Send(ctx, signed)
-	return err
-}
-
-// BuyActions adds actions to the quota for 0.0005 USDC each.
-func (x *Exchange) BuyActions(ctx context.Context, n int) error {
-	_, err := x.send(ctx, reserveWeightAction{Type: "reserveRequestWeight", Weight: n})
+	_, err := x.send(ctx, abstractionAction{Type: "agentSetAbstraction", Abstraction: "u"}, x.TTL)
 	return err
 }
 

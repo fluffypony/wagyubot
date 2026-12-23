@@ -1,6 +1,11 @@
 package hl
 
-import "testing"
+import (
+	"encoding/json"
+	"net/http"
+	"testing"
+	"time"
+)
 
 var (
 	hxmr = Market{Coin: "@1193", Asset: 11193, SzDecimals: 5, Spot: true}
@@ -61,5 +66,39 @@ func TestRoundSzAndWire(t *testing.T) {
 		if c.got != c.want {
 			t.Errorf("got %s want %s", c.got, c.want)
 		}
+	}
+}
+
+func TestOneErrorForTheWholeBatch(t *testing.T) {
+	raw := func(s ...string) (out []json.RawMessage) {
+		for _, x := range s {
+			out = append(out, json.RawMessage(x))
+		}
+		return
+	}
+	res, err := orderResults(3, raw(`{"error":"Price must be divisible by tick size."}`))
+	if err != nil || len(res) != 3 || res[2].Err == nil {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if res, err := orderResults(3, raw(`{"resting":{"oid":7}}`)); err == nil {
+		t.Fatalf("one order was accepted, and the answer was used for three: %+v", res)
+	}
+	if res, err := orderResults(2, nil); err == nil {
+		t.Fatalf("no answer counted as success: %+v", res)
+	}
+}
+
+func TestClockFollowsTheExchange(t *testing.T) {
+	var c Client
+	sent := time.Now()
+	date := func(d time.Duration) string { return sent.Add(d).UTC().Format(http.TimeFormat) }
+	c.learnClock(date(90*time.Second), sent)
+	if a := c.Ahead(); a < 88*time.Second || a > 92*time.Second {
+		t.Fatalf("ahead by %v, want 90 s", a)
+	}
+	c.learnClock("nonsense", sent)
+	c.learnClock(date(0), sent)
+	if c.Ahead() != 0 {
+		t.Fatalf("a second of rounding is no difference: %v", c.Ahead())
 	}
 }
