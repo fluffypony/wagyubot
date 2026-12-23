@@ -135,7 +135,8 @@ const drawDays = columns($("#days"), () => results.days.map((d, i) => ({ d, v: r
   label: (s, x, cx, _, h, w) => {
     const i = results.days.indexOf(x.d);
     const last = i === results.days.length - 1;
-    if (i % 7 === 0) s.append(svg("text", { x: last ? w : cx, y: h - 4, "text-anchor": last ? "end" : "middle" }, day(x.d)));
+    // The last label ends at the edge. One that would touch it is left out.
+    if (i % 7 === 0 && (last || cx < w - 80)) s.append(svg("text", { x: last ? w : cx, y: h - 4, "text-anchor": last ? "end" : "middle" }, day(x.d)));
   },
 });
 function showRisk() {
@@ -209,18 +210,28 @@ figure($("#accounts"), (s, w, h) => {
 })();
 asTable($("#accounts-table"), $("#accounts"), () => table(["Account", "Average size", "Days", "Profit a day"], ROWS.flatMap(([key, name]) => results.accounts[key].map(([v, size, days]) => [name, dollars(size, 0), days, signed(v)]))));
 
+/** The numbers behind bars that have no table to show, for a screen reader. */
+function spoken(box, head, rows) {
+  const e = document.createElement("div");
+  e.className = "unseen";
+  e.append(table(head, rows));
+  box.after(e);
+}
+
 const short = (x) => "$" + (x >= 1000 ? x / 1000 + "k" : x);
 columns($("#crowd"), () => results.crowd.map(([all, v]) => ({ all, v })), {
   gap: 14,
   label: (s, x, cx, y, h) => s.append(svg("text", { x: cx, y: y - 7, "text-anchor": "middle" }, dollars(x.v)), svg("text", { x: cx, y: h - 4, "text-anchor": "middle" }, short(x.all))),
 })();
+spoken($("#crowd"), ["In all bots together", "A day per $1,000"], results.crowd.map(([all, v]) => [dollars(all, 0), dollars(v)]));
 
 const drawLadder = columns($("#ladder"), () => results.rungs.map(([edge, v]) => ({ edge, v })), {
   gap: 18,
-  label: (s, x, cx, y, h) =>
-    s.append(svg("text", { x: cx, y: y - 7, "text-anchor": "middle" }, dollars(x.v)), svg("text", { x: cx, y: h - 4, "text-anchor": "middle" }, innerWidth < 700 ? x.edge : `${x.edge} swings`)),
+  label: (s, x, cx, y, h, w) =>
+    s.append(svg("text", { x: cx, y: y - 7, "text-anchor": "middle" }, dollars(x.v, w < 350 ? 0 : 2)), svg("text", { x: cx, y: h - 4, "text-anchor": "middle" }, innerWidth < 700 ? x.edge : `${x.edge} swings`)),
 });
 drawLadder();
+spoken($("#ladder"), ["Distance in swings", "A day per $1,000"], results.rungs.map(([edge, v]) => [edge, dollars(v)]));
 
 /* The live market */
 
