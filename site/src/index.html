@@ -150,7 +150,7 @@
       <div>
         <dt>The premium turns</dt>
         <dd>The bot owns HXMR for minutes to hours. If the premium declines during this period, it sells the HXMR for less than it paid.</dd>
-        <dd>The bot uses recent per-minute volatility of the premium to determine how far away to place its orders; in times of high volatility, it places its orders further away. It stops buying if it loses 1%, 2% or 4% of the budget in a day until the loss is a day old. It stops buying if it loses 3%, 6% or 12% of the budget and sells and stops if that loss persists for half an hour.</dd>
+        <dd>The bot uses recent per-minute volatility of the premium to determine how far away to place its orders; in times of high volatility, it places its orders further away. It stops buying if it loses 1%, 2% or 4% of the budget in a day, or 3%, 6% or 12% in total, until the loss is less than half of that. If the total loss stays above its limit for half an hour, it sells and stops.</dd>
       </div>
       <div>
         <dt>The hedge fails</dt>

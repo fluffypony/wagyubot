@@ -114,9 +114,9 @@
   <tr><th>Most HXMR that it holds</th><td>25% of the budget</td><td>40%</td><td>60%</td></tr>
   <tr><th>One order</th><td>10%</td><td>15%</td><td>20%</td></tr>
   <tr><th>Buys no more after a loss within 24 hours of</th><td>1%</td><td>2%</td><td>4%</td></tr>
-  <tr><th>Stops after a loss in total of</th><td>3%</td><td>6%</td><td>12%</td></tr>
+  <tr><th>Buys no more, and later stops, after a loss in total of</th><td>3%</td><td>6%</td><td>12%</td></tr>
 </table></div>
-<p>Losses are measured with reference to the high water mark, and include relinquishing gains. The first loss limit ends when the loss is a day old. The second requires your intervention: it prevents further purchases at once, then sells and stops if the loss lasts for half an hour.</p>
+<p>Losses are measured with reference to the high water mark, and include relinquishing gains. Reaching either limit prevents further purchases until the loss is less than half of that limit. If the total loss stays above its limit for half an hour, the bot sells and stops, which requires your intervention.</p>
 <h3>Attention to news</h3>
 <p>News is taken from exchange announcements, Monero's and Hyperliquid's own channels, cryptocurrency media, and headlines that anybody can write. Each is classified according to fixed criteria. The effects of an item are as follows:</p>
 <div class="scroll"><table>
@@ -144,7 +144,7 @@
   <tr><td>Monero moves very fast</td><td>Stands twice as far out, with orders half as large, until five minutes after.</td></tr>
   <tr><td>Hyperliquid would close the hedge if Monero rose by another 35%</td><td>Buys no more. When 20% would be enough, it sells its HXMR and closes the hedge itself. <b>Waits for you.</b></td></tr>
   <tr><td>The bot cannot get its hedge done</td><td>Buys no more until it is done.</td></tr>
-  <tr><td>The loss limit in total is reached</td><td>Buys no more. After half an hour it sells and stops. <b>Waits for you.</b></td></tr>
+  <tr><td>A loss limit is reached</td><td>Buys no more until the loss is less than half of the limit. If the total loss stays above its limit for half an hour, it sells and stops. <b>Waits for you.</b></td></tr>
   <tr><td>The market data stop</td><td>Takes its orders down until they are back.</td></tr>
 </table></div>
 <p>If an alarm is waiting on you, then it will continue to be raised until you hit the "Check and clear" button or run <code>wagyubot clear</code>. Before clearing the alarm, find out what is going on. For the Wagyu alarms, check Wagyu's channels to see if a wallet move was announced. (You can have your agents do this.)</p>
