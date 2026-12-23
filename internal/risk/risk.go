@@ -67,9 +67,11 @@ const (
 	// confirmed: when the issuer alarm is on and HXMR trades this far below Monero,
 	// the alarm was right.
 	confirmed = -500
-	// patience is how long a large loss must last before the bot sells because of it.
-	// In November HXMR fell by half and was back within a quarter of an hour.
+	// patience is how long the bot must watch a large loss before it sells because of
+	// it. In November HXMR fell by half and was back within a quarter of an hour.
 	patience = 1_800_000
+	// unseen: a longer time between two looks at the account was not watched.
+	unseen = 60_000
 )
 
 // Guard applies the rules to the event stream.
@@ -81,6 +83,8 @@ type Guard struct {
 
 	alarms   map[string]*Alarm
 	since    map[string]int64 // when a condition with a delay became true
+	over     int64            // for how long we watched the total loss above its limit, ms
+	looked   int64            // when we last looked at the account
 	paid     []payment        // out of the hot wallet to strangers, last day
 	hotAt    int64            // when that was last too much
 	hotSum   float64
@@ -140,19 +144,34 @@ func (g *Guard) Clear(now int64) {
 			delete(g.alarms, k)
 		}
 	}
-	g.ClearedAt = now
+	g.ClearedAt, g.over = now, 0
 	clear(g.suspects)
 	clear(g.since)
 }
 
-// Latched lists the alarms that must survive a restart.
+// Latched lists the alarms that wait for a person.
 func (g *Guard) Latched() []Alarm {
 	return slices.DeleteFunc(g.Alarms(), func(a Alarm) bool { return !a.Latched })
 }
 
-// Restore brings latched alarms back after a restart.
-func (g *Guard) Restore(alarms []Alarm) {
-	for _, a := range alarms {
+// Memory is what a guard must know again after a restart.
+type Memory struct {
+	Alarms    []Alarm `json:"alarms"` // those that do not come back by themselves
+	ClearedAt int64   `json:"clearedAt"`
+	Over      int64   `json:"over"`
+}
+
+// Memory returns what must survive a restart.
+func (g *Guard) Memory() Memory {
+	return Memory{ClearedAt: g.ClearedAt, Over: g.over,
+		// The loss of a day ends at half of the limit where it began.
+		Alarms: slices.DeleteFunc(g.Alarms(), func(a Alarm) bool { return !a.Latched && a.Key != "day" })}
+}
+
+// Recall brings it back.
+func (g *Guard) Recall(m Memory) {
+	g.ClearedAt, g.over = m.ClearedAt, m.Over
+	for _, a := range m.Alarms {
 		g.alarms[a.Key] = &a
 	}
 }
@@ -201,7 +220,8 @@ func (g *Guard) Apply(now int64, m *market.Market, ev core.Event) {
 		g.signers(now, e)
 	case core.TradeEvent:
 		seller := strings.ToLower(e.Seller)
-		if e.Coin == core.HXMR && (g.suspects[seller] || slices.Contains(g.Issuer.Reserve, seller)) {
+		// The exchange sends the last trades again after every reconnect.
+		if e.Coin == core.HXMR && e.Time > g.ClearedAt && (g.suspects[seller] || slices.Contains(g.Issuer.Reserve, seller)) {
 			g.Latch(now, "flee", "HXMR from Wagyu's reserve is being sold on the market. That must never happen. The bot sells its HXMR at any price.", strategy.Limits{Exit: strategy.Flee})
 		}
 	case core.TickEvent:
@@ -351,11 +371,16 @@ func (g *Guard) Account(now int64, a Money, lim Losses) {
 		fmt.Sprintf("The bot lost %.1f%% of its budget within a day. It buys no more HXMR until that is less than %g%%.", 100*a.Day/a.Budget, 50*lim.Day), noBids)
 
 	over := a.Total > lim.Total*a.Budget
-	lasts := g.held(now, "total", over)
+	if d := now - g.looked; !over {
+		g.over = 0
+	} else if d > 0 && d < unseen {
+		g.over += d
+	}
+	g.looked = now
 	switch {
 	case over:
 		g.Latch(now, "drawdown", fmt.Sprintf("The bot is %.1f%% of its budget below its best point. It buys no more HXMR until that is less than %g%%, or until you clear this.", 100*a.Total/a.Budget, 50*lim.Total), noBids)
-		if lasts >= patience {
+		if g.over >= patience {
 			g.Latch(now, "loss", "The large loss has lasted for half an hour. The bot sells its HXMR and stops.", strategy.Limits{Exit: strategy.Orderly})
 		}
 	case a.Total < lim.Total*a.Budget/2:

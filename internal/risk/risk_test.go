@@ -83,13 +83,23 @@ func TestIssuerAlarmStaysUntilAPersonClearsIt(t *testing.T) {
 
 func TestReserveMustNeverTrade(t *testing.T) {
 	g, m := New(Wagyu), market.New()
-	g.Apply(1, m, core.TradeEvent{Coin: core.HXMR, Side: core.Buy, Px: 350, Sz: 1, Buyer: vault, Seller: thief})
+	g.Apply(1, m, core.TradeEvent{Coin: core.HXMR, Time: 1, Side: core.Buy, Px: 350, Sz: 1, Buyer: vault, Seller: thief})
 	if keys(g) != "" {
 		t.Fatal("only selling is an alarm")
 	}
-	g.Apply(1, m, core.TradeEvent{Coin: core.HXMR, Side: core.Sell, Px: 350, Sz: 1, Buyer: thief, Seller: strings.ToUpper(vault)})
+	sale := core.TradeEvent{Coin: core.HXMR, Time: 1, Side: core.Sell, Px: 350, Sz: 1, Buyer: thief, Seller: strings.ToUpper(vault)}
+	g.Apply(1, m, sale)
 	if g.Limits().Exit != strategy.Flee {
 		t.Fatal("no alarm")
+	}
+	g.Clear(5)
+	g.Apply(6, m, sale) // a reconnect replays the old trade
+	if keys(g) != "" {
+		t.Fatal("a sale that a person has accepted must not raise the alarm again")
+	}
+	sale.Time = 7
+	if g.Apply(7, m, sale); keys(g) != "flee" {
+		t.Fatal("a new sale must raise it again")
 	}
 }
 
@@ -105,7 +115,7 @@ func TestIssuerAlarmInTwoSteps(t *testing.T) {
 		return g, m
 	}
 	g, m := alarmed()
-	g.Apply(m.Now, m, core.TradeEvent{Coin: core.HXMR, Side: core.Sell, Px: 350, Sz: 1, Buyer: hot, Seller: thief})
+	g.Apply(m.Now, m, core.TradeEvent{Coin: core.HXMR, Time: m.Now, Side: core.Sell, Px: 350, Sz: 1, Buyer: hot, Seller: thief})
 	if g.Limits().Exit != strategy.Flee {
 		t.Fatal("the thief sells and the bot waits")
 	}
@@ -119,7 +129,7 @@ func TestIssuerAlarmInTwoSteps(t *testing.T) {
 		t.Fatalf("%d alarms to remember", n)
 	}
 	again := New(Wagyu)
-	again.Restore(g.Latched())
+	again.Recall(g.Memory())
 	if again.Limits() != g.Limits() || !again.Alarms()[0].Latched {
 		t.Fatal("a restart cleared the alarm")
 	}
@@ -253,32 +263,49 @@ func TestMoneyRules(t *testing.T) {
 		t.Fatal("the daily rule starts too early the second time")
 	}
 
-	at(4*minute, 0, 61, 9, 0.5)
-	at(20*minute, 0, 61, 9, 0.5)
+	// watch looks at the same loss again and again, from one minute to another.
+	watch := func(from, to int64, total float64) (k string) {
+		for now := from * minute; now <= to*minute; now += minute / 2 {
+			k = at(now, 0, total, 9, 0.5)
+		}
+		return k
+	}
+	watch(4, 20, 61)
 	if k := at(21*minute, 0, 31, 9, 0.5); k != "drawdown" || g.Limits() != (strategy.Limits{NoBids: true}) || !g.Alarms()[0].Latched {
 		t.Fatalf("half of the loss is still there: %q %+v", k, g.Limits())
 	}
 	if k := at(22*minute, 0, 29, 9, 0.5); k != "" {
 		t.Fatalf("the price came back within half an hour, and the bot still waits: %q", k)
 	}
-	at(50*minute, 0, 61, 9, 0.5)
-	if k := at(79*minute, 0, 61, 9, 0.5); k != "drawdown" {
+	watch(50, 60, 61)
+	// For two hours the bot sees nothing. Then it starts again.
+	if k := watch(180, 190, 61); k != "drawdown" {
+		t.Fatalf("sold because of a loss that it did not watch: %q", k)
+	}
+	old := g
+	g = New(Issuer{})
+	g.Recall(old.Memory())
+	if k := watch(191, 200, 61); k != "drawdown" {
 		t.Fatalf("sold too early: %q", k)
 	}
-	if at(81*minute, 0, 61, 9, 0.5); g.Limits().Exit != strategy.Orderly {
-		t.Fatal("a loss that stays must close the position")
+	if watch(200, 202, 61); g.Limits().Exit != strategy.Orderly {
+		t.Fatal("a loss that stays must close the position, also when the bot starts again in between")
 	}
-	if at(82*minute, 0, 0, 9, 0.5); g.Limits().Exit != strategy.Orderly {
+	if at(203*minute, 0, 0, 9, 0.5); g.Limits().Exit != strategy.Orderly {
 		t.Fatal("only a person may start the bot again")
 	}
-	if g.Clear(83 * minute); at(83*minute, 0, 0, 9, 0.5) != "" {
+	if g.Clear(204 * minute); at(204*minute, 0, 0, 9, 0.5) != "" {
 		t.Fatal("not cleared")
 	}
+	if k := watch(204, 206, 61); k != "drawdown" {
+		t.Fatalf("the half hour must begin again: %q", k)
+	}
+	g.Clear(207 * minute)
 
-	if k := at(90*minute, 0, 0, 0.3, 0.5); k != "margin" || g.Limits().Exit != strategy.Stay {
+	if k := at(210*minute, 0, 0, 0.3, 0.5); k != "margin" || g.Limits().Exit != strategy.Stay {
 		t.Fatalf("%q %+v", k, g.Limits())
 	}
-	if at(91*minute, 0, 0, 0.1, 0.5); g.Limits().Exit != strategy.Orderly {
+	if at(211*minute, 0, 0, 0.1, 0.5); g.Limits().Exit != strategy.Orderly {
 		t.Fatal("close to liquidation and still in")
 	}
 

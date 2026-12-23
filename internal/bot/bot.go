@@ -84,9 +84,8 @@ type memory struct {
 
 	Holds     []engine.Hold    `json:"holds"`
 	HoldID    int64            `json:"holdId"`
-	Alarms    []risk.Alarm     `json:"alarms"`
-	Losses    []risk.Alarm     `json:"losses"`
-	ClearedAt int64            `json:"clearedAt"`
+	Guard     risk.Memory      `json:"guard"`
+	Purse     risk.Memory      `json:"purse"`
 	AgentTime spell            `json:"agentTime"`
 	NewsTime  spell            `json:"newsTime"`
 	Harness   string           `json:"harness"` // the one that the bot wakes, or ""
@@ -386,9 +385,8 @@ func (b *Bot) assemble() {
 	b.paper.Params.Edge, b.alone.Params.Edge = b.e.Ladder.Edge(), b.e.Ladder.Edge()
 	b.e.Losses = b.mem.Controls.Losses()
 	b.e.Holds = b.mem.Holds
-	b.e.Guard.ClearedAt = b.mem.ClearedAt
-	b.e.Guard.Restore(b.mem.Alarms)
-	b.e.Purse.Restore(b.mem.Losses)
+	b.e.Guard.Recall(b.mem.Guard)
+	b.e.Purse.Recall(b.mem.Purse)
 	for _, a := range append(b.e.Guard.Alarms(), b.e.Purse.Alarms()...) {
 		b.alarms[a.Key] = a // the journal has them already
 	}
@@ -589,7 +587,7 @@ func (b *Bot) filled(t *engine.Trader, f core.Fill) {
 // save writes the memory down.
 func (b *Bot) save() {
 	m := &b.mem
-	m.Holds, m.Alarms, m.Losses, m.ClearedAt = b.e.Holds, b.e.Guard.Latched(), b.e.Purse.Latched(), b.e.Guard.ClearedAt
+	m.Holds, m.Guard, m.Purse = b.e.Holds, b.e.Guard.Memory(), b.e.Purse.Memory()
 	if b.e.Market.Problem() == "" {
 		m.Market = b.e.Market.Memory()
 	}
