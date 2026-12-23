@@ -72,6 +72,8 @@ export function golive(state) {
   async function commit(button, label, command) {
     const off = [...dialog.querySelectorAll("button, input")].filter((el) => !el.disabled);
     for (const el of off) el.disabled = true;
+    // A field that is off loses the focus too, and attempt minds only its button.
+    const held = document.activeElement;
     const was = button.textContent;
     button.textContent = label;
     try {
@@ -79,6 +81,7 @@ export function golive(state) {
     } finally {
       for (const el of off) el.disabled = false;
       button.textContent = was;
+      if (held.isConnected && [document.body, dialog].includes(document.activeElement)) held.focus();
     }
   }
 
