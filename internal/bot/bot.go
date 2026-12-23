@@ -244,7 +244,6 @@ func (b *Bot) Run(ctx context.Context) error {
 			b.step(r)
 		case f := <-b.cmds:
 			f()
-			b.publish(time.Now().UnixMilli())
 		case t := <-tick.C:
 			now := t.UnixMilli()
 			b.step(feed.Raw{T: now, Src: "tick"})
@@ -607,18 +606,31 @@ func (b *Bot) Watch() (<-chan struct{}, func()) {
 // ErrStarting means that the bot cannot take commands yet.
 var ErrStarting = errors.New("WagyuBot is still connecting to Hyperliquid. Try again in a moment")
 
-// do runs a command in the loop and waits for it.
-func (b *Bot) do(ctx context.Context, f func() error) error {
+// started waits for the loop. From then on the markets are known and do not change.
+func (b *Bot) started(ctx context.Context) error {
 	select {
 	case <-b.ready:
+		return nil
 	case <-time.After(5 * time.Second):
 		return ErrStarting
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// do runs a command in the loop and waits for it. When it returns, the published
+// state shows the result.
+func (b *Bot) do(ctx context.Context, f func() error) error {
+	if err := b.started(ctx); err != nil {
+		return err
+	}
 	res := make(chan error, 1)
 	select {
-	case b.cmds <- func() { res <- f() }:
+	case b.cmds <- func() {
+		err := f()
+		b.publish(time.Now().UnixMilli())
+		res <- err
+	}:
 		return <-res
 	case <-b.ctx.Done():
 		return errors.New("WagyuBot is shutting down")

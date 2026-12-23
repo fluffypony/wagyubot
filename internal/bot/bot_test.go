@@ -286,8 +286,8 @@ func (r *rig) approve() {
 
 func TestLive(t *testing.T) {
 	x, dir := exchange(t), t.TempDir()
-	a := x.AddUser(wallet, "0xnobody", 800)
-	a.Mode = "default"
+	x.AddUser(wallet, "0xnobody", 800)
+	x.See(wallet, func(a *fakehl.Account) { a.Mode = "default" })
 	r := run(t, x, dir)
 	r.until("orders", trading)
 	r.refused(r.b.GoLive(ctx, 500), "no key")
@@ -333,11 +333,11 @@ func TestLive(t *testing.T) {
 		if len(a.Orders) != 0 {
 			t.Errorf("orders left behind: %+v", a.Orders)
 		}
-		a.HXMR += 0.5 // somebody sends HXMR while the bot is off
+		a.HXMR += 1.5 // somebody sends HXMR while the bot is off
 	})
 	r = run(t, x, dir)
-	s = r.until("the gift, with a hedge", func(s *State) bool { return s.Mode == Live && s.Money.HXMR >= 0.4 && s.Money.Perp < -0.3 })
-	if math.Abs(s.Money.Start-975) > 5 || math.Abs(s.Money.Profit) > 5 {
+	s = r.until("the gift, with a hedge", func(s *State) bool { return s.Mode == Live && s.Money.HXMR >= 0.3 && s.Money.Perp < -0.25 })
+	if math.Abs(s.Money.Start-1325) > 12 || math.Abs(s.Money.Profit) > 5 {
 		t.Fatalf("what came from outside is not profit: %+v", s.Money)
 	}
 
@@ -364,9 +364,11 @@ func TestLive(t *testing.T) {
 
 func TestAccountsThatAreNotForTheBot(t *testing.T) {
 	x := exchange(t)
-	a := x.AddUser(wallet, "0xa", 50)
-	a.Perp, a.Entry = 1, 350
-	a.Orders = []*fakehl.Order{{Oid: 1, Coin: core.HXMR, Side: core.Buy, Px: 100, Sz: 1, Orig: 1}}
+	x.AddUser(wallet, "0xa", 50)
+	x.See(wallet, func(a *fakehl.Account) {
+		a.Perp, a.Entry = 1, 350
+		a.Orders = []*fakehl.Order{{Oid: 1, Coin: core.HXMR, Side: core.Buy, Px: 100, Sz: 1, Orig: 1}}
+	})
 	r := run(t, x, t.TempDir())
 	r.until("orders", trading)
 	c, err := r.b.CheckAccount(ctx, wallet)

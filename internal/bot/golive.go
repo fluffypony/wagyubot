@@ -83,6 +83,9 @@ func (b *Bot) CheckAccount(ctx context.Context, addr string) (*Check, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := b.started(ctx); err != nil {
+		return nil, err
+	}
 	c := &Check{Address: addr, Blocks: []string{}, Notes: []string{}}
 	block := func(s string, v ...any) { c.Blocks = append(c.Blocks, fmt.Sprintf(s, v...)) }
 	role, _, err := b.client.Role(ctx, addr)
