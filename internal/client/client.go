@@ -52,8 +52,10 @@ type Stranger struct {
 }
 
 func (s *Stranger) Error() string {
+	// It may be another bot of the same person, which must not be ended for this.
 	return fmt.Sprintf("another program answers on port %d: it is not the bot of %s, so nothing secret was sent to it. "+
-		"Find that program and end it, or set WAGYUBOT_PORT to another port", s.Port, s.Dir)
+		"If it is a bot of yours with another folder, set WAGYUBOT_DIR to that folder. "+
+		"Otherwise find that program and end it, or set WAGYUBOT_PORT to another port", s.Port, s.Dir)
 }
 
 // Person returns a client that may do everything the user may.

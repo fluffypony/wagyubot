@@ -108,7 +108,7 @@ func TestNothingSecretForAStranger(t *testing.T) {
 				if !errors.As(err, &other) || other.Port != port || errors.Is(err, client.ErrNotRunning) {
 					t.Fatal(err)
 				}
-				if s := err.Error(); !strings.Contains(s, "another program answers on port") || !strings.Contains(s, "nothing secret was sent") || !strings.Contains(s, "WAGYUBOT_PORT") {
+				if s := err.Error(); !strings.Contains(s, "another program answers on port") || !strings.Contains(s, "nothing secret was sent") || !strings.Contains(s, "WAGYUBOT_PORT") || !strings.Contains(s, "WAGYUBOT_DIR") {
 					t.Fatal(s)
 				}
 			}
