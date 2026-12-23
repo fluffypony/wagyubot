@@ -86,6 +86,13 @@ func (a *Account) Load(s Saved) {
 	a.Bal, a.Funding, a.used, a.volume = s.Balance, s.Funding, s.Used, s.Volume
 }
 
+// Scale makes everything the account holds larger or smaller.
+func (a *Account) Scale(r float64) {
+	a.Bal.USDC *= r
+	a.Bal.HXMR *= r
+	a.Bal.Perp *= r
+}
+
 // Submit takes orders at a local time. Results come back from Handle.
 func (a *Account) Submit(now int64, acts []core.Action) {
 	at := now + a.Latency

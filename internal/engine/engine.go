@@ -44,11 +44,21 @@ type ownOrder struct {
 	until int64 // 0 while it rests
 }
 
+// Who may ask for a hold.
+const (
+	You   = "you"
+	Agent = "agent"
+	News  = "news"
+)
+
 // Hold is a limit that somebody asked for.
 type Hold struct {
 	ID     int64           `json:"id"`
-	From   string          `json:"from"` // "you", "agent" or "news"
-	Text   string          `json:"text"`
+	From   string          `json:"from"`           // you, agent or news
+	Kind   string          `json:"kind"`           // careful, no_buying, pause or sell
+	Text   string          `json:"text"`           // why
+	News   string          `json:"news,omitempty"` // the news item behind it
+	Firm   bool            `json:"firm,omitempty"` // from an official source, so only a person may end it early
 	Limits strategy.Limits `json:"limits"`
 	Since  int64           `json:"since"`
 	Until  int64           `json:"until,omitempty"` // 0 means until it is taken away
@@ -96,20 +106,21 @@ func (e *Engine) Apply(now int64, events []core.Event) {
 		e.follow()
 	}
 	e.money(now)
-	market, asked := e.Guard.Limits(), e.asked(now)
+	market, money := e.Guard.Limits(), e.Purse.Limits()
+	you, helpers := e.asked(now)
 	if e.Unguarded {
 		market = strategy.Limits{}
 	}
 	for _, t := range e.Traders {
 		lim := market
+		if t.Bound {
+			lim = lim.And(money).And(you)
+		}
 		if t.Supervised {
-			lim = lim.And(asked)
+			lim = lim.And(helpers)
 		}
 		if t.Follows && e.Ladder != nil && e.Ladder.Rest {
 			lim.Pause = true
-		}
-		if t == e.Main {
-			lim = lim.And(e.Purse.Limits())
 		}
 		t.Decide(now, e.Market, lim)
 	}
@@ -155,18 +166,23 @@ func Room(b core.Balance, price float64) float64 {
 
 const maintenance = 0.1
 
-// asked combines the limits that people, the agent and the news set, and drops
-// those that have ended.
-func (e *Engine) asked(now int64) (l strategy.Limits) {
+// asked combines the limits that the user set, and those of the agent and the news,
+// and drops the ones that have ended.
+func (e *Engine) asked(now int64) (you, helpers strategy.Limits) {
 	keep := e.Holds[:0]
 	for _, h := range e.Holds {
-		if h.Until == 0 || now < h.Until {
-			keep = append(keep, h)
-			l = l.And(h.Limits)
+		if h.Until != 0 && now >= h.Until {
+			continue
+		}
+		keep = append(keep, h)
+		if h.From == You {
+			you = you.And(h.Limits)
+		} else {
+			helpers = helpers.And(h.Limits)
 		}
 	}
 	e.Holds = keep
-	return l
+	return you, helpers
 }
 
 // clean merges fast best-price updates into the full book and takes our own live

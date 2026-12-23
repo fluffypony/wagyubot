@@ -147,7 +147,7 @@ func TestHoldsApplyToSupervisedTradersAndEnd(t *testing.T) {
 	main.Supervised = true
 	w := newWorld(5, main, alone)
 	w.run(1200, nil)
-	w.e.Holds = []Hold{{From: "agent", Limits: strategy.Limits{Pause: true}, Until: w.now + 60_000}}
+	w.e.Holds = []Hold{{From: Agent, Limits: strategy.Limits{Pause: true}, Until: w.now + 60_000}}
 	w.run(10, nil)
 	quotes := func(t *Trader) (n int) {
 		for _, o := range t.Venue.Open() {
@@ -171,7 +171,7 @@ func TestExitSellsEverything(t *testing.T) {
 		p := Steady
 		p.Edge = 3
 		tr := account("main", 1, p)
-		tr.Supervised = true
+		tr.Bound = true
 		w := newWorld(6, tr)
 		for i := 0; tr.Venue.Balance().HXMR*350 < 100 && i < 100; i++ {
 			w.run(600, nil)
@@ -179,7 +179,7 @@ func TestExitSellsEverything(t *testing.T) {
 		if tr.Venue.Balance().HXMR == 0 {
 			t.Fatal("never bought anything")
 		}
-		w.e.Holds = []Hold{{From: "you", Limits: strategy.Limits{Exit: exit}}}
+		w.e.Holds = []Hold{{From: You, Limits: strategy.Limits{Exit: exit}}}
 		limit := map[strategy.Exit]int{strategy.Orderly: 1500, strategy.Urgent: 30, strategy.Flee: 30}[exit]
 		w.run(limit, nil)
 		if b := tr.Venue.Balance(); b.HXMR*350 > 10 || math.Abs(b.Perp)*350 > 12 {

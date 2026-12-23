@@ -46,7 +46,9 @@ type Trader struct {
 	Score  Score
 	Quotes strategy.Quotes // the thinking behind the current orders
 	Limits strategy.Limits // what held it back at the last decision
-	// Supervised traders follow the limits that the agent and the news set.
+	// Bound traders obey the user's stops and the money rules of the main account.
+	Bound bool
+	// Supervised traders also obey the limits that the agent and the news set.
 	Supervised bool
 	// Follows makes the trader use the distance that the ladder finds best.
 	Follows bool
@@ -68,6 +70,7 @@ type Trader struct {
 	sent    [60]int // actions per minute of the last hour
 	minute  int64
 	balance core.Balance
+	met     bool // the venue has told us its balance at least once
 }
 
 // NewTrader returns a trader. id keeps the order IDs of traders apart.
@@ -96,6 +99,23 @@ func (t *Trader) Load(s Saved) {
 // used twice, also after a restart.
 func (t *Trader) StartAt(seq uint64) { t.seq = seq }
 
+// Resize gives a paper account another budget. Everything it holds grows or shrinks
+// with it, and the difference counts as money put in or taken out, never as profit.
+func (t *Trader) Resize(m *market.Market, budget float64) {
+	v, ok := t.Venue.(interface{ Scale(float64) })
+	if !ok || budget == t.Params.Budget {
+		return
+	}
+	t.Ledger.Mark(t.balance, m.Fair(), m.Price())
+	before := t.Equity(m)
+	v.Scale(budget / t.Params.Budget)
+	t.balance = t.Venue.Balance()
+	if t.Score.USD != 0 {
+		t.Score.USD += t.Equity(m) - before
+	}
+	t.Params.Budget = budget
+}
+
 // Equity is what the account is worth now.
 func (t *Trader) Equity(m *market.Market) float64 {
 	return t.Venue.Balance().Equity(m.Fair(), m.Price())
@@ -115,7 +135,11 @@ func (t *Trader) Handle(now int64, m *market.Market, ev core.Event) []core.Fill 
 			fills = append(fills, f.Fill)
 		}
 	}
-	t.balance = t.Venue.Balance()
+	// A live account knows nothing until it has asked the exchange once. Until then we
+	// keep what we remember, or all the money would look like a new deposit.
+	if t.met = t.met || t.Venue.Ready(); t.met {
+		t.balance = t.Venue.Balance()
+	}
 	if paid := t.Venue.FundingPaid(); paid != t.funding {
 		t.Ledger.Funding += paid - t.funding
 		t.funding = paid

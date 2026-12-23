@@ -68,7 +68,7 @@ func start(t *testing.T, seed uint64, p strategy.Params, prepare func(*fakehl.Ex
 	r.main = engine.NewTrader("main", 1, p, r.acc, g)
 	r.main.Mark = mark
 	r.main.StartAt(uint64(time.Now().UnixMicro()))
-	r.main.Supervised = true
+	r.main.Bound = true
 	r.e.Main, r.e.Traders = r.main, []*engine.Trader{r.main}
 	go feed.Hyperliquid(ctx, x.WS(), user, nil, post)
 	go func() {
@@ -148,7 +148,7 @@ func TestLiveOnACalmExchange(t *testing.T) {
 	if r.acc.Resyncs != 1 {
 		t.Fatalf("%d resyncs, only the first is normal", r.acc.Resyncs)
 	}
-	r.e.Holds = []engine.Hold{{Limits: strategy.Limits{Pause: true}}}
+	r.e.Holds = []engine.Hold{{From: engine.You, Limits: strategy.Limits{Pause: true}}}
 	r.run(2*time.Second, nil)
 	r.same("after a quiet end")
 	r.explained()
@@ -180,7 +180,7 @@ func TestLiveRestart(t *testing.T) {
 		}
 	})
 	r.acc.since = before
-	r.e.Holds = []engine.Hold{{Limits: strategy.Limits{Pause: true}}}
+	r.e.Holds = []engine.Hold{{From: engine.You, Limits: strategy.Limits{Pause: true}}}
 	r.run(3*time.Second, nil)
 	r.same("after a restart")
 	r.explained()
@@ -195,6 +195,18 @@ func TestLiveRestart(t *testing.T) {
 	if r.main.Score.USD < 1000 {
 		t.Fatalf("%+v", r.main.Score)
 	}
+}
+
+func TestLiveRemembersWhatWasPutIn(t *testing.T) {
+	r := start(t, 8, eager(), func(_ *fakehl.Exchange, a *fakehl.Account) { a.USDC = 1300 })
+	// 800 were put in before, the bot made 200 of it, and 300 came while it was away.
+	r.main.Load(engine.Saved{Ledger: engine.Ledger{Capture: 200}, Score: engine.Score{USD: 800, Peak: 200}, Balance: core.Balance{USDC: 1000}})
+	r.e.Holds = []engine.Hold{{From: engine.You, Limits: strategy.Limits{Pause: true}}}
+	r.run(2*time.Second, nil)
+	if s := r.main.Score; math.Abs(s.USD-1100) > 0.01 {
+		t.Fatalf("%+v", s)
+	}
+	r.explained()
 }
 
 func TestLiveNoticesWhatOthersDo(t *testing.T) {
@@ -243,7 +255,7 @@ func TestLiveInChaos(t *testing.T) {
 		r.run(15*time.Second, nil)
 		r.x.SetChaos(fakehl.Chaos{})
 		r.run(4*time.Second, nil)
-		r.e.Holds = []engine.Hold{{Limits: strategy.Limits{Pause: true}}}
+		r.e.Holds = []engine.Hold{{From: engine.You, Limits: strategy.Limits{Pause: true}}}
 		r.run(4*time.Second, nil)
 		r.same("after chaos")
 		r.explained()

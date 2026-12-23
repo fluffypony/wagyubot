@@ -32,3 +32,11 @@ func (s *Score) Update(now int64, profit float64) (day, total float64) {
 	}
 	return day, s.Peak - profit
 }
+
+// Restart makes the loss limits count from this moment.
+func (s *Score) Restart(now int64, profit float64) {
+	s.Peak, s.Hour = profit, now/3_600_000
+	for i := range s.Best {
+		s.Best[i] = profit
+	}
+}
