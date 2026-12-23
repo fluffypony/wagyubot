@@ -92,11 +92,12 @@ func (a *Account) Load(s Saved) {
 	a.Bal, a.Funding, a.used, a.volume = s.Balance, s.Funding, s.Used, s.Volume
 }
 
-// Scale makes everything the account holds larger or smaller.
-func (a *Account) Scale(r float64) {
+// Scale makes everything the account holds larger or smaller. The perp comes in whole
+// lots, and lots cuts a size to them.
+func (a *Account) Scale(r float64, lots func(float64) float64) {
 	a.Bal.USDC *= r
 	a.Bal.HXMR *= r
-	a.Bal.Perp *= r
+	a.Bal.Perp = math.Copysign(lots(math.Abs(a.Bal.Perp)*r), a.Bal.Perp)
 }
 
 // Submit takes orders at a local time. Results come back from Handle.

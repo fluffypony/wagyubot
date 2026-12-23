@@ -204,6 +204,25 @@ func TestExitSellsEverything(t *testing.T) {
 	}
 }
 
+// The exchange refuses an order below 10 dollars unless it closes the position exactly,
+// and a refused order costs an action too.
+func TestTheLastRestGoesAtOnce(t *testing.T) {
+	for _, budget := range []float64{Steady.Budget, 800, 3_333} {
+		tr := account("main", 1, Steady)
+		tr.Bound = true
+		w := newWorld(6, tr)
+		w.run(60, nil)
+		tr.Venue.(*paper.Account).Bal = core.Balance{USDC: Steady.Budget, Perp: -0.024, PerpEntry: 350}
+		tr.Resize(w.e.Market, budget)
+		w.e.Holds = []Hold{{From: You, Limits: strategy.Limits{Exit: strategy.Orderly}}}
+		quota := tr.Venue.Quota()
+		w.run(600, nil)
+		if b, used := tr.Venue.Balance(), quota-tr.Venue.Quota(); b.Perp != 0 || used > 10 {
+			t.Errorf("with %.0f dollars %+v is left after %d actions", budget, b, used)
+		}
+	}
+}
+
 // An account that used up its actions must slow down, not stop and not break the quota.
 func TestLowQuota(t *testing.T) {
 	p := Steady

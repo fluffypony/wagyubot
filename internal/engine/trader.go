@@ -110,13 +110,15 @@ func (t *Trader) StartAt(seq uint64) { t.seq = seq }
 // Resize gives a paper account another budget. Everything it holds grows or shrinks
 // with it, and the difference counts as money put in or taken out, never as profit.
 func (t *Trader) Resize(m *market.Market, budget float64) {
-	v, ok := t.Venue.(interface{ Scale(float64) })
+	v, ok := t.Venue.(interface {
+		Scale(r float64, lots func(float64) float64)
+	})
 	if !ok || budget == t.Params.Budget {
 		return
 	}
 	t.Ledger.Mark(t.balance, m.Worth(), m.Price())
 	before := t.Equity(m)
-	v.Scale(budget / t.Params.Budget)
+	v.Scale(budget/t.Params.Budget, t.grids.Perp.RoundSz)
 	t.balance = t.Venue.Balance()
 	if t.Score.USD != 0 {
 		t.Score.USD += t.Equity(m) - before
