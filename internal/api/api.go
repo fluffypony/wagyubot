@@ -288,7 +288,7 @@ func (s *Server) routes(site fs.FS) {
 		return b.Store().Journal(r.Context(), number(r, "after", 0, 0, 1<<62), store.Level(number(r, "level", 0, 0, 2)), int(number(r, "n", 100, 1, 500)))
 	})
 	s.handle("GET /api/news", false, func(_ string, r *http.Request) (any, error) {
-		since := time.Now().Add(-time.Duration(number(r, "hours", 48, 1, 24*90)) * time.Hour).UnixMilli()
+		since := b.State().Time - number(r, "hours", 48, 1, 24*90)*time.Hour.Milliseconds()
 		return b.Store().News(r.Context(), since, int(number(r, "weight", 0, 0, 3)), int(number(r, "n", 100, 1, 300)))
 	})
 	s.handle("GET /api/history", false, func(_ string, r *http.Request) (any, error) {
@@ -296,9 +296,9 @@ func (s *Server) routes(site fs.FS) {
 		if !ok {
 			span = ranges["day"]
 		}
-		st, now := b.State(), time.Now().UnixMilli()
-		since := max(now-span.Milliseconds(), st.Since-60_000)
-		return b.Store().Points(r.Context(), st.Mode, since, now, 600)
+		st := b.State()
+		since := max(st.Time-span.Milliseconds(), st.Since-60_000)
+		return b.Store().Points(r.Context(), st.Mode, since, st.Time, 600)
 	})
 	s.handle("GET /api/wait", false, func(_ string, r *http.Request) (any, error) {
 		return s.wait(r.Context(), number(r, "after", b.State().Latest, 0, 1<<62), store.Level(number(r, "level", 1, 0, 2)), time.Duration(number(r, "seconds", 50, 0, 3600))*time.Second)
