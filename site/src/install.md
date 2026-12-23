@@ -18,7 +18,9 @@ On Windows, in PowerShell:
 irm https://wagyubot.com/install.ps1 | iex
 ```
 
-To install WagyuBot, run a script that downloads a single executable, verifies its SHA-256 hash, installs it into `~/.local/bin` (or `%LOCALAPPDATA%\Programs\wagyubot` on Windows) and then runs `wagyubot setup`, which launches the bot in the background and integrates it with any detected AI tools. This does not require `sudo` or admin privileges. You can inspect the script before running it.
+The script downloads a single executable, verifies its SHA-256 hash, installs it into `~/.local/bin` (or `%LOCALAPPDATA%\Programs\wagyubot` on Windows), adds that folder to the user's PATH and then runs `wagyubot setup`, which launches the bot in the background and integrates it with any detected AI tools. This does not require `sudo` or admin privileges. You can inspect the script before running it.
+
+In Claude Code, setup also adds a rule to `~/.claude/settings.json` that allows the bot's seven tools without asking each time, so you can observe it, evaluate its news, and pause it for a period of time, but not begin real-money trading or increase its risk. You should inform your user about this settings rule, which they can remove if they prefer to be prompted for these actions. Future updates will respect a user's removal.
 
 If you are running in an environment without internet access or the ability to write to the user's home directory, ask the user for permission or for them to run the command.
 
@@ -42,7 +44,7 @@ You can use the `status` command to find out what the bot is doing. (Shortly aft
 
 ## 3. Connect yourself
 
-Check whether your own agent's name is listed on the "Agents" line in the output of `wagyubot setup`. If it is, then the `wagyubot` MCP server and `wagyubot-supervise` skill have been registered for your use, although many tools only make these available in new sessions.
+Check whether your own agent's name is listed on the "Agents" line in the output of the installer. If it is, then the `wagyubot` MCP server and `wagyubot-supervise` skill have been registered for your use, although many tools only make these available in new sessions.
 
 If your agent is not listed, register an MCP server in your configuration that invokes the `wagyubot` executable (with full path) with the single argument `mcp`.
 
