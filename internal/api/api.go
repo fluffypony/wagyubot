@@ -97,7 +97,7 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 		defer done()
 		_ = srv.Shutdown(stop)
 	}()
-	if err := srv.Serve(l); !errors.Is(err, http.ErrServerClosed) {
+	if err := srv.Serve(sameUser(l)); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
