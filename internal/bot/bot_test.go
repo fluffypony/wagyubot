@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -494,6 +496,50 @@ func TestOrdersNobodyTakesDown(t *testing.T) {
 			r.stop()
 		})
 	}
+}
+
+// The disk takes nothing. A restart would make the bot forget what it was told and what
+// it did, so it must say that and stop trading until the disk works again.
+func TestAFullDisk(t *testing.T) {
+	var told []string
+	var mu sync.Mutex
+	x, dir := exchange(t), t.TempDir()
+	x.SetStill(true)
+	x.AddUser(wallet, "0xnobody", 1000)
+	r := run(t, x, dir, func(o *Options) {
+		o.Alert = func(s string) {
+			mu.Lock()
+			told = append(told, s)
+			mu.Unlock()
+		}
+	})
+	r.live(1000)
+	other, err := sql.Open("sqlite", filepath.Join(dir, "wagyubot.db"))
+	r.must(err)
+	defer other.Close()
+	other.SetMaxOpenConns(1)
+	_, err = other.Exec("BEGIN IMMEDIATE") // from now on nobody else can write
+	r.must(err)
+
+	r.refused(r.b.Stop(ctx, false), "cannot write it to its disk")
+	r.until("the stop", func(s *State) bool { return s.Phase == Stopped && r.resting() == 0 })
+	r.refused(r.b.Start(ctx), "cannot write it to its disk")
+	r.until("the alarm", func(s *State) bool {
+		return s.Phase == Paused && strings.Contains(s.Headline, "disk") && r.resting() == 0 && len(s.Needs) == 1 && s.Needs[0].Kind == "disk"
+	})
+	r.refused(r.b.GoPaper(ctx, true), "cannot write it to its disk")
+	r.refused(r.b.GoLive(ctx, 1000), "no key")
+
+	_, err = other.Exec("ROLLBACK")
+	r.must(err)
+	s := r.until("orders again", func(s *State) bool { return trading(s) && len(s.Needs) == 0 })
+	if mu.Lock(); s.Mode != Paper || len(told) != 1 || !strings.Contains(told[0], "disk") {
+		t.Fatal(s.Mode, told)
+	}
+	mu.Unlock()
+	r.stop()
+	r = run(t, x, dir)
+	r.until("the same after a restart", func(s *State) bool { return s.Mode == Paper && trading(s) && len(s.Limits) == 0 })
 }
 
 // When the key is dead the bot can close nothing, so it must say what it would leave.

@@ -319,6 +319,12 @@ func sentence(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
+// Disk keeps the orders away while the bot cannot write anything down: after a restart
+// it would not know what it did, nor what it was told.
+func (g *Guard) Disk(now int64, err error) {
+	g.set(now, "disk", err != nil, 3_000, 3_000, fmt.Sprintf("The bot cannot write to its disk (%v). It places no orders until it can.", err), strategy.Limits{Pause: true})
+}
+
 // Losses are the limits on the user's own account, as shares of the budget.
 type Losses struct {
 	Day   float64 // below the best moment of the last 24 hours

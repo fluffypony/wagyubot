@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"math"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -92,8 +93,8 @@ type memory struct {
 	WokenAt   []int64          `json:"wokenAt"`
 	Reported  string           `json:"reported"` // the day of the last daily report
 	Stories   map[string]int64 `json:"stories"`  // what the bot reacted to and how, and when
-
 	Thinned   int64            `json:"thinned"`  // the day on which old history was last removed
+
 	Market market.Memory   `json:"market"`
 	Ladder engine.Ladder   `json:"ladder"`
 	Fees   core.Fees       `json:"fees"`
@@ -135,6 +136,7 @@ type Bot struct {
 	alone  *engine.Trader // its twin without agent and news
 	acc    *live.Account  // the live account, or nil
 	wire   *live.Wire
+	broken error              // why the memory cannot be stored at all
 	unplug context.CancelFunc // ends the live connection
 	unfeed context.CancelFunc // ends the data feeds
 	mem    memory
@@ -477,6 +479,7 @@ func (b *Bot) everySecond(now int64) {
 			b.note(store.Notice, "bot", "trouble", "Hyperliquid takes the bot's orders again.")
 		}
 	}
+	b.e.Purse.Disk(now, b.unsaved())
 	b.watch(now)
 }
 
@@ -511,6 +514,7 @@ func (b *Bot) everyMinute(now int64) {
 		b.mem.Thinned = d
 		b.store.Thin(now)
 	}
+	b.save()
 }
 
 // first is how much of the budget a live account uses on its first day.
@@ -567,7 +571,35 @@ func (b *Bot) save() {
 	if b.acc != nil && b.acc.Ready() {
 		m.LiveBooks, m.LiveUpTo = b.e.Main.Save(), b.acc.Memory()
 	}
-	b.store.Put("bot", m)
+	b.broken = b.store.Put("bot", m)
+}
+
+// unsaved says why a restart would forget something, or nil.
+func (b *Bot) unsaved() error {
+	if b.broken != nil {
+		return b.broken
+	}
+	return b.store.Err()
+}
+
+// change runs something in the loop that must survive a restart, and waits until it is
+// in the file.
+func (b *Bot) change(ctx context.Context, f func() error) error {
+	var broken error
+	if err := b.do(ctx, func() error {
+		err := f()
+		broken = b.broken
+		return err
+	}); err != nil {
+		return err
+	}
+	if broken == nil {
+		broken = b.store.Flush()
+	}
+	if broken != nil {
+		return fmt.Errorf("that is done, but the bot cannot write it to its disk (%w), so a restart would forget it", broken)
+	}
+	return nil
 }
 
 // quit ends everything in good order.
@@ -608,11 +640,14 @@ func (b *Bot) watch(now int64) {
 			continue
 		}
 		l := store.Level(levelOf(a))
-		if a.Key == "fast" {
+		switch a.Key {
+		case "fast":
 			l = store.Info
+		case "disk":
+			l = store.Urgent
 		}
 		b.note(l, "bot", "alarm", a.Text)
-		if a.Key != "fast" && a.Key != "margin" && a.Key != "day" {
+		if !slices.Contains([]string{"fast", "margin", "day", "disk"}, a.Key) {
 			b.wake("The alarm \"" + a.Key + "\" went off.")
 		}
 	}

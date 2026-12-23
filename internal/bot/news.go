@@ -127,7 +127,7 @@ const (
 // Judge records what somebody thinks of a news item. "harmless" ends the hold that
 // the item caused; "real" makes it last for four hours from now.
 func (b *Bot) Judge(ctx context.Context, who, id, verdict, note string) (result string, err error) {
-	err = b.do(ctx, func() error {
+	err = b.change(ctx, func() error {
 		n, err := b.store.NewsItem(ctx, id)
 		if err != nil {
 			return err

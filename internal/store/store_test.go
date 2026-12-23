@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -38,6 +40,73 @@ func TestOnlyTheOwnerReads(t *testing.T) {
 	}
 }
 
+// A full disk, or another program that holds the file: nothing may get lost, and
+// whoever asks must hear of it.
+func TestWhatTheFileRefusesComesLater(t *testing.T) {
+	ctx, path := context.Background(), filepath.Join(t.TempDir(), "a.db")
+	s := open(t, path)
+	other, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	other.SetMaxOpenConns(1)
+	if _, err := other.Exec("BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	s.Put("x", 1)
+	s.Put("y", 1)
+	s.Put("x", 2)
+	s.Log(Entry{Text: "one"})
+	if s.Flush() == nil || s.Err() == nil {
+		t.Fatal("nobody hears that the file does not take anything")
+	}
+	if l, err := s.Journal(ctx, 0, Info, 5); err != nil || len(l) != 0 {
+		t.Fatal("what is in the file must stay readable", l, err)
+	}
+	s.Put("x", 3)
+	s.Log(Entry{Text: "two"})
+	if _, err := other.Exec("ROLLBACK"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Flush(); err != nil || s.Err() != nil {
+		t.Fatal(err, s.Err())
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s = open(t, path)
+	defer s.Close()
+	var x, y int
+	_, _ = s.Get("x", &x)
+	_, _ = s.Get("y", &y)
+	l, err := s.After(ctx, 0, Info, 5)
+	if x != 3 || y != 1 || err != nil || len(l) != 2 || l[0].Text != "one" || l[1].Text != "two" {
+		t.Fatal(x, y, l, err)
+	}
+}
+
+// A change that can never be stored must not hold up the others.
+func TestOneBadChange(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "a.db"))
+	defer s.Close()
+	s.Log(Entry{Text: "one"})
+	s.do(`INSERT INTO journal VALUES (1, 0, 0, '', '', 'the same number again')`)
+	s.do(`INSERT INTO nowhere VALUES (1)`)
+	s.Put("x", 5)
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	var x int
+	if _, err := s.Get("x", &x); err != nil || x != 5 {
+		t.Fatal(x, err)
+	}
+	if s.Put("x", math.NaN()) == nil {
+		t.Fatal("nobody hears that this cannot be stored")
+	}
+}
+
 func TestStoreRemembers(t *testing.T) {
 	ctx, path := context.Background(), filepath.Join(t.TempDir(), "a.db")
 	s := open(t, path)
@@ -69,6 +138,9 @@ func TestStoreRemembers(t *testing.T) {
 	}
 	j, err := s.Journal(ctx, 2, Notice, 10)
 	if err != nil || len(j) != 2 || j[0].ID != 5 || j[1].ID != 3 {
+		t.Fatalf("%+v %v", j, err)
+	}
+	if j, err = s.After(ctx, 1, Notice, 2); err != nil || len(j) != 2 || j[0].ID != 2 || j[1].ID != 3 {
 		t.Fatalf("%+v %v", j, err)
 	}
 	if e := s.Log(Entry{}); e.ID != 6 {

@@ -193,7 +193,7 @@ type AgentUse struct {
 
 // Need is something that only a person can do.
 type Need struct {
-	Kind string `json:"kind"` // clear, key, account, upgrade or agent
+	Kind string `json:"kind"` // clear, key, account, disk, upgrade or agent
 	Text string `json:"text"`
 }
 
@@ -396,6 +396,9 @@ func (b *Bot) needs(now int64) []Need {
 	}
 	if b.trouble != "" {
 		out = append(out, Need{"account", b.trouble})
+	}
+	if err := b.unsaved(); err != nil {
+		out = append(out, Need{"disk", fmt.Sprintf("The bot cannot write to its disk (%v). Make some room. Until then it places no orders, and a restart would forget what has changed.", err)})
 	}
 	if b.mem.Mode == Live && b.mem.KeyEnds != 0 && b.mem.KeyEnds-now < 14*day {
 		left := time.Duration(b.mem.KeyEnds-now) * time.Millisecond

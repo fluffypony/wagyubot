@@ -236,7 +236,7 @@ func (b *Bot) Approve(ctx context.Context, signature string) error {
 	if err := b.writeKey(keyFile{Account: p.account, Key: p.key.Hex(), Name: p.name, Ends: p.ends}); err != nil {
 		return err
 	}
-	return b.do(ctx, func() error {
+	return b.change(ctx, func() error {
 		b.pending = nil
 		b.renewed(p.account, p.ends)
 		b.note(store.Info, engine.You, "mode", "Approved a key for "+short(p.account)+". It can trade, but it cannot withdraw anything.")
@@ -294,7 +294,7 @@ func (b *Bot) UseKey(ctx context.Context, addr, secret string) error {
 	if err := b.writeKey(k); err != nil {
 		return err
 	}
-	return b.do(ctx, func() error {
+	return b.change(ctx, func() error {
 		b.renewed(addr, k.Ends)
 		b.note(store.Info, engine.You, "mode", "Took a key for "+short(addr)+".")
 		return nil
@@ -345,6 +345,9 @@ func (b *Bot) GoLive(ctx context.Context, budget float64) error {
 	if err != nil {
 		return err
 	}
+	if err := b.store.Flush(); err != nil {
+		return fmt.Errorf("the bot cannot write to its disk (%w), so a restart would forget what it bought. Solve that first", err)
+	}
 	x := hl.NewExchange(b.client, key)
 	if c.Mode != unified {
 		if err := x.UseUnifiedAccount(ctx); err != nil {
@@ -354,7 +357,7 @@ func (b *Bot) GoLive(ctx context.Context, budget float64) error {
 	if err := x.SetLeverage(ctx, b.mem.Perp, leverage); err != nil {
 		return fmt.Errorf("cannot set the leverage: %w", err)
 	}
-	return b.do(ctx, func() error {
+	return b.change(ctx, func() error {
 		now := b.now()
 		m := &b.mem
 		m.Mode, m.Account, m.Since, m.LiveAt, m.KeyEnds = Live, k.Account, now, now, k.Ends
@@ -368,7 +371,7 @@ func (b *Bot) GoLive(ctx context.Context, budget float64) error {
 			b.trouble = err.Error()
 		}
 		b.save()
-		return err
+		return nil
 	})
 }
 
@@ -396,7 +399,7 @@ func (b *Bot) GoPaper(ctx context.Context, sure bool) error {
 			return &Confirm{What: "leaving the account as it is", Text: "The account still has " + left + ". The bot has no working key, so it cannot close anything, and on paper money it does not look after the account. Close it yourself at Hyperliquid, or give the bot a new key"}
 		}
 	}
-	return b.do(ctx, func() error {
+	return b.change(ctx, func() error {
 		if works {
 			bal, price := b.acc.Balance(), b.e.Market.Price()
 			if !b.acc.Ready() || b.e.Market.Problem() != "" {

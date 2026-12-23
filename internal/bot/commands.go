@@ -43,7 +43,7 @@ const (
 
 // Set changes the controls.
 func (b *Bot) Set(ctx context.Context, c engine.Controls, sure bool) error {
-	return b.do(ctx, func() error {
+	return b.change(ctx, func() error {
 		if err := c.Check(); err != nil {
 			return err
 		}
@@ -114,7 +114,7 @@ func changes(old, c engine.Controls) string {
 // sells the HXMR and closes the hedge; without it, the hedge stays and is kept in
 // balance.
 func (b *Bot) Stop(ctx context.Context, sell bool) error {
-	return b.do(ctx, func() error {
+	return b.change(ctx, func() error {
 		kind, text := KindPause, "Stopped. The orders are gone; the HXMR and its hedge stay as they are."
 		if sell {
 			kind, text = KindSell, "Stopped. The bot sells its HXMR and closes the hedge."
@@ -129,7 +129,7 @@ func (b *Bot) Stop(ctx context.Context, sell bool) error {
 
 // Start ends the stop that a person made. Alarms that need a person stay.
 func (b *Bot) Start(ctx context.Context) error {
-	return b.do(ctx, func() error {
+	return b.change(ctx, func() error {
 		if b.lift(engine.You) {
 			b.note(store.Notice, engine.You, "hold", "Started again.")
 			b.save()
@@ -140,7 +140,7 @@ func (b *Bot) Start(ctx context.Context) error {
 
 // Clear ends the alarms that wait for a person.
 func (b *Bot) Clear(ctx context.Context) error {
-	return b.do(ctx, func() error {
+	return b.change(ctx, func() error {
 		n := len(b.e.Guard.Latched()) + len(b.e.Purse.Latched())
 		if n == 0 {
 			return nil
@@ -161,7 +161,7 @@ func (b *Bot) Clear(ctx context.Context) error {
 // Hold lets somebody keep the bot back for some minutes. A new hold of the agent
 // replaces its last one.
 func (b *Bot) Hold(ctx context.Context, who, kind string, minutes int, why string) (l Limit, err error) {
-	err = b.do(ctx, func() error {
+	err = b.change(ctx, func() error {
 		now := b.now()
 		length := int64(minutes) * minute
 		why = Plain(why, 300)
@@ -191,7 +191,7 @@ var doing = map[string]string{KindCareful: "Trades carefully", KindNoBuying: "Bu
 
 // Release ends a hold. The agent can only end its own.
 func (b *Bot) Release(ctx context.Context, who string, id int64) error {
-	return b.do(ctx, func() error {
+	return b.change(ctx, func() error {
 		i := slices.IndexFunc(b.e.Holds, func(h engine.Hold) bool { return h.ID == id })
 		switch {
 		case i < 0:
@@ -236,7 +236,7 @@ func (b *Bot) Report(ctx context.Context, who, text string, urgent bool) error {
 	if urgent {
 		l = store.Urgent
 	}
-	return b.do(ctx, func() error {
+	return b.change(ctx, func() error {
 		b.note(l, who, "note", text)
 		return nil
 	})
@@ -330,7 +330,7 @@ const (
 // judgement, and once a day for a report. "" means none.
 func (b *Bot) SetHarness(ctx context.Context, id string) error {
 	found := b.seek() // one that was installed a moment ago counts
-	return b.do(ctx, func() error {
+	return b.change(ctx, func() error {
 		b.harnesses = found
 		i := slices.IndexFunc(b.harnesses, func(h Harness) bool { return h.ID == id })
 		switch {

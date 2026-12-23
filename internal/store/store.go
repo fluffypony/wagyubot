@@ -1,5 +1,6 @@
 // Package store keeps what the bot must not forget in one SQLite file. Writing never
 // holds up the caller: a goroutine collects the changes and commits them together.
+// When the file does not take them, it keeps them and tries again.
 package store
 
 import (
@@ -15,7 +16,8 @@ import (
 	"sync"
 	"time"
 
-	_ "modernc.org/sqlite" // the driver, in pure Go
+	"modernc.org/sqlite" // the driver, in pure Go
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/fluffypony/wagyubot/internal/core"
 )
@@ -98,14 +100,18 @@ type Store struct {
 	ops  chan op
 	done chan struct{}
 	once sync.Once
-	last int64 // highest journal ID handed out
+
 	mu   sync.Mutex
+	last int64 // highest journal ID handed out
+	err  error // why the file does not have the newest changes yet
 }
 
+// op is one change, or the question whether everything before it is in the file.
 type op struct {
 	query string
 	args  []any
-	flush chan struct{}
+	key   string // of a value: only the newest one counts
+	flush chan error
 }
 
 // Open opens or creates the file. Only its owner may read it.
@@ -120,7 +126,7 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("cannot create the database: %w", err)
 	}
 	name := strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23").Replace(path)
-	db, err := sql.Open("sqlite", "file:"+name+"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", "file:"+name+"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(2000)")
 	if err != nil {
 		return nil, err
 	}
@@ -137,80 +143,141 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
+const (
+	collectFor = 500 * time.Millisecond
+	retryAfter = time.Second
+)
+
 func (s *Store) write() {
 	defer close(s.done)
-	for first := range s.ops {
-		batch := []op{first}
-		if first.flush == nil {
-			wait := time.After(500 * time.Millisecond)
-		collect:
-			for len(batch) < 500 {
-				select {
-				case o, ok := <-s.ops:
-					if !ok {
-						break collect
-					}
-					batch = append(batch, o)
-					if o.flush != nil {
-						break collect
-					}
-				case <-wait:
-					break collect
-				}
-			}
+	var unsaved []op
+	for open := true; open; {
+		var asked chan error
+		unsaved, asked, open = s.collect(unsaved)
+		err := s.commit(unsaved)
+		if err == nil {
+			unsaved = nil
+		} else {
+			unsaved = newest(unsaved)
 		}
-		if err := s.commit(batch); err != nil {
-			slog.Error("cannot write to the store", "err", err)
+		s.mu.Lock()
+		if (err == nil) != (s.err == nil) {
+			slog.Warn("writing to the store", "err", err)
 		}
-		for _, o := range batch {
-			if o.flush != nil {
-				close(o.flush)
-			}
+		s.err = err
+		s.mu.Unlock()
+		if asked != nil {
+			asked <- err
 		}
 	}
 }
 
-func (s *Store) commit(batch []op) error {
+// collect waits for a change and adds what comes right after it, up to a question
+// whether everything is saved.
+func (s *Store) collect(unsaved []op) (_ []op, asked chan error, open bool) {
+	var end <-chan time.Time
+	if len(unsaved) > 0 {
+		end = time.After(retryAfter)
+	}
+	for range 500 {
+		select {
+		case o, ok := <-s.ops:
+			if !ok || o.flush != nil {
+				return unsaved, o.flush, ok
+			}
+			unsaved = append(unsaved, o)
+			if end == nil {
+				end = time.After(collectFor)
+			}
+		case <-end:
+			return unsaved, nil, true
+		}
+	}
+	return unsaved, nil, true
+}
+
+// newest drops the values that a later one replaces, so that the list stays short
+// however long the file takes nothing.
+func newest(ops []op) []op {
+	last := map[string]int{}
+	for i, o := range ops {
+		last[o.key] = i
+	}
+	var out []op
+	for i, o := range ops {
+		if o.key == "" || last[o.key] == i {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+func (s *Store) commit(ops []op) error {
+	if len(ops) == 0 {
+		return nil
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	for _, o := range batch {
-		if o.query == "" {
-			continue
-		}
-		if _, err := tx.Exec(o.query, o.args...); err != nil {
-			return fmt.Errorf("%s: %w", o.query, err)
+	for _, o := range ops {
+		if _, err := tx.Exec(o.query, o.args...); hopeless(err) {
+			slog.Error("the store never takes this", "query", o.query, "err", err)
+		} else if err != nil {
+			return err
 		}
 	}
 	return tx.Commit()
 }
 
+// hopeless says that it is the change that is wrong and not the file. It must not
+// hold up the others.
+func hopeless(err error) bool {
+	var e *sqlite.Error
+	if !errors.As(err, &e) {
+		return false
+	}
+	switch e.Code() & 0xff {
+	case sqlite3.SQLITE_ERROR, sqlite3.SQLITE_CONSTRAINT, sqlite3.SQLITE_MISMATCH, sqlite3.SQLITE_TOOBIG:
+		return true
+	}
+	return false
+}
+
 func (s *Store) do(query string, args ...any) { s.ops <- op{query: query, args: args} }
 
-// Flush waits until everything handed over so far is in the file.
-func (s *Store) Flush() {
-	done := make(chan struct{})
-	s.ops <- op{flush: done}
-	<-done
+// Flush waits until everything handed over so far is in the file. An error says why
+// some of it is not; the store keeps that and tries again by itself.
+func (s *Store) Flush() error {
+	asked := make(chan error, 1)
+	s.ops <- op{flush: asked}
+	return <-asked
+}
+
+// Err says why the file does not have the newest changes yet, or nil.
+func (s *Store) Err() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.err
 }
 
 // Close writes what is left and closes the file. No method may be called after it.
 func (s *Store) Close() error {
 	s.once.Do(func() { close(s.ops) })
 	<-s.done
-	return s.db.Close()
+	return errors.Join(s.Err(), s.db.Close())
 }
 
-// Put remembers a value under a key.
-func (s *Store) Put(key string, v any) {
+// Put remembers a value under a key. An error means that the value cannot be stored
+// at all.
+func (s *Store) Put(key string, v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
-		slog.Error("cannot encode", "key", key, "err", err)
-		return
+		return err
 	}
-	s.do(`INSERT INTO kv VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, string(b))
+	s.ops <- op{query: `INSERT INTO kv VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, args: []any{key, string(b)}, key: key}
+	return nil
 }
 
 // Get reads a value and reports whether there was one.
@@ -254,10 +321,18 @@ func (s *Store) Log(e Entry) Entry {
 // Journal returns the newest entries after an ID that are at least of a level,
 // newest first.
 func (s *Store) Journal(ctx context.Context, after int64, least Level, n int) ([]Entry, error) {
-	return query(ctx, s, func(r *sql.Rows) (e Entry, err error) {
-		err = r.Scan(&e.ID, &e.Time, &e.Level, &e.Who, &e.Kind, &e.Text)
-		return
-	}, `SELECT * FROM journal WHERE id > ? AND level >= ? ORDER BY id DESC LIMIT ?`, after, int(least), n)
+	return query(ctx, s, scanEntry, `SELECT * FROM journal WHERE id > ? AND level >= ? ORDER BY id DESC LIMIT ?`, after, int(least), n)
+}
+
+// After returns the oldest entries after an ID that are at least of a level, oldest
+// first. Who asks again after the last of them misses nothing.
+func (s *Store) After(ctx context.Context, id int64, least Level, n int) ([]Entry, error) {
+	return query(ctx, s, scanEntry, `SELECT * FROM journal WHERE id > ? AND level >= ? ORDER BY id LIMIT ?`, id, int(least), n)
+}
+
+func scanEntry(r *sql.Rows) (e Entry, err error) {
+	err = r.Scan(&e.ID, &e.Time, &e.Level, &e.Who, &e.Kind, &e.Text)
+	return
 }
 
 // AddPoint records the state of a minute.
@@ -329,7 +404,7 @@ func scanNews(r *sql.Rows) (n News, err error) {
 
 // query reads rows, including those that were handed over a moment ago.
 func query[T any](ctx context.Context, s *Store, scan func(*sql.Rows) (T, error), q string, args ...any) ([]T, error) {
-	s.Flush()
+	_ = s.Flush() // what is in the file can be read all the same
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
