@@ -75,7 +75,8 @@ export class Market extends EventTarget {
       fast = next;
     }
     this.slow = slow;
-    this.swing = Math.max(1.5 * Math.sqrt(variance), 1.5); // candles show about two thirds of the real swing
+    // Candles close at a buyer's or a seller's price, and that jump looks like movement.
+    this.swing = Math.max(0.7 * Math.sqrt(variance), 1.5);
   }
 
   #connect() {

@@ -1,12 +1,28 @@
 package market
 
 import (
+	"fmt"
 	"math"
 	"math/rand/v2"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/fluffypony/wagyubot/internal/core"
 )
+
+// The home page learns the swing from the same candles, in its own code.
+func TestTheHomePageMeasuresTheSameSwing(t *testing.T) {
+	js, err := os.ReadFile("../../site/src/market.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{fmt.Sprintf("Math.max(%g * Math.sqrt(variance), ", candleSwing), fmt.Sprintf("MEMORY = %d * HOUR;", slowHalf/3_600_000)} {
+		if !strings.Contains(string(js), want) {
+			t.Errorf("site/src/market.js does not have %q", want)
+		}
+	}
+}
 
 func book(mid, half float64) core.Book {
 	b := core.Book{}
