@@ -325,8 +325,7 @@ func (b *Bot) ladder() Ladder {
 	out := Ladder{At: l.At, Rest: l.Rest}
 	fees := b.e.Main.Venue.Rates()
 	for i, r := range l.Rungs {
-		out.Rungs = append(out.Rungs, Rung{Edge: r.Edge, Away: core.Bps(fees.SpotMaker+strategy.HedgeCost(fees)) + r.Edge*m.Swing(),
-			Pays: r.Pay(), Days: r.Weight, Fills: l.Traders[i].Ledger.Fills})
+		out.Rungs = append(out.Rungs, Rung{Edge: r.Edge, Away: strategy.Away(m, fees, r.Edge), Pays: r.Pay(), Days: r.Weight, Fills: l.Traders[i].Ledger.Fills})
 	}
 	return out
 }

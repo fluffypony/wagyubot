@@ -87,6 +87,15 @@ const minClip = core.MinOrderUSD + 2
 // spread.
 func HedgeCost(f core.Fees) float64 { return f.PerpTaker + 0.0001 }
 
+// Swing is the unit of our distances: how much the premium moves in a minute, in bps.
+func Swing(m *market.Market) float64 { return math.Max(m.Swing(), minSwing) }
+
+// Away is how far from the centre the nearest order stands, in bps, for a distance in
+// swings: as far as it takes to earn that and the fees.
+func Away(m *market.Market, fees core.Fees, edge float64) float64 {
+	return core.Bps(fees.SpotMaker+HedgeCost(fees)) + edge*Swing(m)
+}
+
 // Want returns the resting HXMR orders we would like to have. Slots are "b0", "b1"…
 // for bids and "a0", "a1"… for asks.
 func Want(m *market.Market, bal core.Balance, fees core.Fees, g Grids, p Params, lim Limits) Quotes {
@@ -97,14 +106,14 @@ func Want(m *market.Market, bal core.Balance, fees core.Fees, g Grids, p Params,
 	// room for more of it.
 	have := bal.HXMR * math.Max(m.Worth(), perp)
 
-	swing := math.Max(m.Swing(), minSwing)
+	swing := Swing(m)
 	q := Quotes{Swing: swing, Limit: limit}
 	lean := 0.0
 	if limit > 0 {
 		lean = p.Skew * swing * math.Min(2*have/limit-1, 2)
 	}
 	q.Centre = m.Slow - lean
-	q.Half = core.Bps(fees.SpotMaker+HedgeCost(fees)) + p.Edge*swing*(1+lim.Wider)
+	q.Half = Away(m, fees, p.Edge*(1+lim.Wider))
 	if lim.Pause || lim.Exit != Stay {
 		return q
 	}
