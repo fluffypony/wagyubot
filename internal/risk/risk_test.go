@@ -249,9 +249,15 @@ func TestMoneyRules(t *testing.T) {
 
 	at(4*minute, 0, 61, 9, 0.5)
 	at(20*minute, 0, 61, 9, 0.5)
-	at(21*minute, 0, 10, 9, 0.5) // a wick: the price is back
-	if k := at(50*minute, 0, 61, 9, 0.5); k != "drawdown" || g.Limits() != (strategy.Limits{NoBids: true}) {
-		t.Fatalf("sold after a short drop, or forgot it: %q %+v", k, g.Limits())
+	if k := at(21*minute, 0, 31, 9, 0.5); k != "drawdown" || g.Limits() != (strategy.Limits{NoBids: true}) || !g.Alarms()[0].Latched {
+		t.Fatalf("half of the loss is still there: %q %+v", k, g.Limits())
+	}
+	if k := at(22*minute, 0, 29, 9, 0.5); k != "" {
+		t.Fatalf("the price came back within half an hour, and the bot still waits: %q", k)
+	}
+	at(50*minute, 0, 61, 9, 0.5)
+	if k := at(79*minute, 0, 61, 9, 0.5); k != "drawdown" {
+		t.Fatalf("sold too early: %q", k)
 	}
 	if at(81*minute, 0, 61, 9, 0.5); g.Limits().Exit != strategy.Orderly {
 		t.Fatal("a loss that stays must close the position")
