@@ -376,7 +376,9 @@ func (b *Balance) Apply(f Fill) {
 			b.USDC += b.Perp * (f.Px - b.PerpEntry)
 			b.Perp, b.PerpEntry = next, f.Px
 		}
-		if math.Abs(b.Perp) < 1e-9 {
+		// The exchange writes at most eight decimals. A sum of floats drifts away from
+		// them, and then an order for the whole position looks larger than the position.
+		if b.Perp = math.Round(b.Perp*1e8) / 1e8; b.Perp == 0 {
 			b.Perp, b.PerpEntry = 0, 0
 		}
 	}

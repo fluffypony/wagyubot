@@ -800,9 +800,14 @@ func TestWhatIsLeftOnTheWayToPaper(t *testing.T) {
 	r.refused(r.b.GoPaper(ctx, true), "let it sell first")
 
 	r.stop()
-	x.See(wallet, func(a *fakehl.Account) { a.HXMR, a.Perp, a.Entry = 0.025, -0.048, 350 })
+	x.See(wallet, func(a *fakehl.Account) { a.HXMR, a.Perp, a.Entry = 0.025, -0.036, 350 })
 	r = run(t, x, dir)
-	r.until("the account", func(s *State) bool { return s.Mode == Live && s.Money.HXMR == 0.025 && s.Money.Perp == -0.048 })
+	r.until("the account", func(s *State) bool { return s.Mode == Live && s.Money.HXMR == 0.025 && s.Money.Perp == -0.036 })
+	r.must(r.b.Stop(ctx, false))
+	// What several trades left must be closed exactly too: -0.036 + 0.012 is not -0.024
+	// in floats.
+	x.Hand(wallet, core.XMR, core.Buy, 350, 0.012)
+	r.until("the trade by hand", func(s *State) bool { return math.Abs(s.Money.Perp+0.024) < 1e-9 })
 	r.must(r.b.Stop(ctx, true))
 	r.until("the end of the hedge", func(s *State) bool { return s.Phase == Stopped && s.Money.Perp == 0 && len(s.Orders) == 0 })
 	// A last bit that is worth less than an order must be. Left open, it would keep the

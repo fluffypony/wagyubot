@@ -181,6 +181,9 @@ func TestPlace(t *testing.T) {
 
 func TestHedge(t *testing.T) {
 	m := setup(350, 0, 0, core.Book{})
+	parts := core.Balance{USDC: 900} // -0.036 + 0.012 is not -0.024 in floats
+	parts.Apply(core.Fill{Coin: core.XMR, Side: core.Sell, Px: 350, Sz: 0.036})
+	parts.Apply(core.Fill{Coin: core.XMR, Side: core.Buy, Px: 350, Sz: 0.012})
 	for _, c := range []struct {
 		name   string
 		bal    core.Balance
@@ -196,6 +199,7 @@ func TestHedge(t *testing.T) {
 		{"close everything at the end, band or not", core.Balance{USDC: 900, Perp: -0.1}, Orderly, core.Buy, 0.1, true},
 		{"close it although a little HXMR stays", core.Balance{USDC: 900, HXMR: 0.025, Perp: -0.048}, Orderly, core.Buy, 0.048, true},
 		{"close the last rest, however small", core.Balance{USDC: 900, Perp: -0.012}, Orderly, core.Buy, 0.012, true},
+		{"also when it is what several trades left", parts, Orderly, core.Buy, 0.024, true},
 		{"nothing is left to close", core.Balance{USDC: 900, Perp: -1e-9}, Orderly, 0, 0, false},
 		{"but not while there is something to sell", core.Balance{USDC: 900, HXMR: 0.1, Perp: -0.11}, Flee, 0, 0, false},
 		{"and not just because of that", core.Balance{USDC: 900, HXMR: 0.025, Perp: -0.048}, Stay, 0, 0, false},

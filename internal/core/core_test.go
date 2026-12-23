@@ -38,6 +38,26 @@ func TestBalancePerpFlip(t *testing.T) {
 	}
 }
 
+// The exchange closes a small position only with an order of exactly its size, so the
+// position must be exactly what the exchange writes, however many trades made it.
+func TestPositionKeepsItsDecimals(t *testing.T) {
+	r := rand.New(rand.NewSource(2))
+	b, lots := Balance{USDC: 10000}, 0
+	for range 20_000 {
+		f := Fill{Coin: XMR, Side: Buy, Px: 350}
+		n := 1 + r.Intn(400)
+		if r.Intn(2) == 0 {
+			f.Side = Sell
+		}
+		f.Sz = float64(n) / 1000
+		b.Apply(f)
+		lots += int(f.Side.F()) * n
+		if want := float64(lots) / 1000; b.Perp != want {
+			t.Fatalf("%.20f, not %.20f", b.Perp, want)
+		}
+	}
+}
+
 // Equity at a fixed price may only change by fees and by the distance between
 // fill price and that price, whatever the order of the fills.
 func TestEquityConservation(t *testing.T) {
@@ -52,6 +72,7 @@ func TestEquityConservation(t *testing.T) {
 		}
 		if r.Intn(2) == 0 {
 			f.Coin = XMR
+			f.Sz = math.Round(f.Sz*1000) / 1000 // it trades in whole lots
 			f.FeeUSD = f.Px * f.Sz * 0.00045
 			want -= f.FeeUSD
 		} else if f.Side == Buy {
