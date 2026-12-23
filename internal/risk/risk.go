@@ -30,7 +30,8 @@ type Issuer struct {
 	Reserve []string
 	Known   []string
 	MaxSend float64
-	// Hot pays people who bring Monero. HotMax is well above its largest payment so far.
+	// Hot pays people who bring Monero. HotMax is far more than it ever paid to
+	// strangers within ten minutes.
 	Hot    string
 	HotMax float64
 	// Threshold of Signers controls each reserve account.
@@ -63,6 +64,12 @@ const (
 	highPremium = 400
 	// broken: beyond this in either direction the price means nothing.
 	broken = 700
+	// confirmed: when the issuer alarm is on and HXMR trades this far below Monero,
+	// the alarm was right.
+	confirmed = -500
+	// patience is how long a large loss must last before the bot sells because of it.
+	// In November HXMR fell by half and was back within a quarter of an hour.
+	patience = 1_800_000
 )
 
 // Guard applies the rules to the event stream.
@@ -72,15 +79,22 @@ type Guard struct {
 	// them. Transfers before that do not raise the alarm again.
 	ClearedAt int64
 
-	alarms map[string]*Alarm
-	since  map[string]int64 // when a condition with a delay became true
-	hotAt  int64            // last large payment out of the hot wallet
-	hotSum float64
+	alarms   map[string]*Alarm
+	since    map[string]int64 // when a condition with a delay became true
+	paid     []payment        // out of the hot wallet to strangers, last ten minutes
+	hotAt    int64            // when that was last too much
+	hotSum   float64
+	suspects map[string]bool // accounts that received HXMR from the reserve
+}
+
+type payment struct {
+	at int64
+	sz float64
 }
 
 // New returns a guard for an issuer.
 func New(i Issuer) *Guard {
-	return &Guard{Issuer: i, alarms: map[string]*Alarm{}, since: map[string]int64{}}
+	return &Guard{Issuer: i, alarms: map[string]*Alarm{}, since: map[string]int64{}, suspects: map[string]bool{}}
 }
 
 // Alarms lists what is active, strictest first.
@@ -126,6 +140,20 @@ func (g *Guard) Clear(now int64) {
 		}
 	}
 	g.ClearedAt = now
+	clear(g.suspects)
+	clear(g.since)
+}
+
+// Latched lists the alarms that must survive a restart.
+func (g *Guard) Latched() []Alarm {
+	return slices.DeleteFunc(g.Alarms(), func(a Alarm) bool { return !a.Latched })
+}
+
+// Restore brings latched alarms back after a restart.
+func (g *Guard) Restore(alarms []Alarm) {
+	for _, a := range alarms {
+		g.alarms[a.Key] = &a
+	}
 }
 
 // Latch raises an alarm that only a person can clear.
@@ -142,13 +170,7 @@ func (g *Guard) set(now int64, key string, on bool, hold, calm int64, text strin
 	if a != nil && a.Latched {
 		return
 	}
-	// since remembers when the condition last changed to the state it is in.
-	k := key + map[bool]string{true: "+", false: "-"}[on]
-	delete(g.since, key+map[bool]string{true: "-", false: "+"}[on])
-	if g.since[k] == 0 {
-		g.since[k] = now
-	}
-	held := now - g.since[k]
+	held := g.held(now, key, on)
 	switch {
 	case on && a == nil && held >= hold:
 		g.alarms[key] = &Alarm{Key: key, Text: text, Limits: l, Since: now}
@@ -159,6 +181,16 @@ func (g *Guard) set(now int64, key string, on bool, hold, calm int64, text strin
 	}
 }
 
+// held says for how long a condition has been in the state it is in.
+func (g *Guard) held(now int64, key string, on bool) int64 {
+	k := key + map[bool]string{true: "+", false: "-"}[on]
+	delete(g.since, key+map[bool]string{true: "-", false: "+"}[on])
+	if g.since[k] == 0 {
+		g.since[k] = now
+	}
+	return now - g.since[k]
+}
+
 // Apply looks at one event after the market model has seen it.
 func (g *Guard) Apply(now int64, m *market.Market, ev core.Event) {
 	switch e := ev.(type) {
@@ -167,8 +199,9 @@ func (g *Guard) Apply(now int64, m *market.Market, ev core.Event) {
 	case core.SignersEvent:
 		g.signers(now, e)
 	case core.TradeEvent:
-		if e.Coin == core.HXMR && slices.Contains(g.Issuer.Reserve, strings.ToLower(e.Seller)) {
-			g.Latch(now, "issuer", "Wagyu's own HXMR reserve is being sold on the market. That must never happen. Selling all HXMR.", strategy.Limits{Exit: strategy.Urgent})
+		seller := strings.ToLower(e.Seller)
+		if e.Coin == core.HXMR && (g.suspects[seller] || slices.Contains(g.Issuer.Reserve, seller)) {
+			g.Latch(now, "flee", "HXMR from Wagyu's reserve is being sold on the market. That must never happen. The bot sells its HXMR at any price.", strategy.Limits{Exit: strategy.Flee})
 		}
 	case core.TickEvent:
 		g.look(now, m)
@@ -181,18 +214,36 @@ func (g *Guard) transfer(now int64, e core.IssuerEvent) {
 	}
 	known := slices.Contains(g.Issuer.Known, e.To)
 	if !slices.Contains(g.Issuer.Reserve, e.From) {
-		if e.From == g.Issuer.Hot && !known && e.HXMR > g.Issuer.HotMax {
-			g.hotAt, g.hotSum = e.Time, e.HXMR
+		if e.From == g.Issuer.Hot && !known {
+			g.pay(e)
 		}
 		return
 	}
+	if !known {
+		g.suspects[e.To] = true
+	}
 	switch {
 	case !known:
-		g.Latch(now, "issuer", fmt.Sprintf("%.0f HXMR left Wagyu's reserve for an account it never used before (%s). XMR1 was stolen this way. Selling all HXMR.", e.HXMR, short(e.To)),
+		g.Latch(now, "issuer", fmt.Sprintf("%.0f HXMR left Wagyu's reserve for an account it never used before (%s). XMR1 was stolen this way. The bot sells its HXMR, but not more than 3%% below the usual price.", e.HXMR, short(e.To)),
 			strategy.Limits{Exit: strategy.Urgent})
 	case e.HXMR > g.Issuer.MaxSend:
-		g.Latch(now, "issuer", fmt.Sprintf("%.0f HXMR left Wagyu's reserve in one transfer, more than ever before. Selling all HXMR.", e.HXMR),
+		g.Latch(now, "issuer", fmt.Sprintf("%.0f HXMR left Wagyu's reserve in one transfer, more than ever before. The bot sells its HXMR, but not more than 3%% below the usual price.", e.HXMR),
 			strategy.Limits{Exit: strategy.Urgent})
+	}
+}
+
+// pay adds up what the hot wallet pays to strangers within ten minutes.
+func (g *Guard) pay(e core.IssuerEvent) {
+	g.paid = append(g.paid, payment{e.Time, e.HXMR})
+	for g.paid[0].at < e.Time-600_000 {
+		g.paid = g.paid[1:]
+	}
+	sum := 0.0
+	for _, p := range g.paid {
+		sum += p.sz
+	}
+	if sum > g.Issuer.HotMax {
+		g.hotAt, g.hotSum = e.Time, sum
 	}
 }
 
@@ -225,6 +276,9 @@ func (g *Guard) look(now int64, m *market.Market) {
 	g.set(now, "data", !fresh, 0, 2_000, sentence(m.Problem())+". No quotes until it is back.", pause)
 	if fresh {
 		p := m.Fast
+		if g.alarms["issuer"] != nil && p < confirmed {
+			g.Latch(now, "flee", fmt.Sprintf("HXMR left Wagyu's reserve and now trades %.0f%% below Monero. The bot sells its HXMR at any price.", -p/100), strategy.Limits{Exit: strategy.Flee})
+		}
 		g.set(now, "broken", math.Abs(p) > broken, 10_000, 600_000,
 			fmt.Sprintf("HXMR trades %.1f%% away from Monero. That price means nothing, so the bot waits.", p/100), pause)
 		g.set(now, "discount", p < deepDiscount, 60_000, 600_000,
@@ -241,7 +295,7 @@ func (g *Guard) look(now int64, m *market.Market) {
 			fmt.Sprintf("Monero moved %.1f%% in a minute. Quotes stand further out for a while.", move/100), strategy.Limits{Wider: 1, Shrink: 0.5})
 	}
 	g.set(now, "hot", g.hotAt != 0 && now-g.hotAt < 3_600_000, 0, 0,
-		fmt.Sprintf("Wagyu's payout account sent %.0f HXMR at once, far more than usual. The bot buys no more HXMR for an hour.", g.hotSum), noBids)
+		fmt.Sprintf("Wagyu's payout account sent %.0f HXMR to strangers within ten minutes, far more than usual. The bot buys no more HXMR for an hour.", g.hotSum), noBids)
 	g.set(now, "bridge", m.Bridge != nil && !m.Bridge.CanWithdraw, 0, 600_000,
 		"Wagyu's bridge does not pay out Monero right now. The bot buys no more HXMR until it does.", noBids)
 	g.set(now, "status", m.Status.Problem != "", 0, 600_000,
@@ -257,22 +311,39 @@ func sentence(s string) string {
 
 // Losses are the limits on the user's own account, as shares of the budget.
 type Losses struct {
-	Day   float64 // lost since midnight UTC
-	Total float64 // lost since the best moment
+	Day   float64 // below the best moment of the last 24 hours
+	Total float64 // below the best moment ever
 }
 
-// Account applies the money rules. day and total are losses in USD (positive), cover
-// is the free USDC divided by the size of the perp position.
-func (g *Guard) Account(now int64, budget float64, lim Losses, day, total, cover float64) {
-	g.set(now, "day", day > lim.Day*budget, 0, 0,
-		fmt.Sprintf("The bot lost %.1f%% of its budget today. It buys no more HXMR until midnight UTC.", 100*day/budget), strategy.Limits{NoBids: true, Wider: 0.5})
-	if total > lim.Total*budget {
-		g.Latch(now, "drawdown", fmt.Sprintf("The bot is %.1f%% of its budget below its best point. It sells its HXMR and stops.", 100*total/budget),
-			strategy.Limits{Exit: strategy.Orderly})
+// Money is the state of the user's account that the rules look at.
+type Money struct {
+	Budget     float64
+	Day, Total float64 // losses in USD, in the terms of Losses
+	Room       float64 // how far the Monero price can move before the exchange closes the hedge
+	Bare       float64 // Monero exposure without a hedge, 1 is as much as is normal
+}
+
+// Account applies the money rules.
+func (g *Guard) Account(now int64, a Money, lim Losses) {
+	noBids := strategy.Limits{NoBids: true}
+	g.set(now, "day", a.Day > lim.Day*a.Budget, 0, 0,
+		fmt.Sprintf("The bot lost %.1f%% of its budget within a day. It buys no more HXMR until that is a day ago.", 100*a.Day/a.Budget), noBids)
+
+	over := a.Total > lim.Total*a.Budget
+	lasts := g.held(now, "total", over)
+	if over {
+		g.Latch(now, "drawdown", fmt.Sprintf("The bot is %.1f%% of its budget below its best point. It buys no more HXMR.", 100*a.Total/a.Budget), noBids)
+		if lasts >= patience {
+			g.Latch(now, "loss", "The large loss has lasted for half an hour. The bot sells its HXMR and stops.", strategy.Limits{Exit: strategy.Orderly})
+		}
 	}
-	g.set(now, "margin", cover < 0.35, 0, 60_000,
-		"The dollars behind the hedge are getting low. The bot buys no more HXMR.", strategy.Limits{NoBids: true})
-	if cover < 0.2 {
-		g.Latch(now, "margin", "The dollars behind the hedge are nearly used up. The bot sells its HXMR and closes the hedge.", strategy.Limits{Exit: strategy.Orderly})
+
+	g.set(now, "margin", a.Room < 0.35, 0, 60_000,
+		fmt.Sprintf("If Monero moves another %.0f%%, the exchange closes the hedge. The bot buys no more HXMR.", 100*a.Room), noBids)
+	if a.Room < 0.2 {
+		g.Latch(now, "liquidation", fmt.Sprintf("If Monero moves another %.0f%%, the exchange closes the hedge. The bot sells its HXMR and closes the hedge itself.", 100*a.Room), strategy.Limits{Exit: strategy.Orderly})
 	}
+
+	g.set(now, "hedge", a.Bare > 2, 30_000, 10_000,
+		"The bot cannot get its hedge done, so it carries a Monero price risk. It buys no more HXMR.", noBids)
 }

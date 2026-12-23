@@ -15,7 +15,7 @@ var grids = Grids{
 	Perp: hl.Market{Coin: core.XMR, SzDecimals: 3},
 }
 
-var params = Params{Budget: 1000, Cap: 0.4, Clip: 0.15, Levels: 2, Edge: 7, Step: 3, Skew: 1.5, Rho: 0.25, Give: 10, Band: 0.08}
+var params = Params{Budget: 1000, Cap: 0.4, Clip: 0.15, Levels: 2, Edge: 7, Step: 3, Skew: 1.5, Give: 10, Band: 0.08}
 
 func setup(perp, premium, usual float64, spot core.Book) *market.Market {
 	m := market.New()
@@ -74,7 +74,7 @@ func TestWantNeverBreaksTheRules(t *testing.T) {
 				asks += o.Sz
 			}
 		}
-		held := bal.HXMR * m.Fair()
+		held := bal.HXMR * math.Max(m.Fair(), m.Price())
 		if limit := p.Cap * p.Budget * (1 - lim.Shrink); bids > 0 && held+bids > limit+1e-6 {
 			t.Fatalf("holds %.2f and bids for %.2f, cap %.2f", held, bids, limit)
 		}
@@ -93,7 +93,7 @@ func TestPauseAndExitTakeQuotesAway(t *testing.T) {
 	if len(Want(m, bal, core.BaseFees, grids, params, Limits{}).Orders) != 4 {
 		t.Fatal("expected two bids and two asks")
 	}
-	for _, l := range []Limits{{Pause: true}, {Exit: Orderly}, {Exit: Urgent}} {
+	for _, l := range []Limits{{Pause: true}, {Exit: Orderly}, {Exit: Urgent}, {Exit: Flee}} {
 		if q := Want(m, bal, core.BaseFees, grids, params, l); len(q.Orders) != 0 {
 			t.Fatalf("%+v still quotes", l)
 		}
@@ -144,23 +144,18 @@ func TestHedge(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		bal    core.Balance
-		monero bool
 		exit   Exit
 		side   core.Side
 		sz     float64
 		reduce bool
 	}{
-		{"inside the band", core.Balance{USDC: 900, HXMR: 0.2}, false, Stay, 0, 0, false},
-		{"sell against HXMR", core.Balance{USDC: 600, HXMR: 1}, false, Stay, core.Sell, 1, false},
-		{"add to a short", core.Balance{USDC: 600, HXMR: 1.5, Perp: -1}, false, Stay, core.Sell, 0.5, false},
-		{"buy back after selling HXMR", core.Balance{USDC: 900, HXMR: 0.5, Perp: -1}, false, Stay, core.Buy, 0.5, true},
-		{"close everything at the end, band or not", core.Balance{USDC: 900, Perp: -0.1}, false, Orderly, core.Buy, 0.1, true},
-		{"count in Monero: hold the whole budget", core.Balance{USDC: 1000}, true, Stay, core.Buy, 2.857, false},
-		{"count in Monero, but leave", core.Balance{USDC: 1000, Perp: 2.857, PerpEntry: 350}, true, Orderly, core.Sell, 2.857, true},
+		{"inside the band", core.Balance{USDC: 900, HXMR: 0.2}, Stay, 0, 0, false},
+		{"sell against HXMR", core.Balance{USDC: 600, HXMR: 1}, Stay, core.Sell, 1, false},
+		{"add to a short", core.Balance{USDC: 600, HXMR: 1.5, Perp: -1}, Stay, core.Sell, 0.5, false},
+		{"buy back after selling HXMR", core.Balance{USDC: 900, HXMR: 0.5, Perp: -1}, Stay, core.Buy, 0.5, true},
+		{"close everything at the end, band or not", core.Balance{USDC: 900, Perp: -0.1}, Orderly, core.Buy, 0.1, true},
 	} {
-		p := params
-		p.Monero = c.monero
-		o := Hedge(m, c.bal, grids, p, Limits{Exit: c.exit}, false)
+		o := Hedge(m, c.bal, grids, params, Limits{Exit: c.exit})
 		if c.side == 0 {
 			if o != nil {
 				t.Errorf("%s: %+v", c.name, o)
@@ -171,11 +166,8 @@ func TestHedge(t *testing.T) {
 			t.Errorf("%s: %+v", c.name, o)
 			continue
 		}
-		if best := m.Perp.Side(-o.Side)[0].Px; o.Side.F()*(o.Px-best) >= 0 {
-			t.Errorf("%s: a resting hedge must not cross: %v against %v", c.name, o.Px, best)
-		}
-		if o = Hedge(m, c.bal, grids, p, Limits{Exit: c.exit}, true); o.Tif != core.Taker || o.Side.F()*(o.Px-m.Perp.Side(-o.Side)[0].Px) <= 0 {
-			t.Errorf("%s: a taking hedge must reach through the book: %+v", c.name, o)
+		if o.Tif != core.Taker || o.Side.F()*(o.Px-m.Perp.Side(-o.Side)[0].Px) <= 0 {
+			t.Errorf("%s: a hedge must reach through the book: %+v", c.name, o)
 		}
 	}
 }
@@ -196,13 +188,32 @@ func TestSell(t *testing.T) {
 		t.Fatalf("after ten minutes it must take the bid: %+v", end)
 	}
 	now := Sell(m, bal, grids, Urgent, 0)
-	if now.Tif != core.Taker || now.Px > 349*0.971 {
+	if now.Tif != core.Taker || now.Px > 350*0.971 || now.Px < 350*0.969 {
 		t.Fatalf("%+v", now)
 	}
-	if worse := Sell(m, bal, grids, Urgent, 3_600_000); worse.Px >= now.Px || worse.Px < 349*0.499 {
-		t.Fatalf("%+v", worse)
+	flee := Sell(m, bal, grids, Flee, 3_600_000)
+	if flee.Tif != core.Taker || flee.Px >= now.Px || flee.Px < 349*0.499 {
+		t.Fatalf("%+v", flee)
 	}
-	if Sell(m, core.Balance{HXMR: 0.02}, grids, Urgent, 0) != nil {
+	m.Spot.Bids[0].Px = 330 // the book has emptied
+	if o := Sell(m, bal, grids, Urgent, 60_000); o != nil {
+		t.Fatalf("sells far below the usual price: %+v", o)
+	}
+	if Sell(m, bal, grids, Flee, 0) == nil {
+		t.Fatal("must sell now")
+	}
+	if Sell(m, core.Balance{HXMR: 0.02}, grids, Flee, 0) != nil {
 		t.Fatal("the exchange takes no orders below 10 dollars")
+	}
+}
+
+// In a crash HXMR is worth less every minute. That must not make room to buy more.
+func TestCrashMakesNoRoom(t *testing.T) {
+	full := core.Balance{USDC: 600, HXMR: params.Cap * params.Budget / 350}
+	m := setup(350, -2000, 0, core.Book{Bids: []core.Level{{Px: 279, Sz: 1}}, Asks: []core.Level{{Px: 281, Sz: 1}}})
+	for _, o := range Want(m, full, core.BaseFees, grids, params, Limits{}).Orders {
+		if o.Side == core.Buy {
+			t.Fatalf("buys into the crash: %+v", o)
+		}
 	}
 }

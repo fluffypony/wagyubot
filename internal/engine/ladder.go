@@ -30,8 +30,12 @@ const (
 	priorDays = 3
 	// ladderHalf is the memory of the ladder in hours.
 	ladderHalf = 72
-	// better is how many bps a day another rung must promise before we move.
+	// better is how many bps a day a rung further out must promise before we move there.
 	better = 4
+	// closer is the same for a rung further in, and only after proof days of trading
+	// here: paper orders near the price look a little better than real ones do.
+	closer = 8
+	proof  = 2
 )
 
 // Rungs are the distances we try.
@@ -110,12 +114,11 @@ func (l *Ladder) Step(now int64, m *market.Market) bool {
 		}
 	}
 	at, rest := l.At, l.Rest
-	if l.Rungs[best].Pay() > l.Rungs[at].Pay()+better {
-		if best > at {
-			l.At++
-		} else {
-			l.At--
-		}
+	switch gain := l.Rungs[best].Pay() - l.Rungs[at].Pay(); {
+	case best > at && gain > better:
+		l.At++
+	case best < at && gain > closer && l.Rungs[at].Weight > proof:
+		l.At--
 	}
 	// Start again only when a rung clearly pays, so that we do not flap.
 	l.Rest = l.Rungs[best].Pay() < map[bool]float64{true: better, false: 0}[l.Rest]

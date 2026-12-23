@@ -120,7 +120,7 @@ func TestExposureStaysSmall(t *testing.T) {
 		} else {
 			over, side = 0, bal.Delta() > 0
 		}
-		if over > 20 { // 15 s of patience, plus the way there and back
+		if over > 4 { // the way there and back, in steps of a second
 			t.Fatalf("exposed to the Monero price for %d s: %+v", over, bal)
 		}
 	})
@@ -167,7 +167,7 @@ func TestHoldsApplyToSupervisedTradersAndEnd(t *testing.T) {
 }
 
 func TestExitSellsEverything(t *testing.T) {
-	for _, exit := range []strategy.Exit{strategy.Orderly, strategy.Urgent} {
+	for _, exit := range []strategy.Exit{strategy.Orderly, strategy.Urgent, strategy.Flee} {
 		p := Steady
 		p.Edge = 3
 		tr := account("main", 1, p)
@@ -180,7 +180,7 @@ func TestExitSellsEverything(t *testing.T) {
 			t.Fatal("never bought anything")
 		}
 		w.e.Holds = []Hold{{From: "you", Limits: strategy.Limits{Exit: exit}}}
-		limit := map[strategy.Exit]int{strategy.Orderly: 1500, strategy.Urgent: 30}[exit]
+		limit := map[strategy.Exit]int{strategy.Orderly: 1500, strategy.Urgent: 30, strategy.Flee: 30}[exit]
 		w.run(limit, nil)
 		if b := tr.Venue.Balance(); b.HXMR*350 > 10 || math.Abs(b.Perp)*350 > 12 {
 			t.Fatalf("exit %d left %+v", exit, b)
@@ -246,5 +246,30 @@ func TestLadder(t *testing.T) {
 	earn(24*6, func(i int) float64 { return 6 })
 	if l.Rest {
 		t.Fatalf("never comes back: %+v", l.Rungs)
+	}
+}
+
+func TestScoreLooksBackOneDay(t *testing.T) {
+	const hour = 3_600_000
+	var s Score
+	step := func(h int64, profit, day, total float64) {
+		t.Helper()
+		if d, all := s.Update(1000*hour+h*hour, profit); math.Abs(d-day) > 1e-9 || math.Abs(all-total) > 1e-9 {
+			t.Fatalf("hour %d: day %v total %v, want %v and %v", h, d, all, day, total)
+		}
+	}
+	step(0, 0, 0, 0)
+	step(1, 10, 0, 0)
+	step(2, 4, 6, 6)
+	step(24, 5, 5, 5)
+	step(25, 5, 0, 5) // the best hour is a day old
+	step(90, 1, 0, 9) // the bot was off for days
+	step(91, -2, 3, 12)
+}
+
+func TestMarksAreSecretAndStable(t *testing.T) {
+	a, b := LiveMark([]byte("one key")), LiveMark([]byte("another key"))
+	if a == b || a != LiveMark([]byte("one key")) || len(a) != len(PaperMark) || a == PaperMark {
+		t.Fatal(a, b)
 	}
 }

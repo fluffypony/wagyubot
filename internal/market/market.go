@@ -292,8 +292,14 @@ func (m *Market) quote(e core.QuoteEvent) {
 		r := p / mid
 		if q.ratio == 0 {
 			q.ratio = r
-		} else { // half-life 10 minutes: dollars and USDT differ a little, and that drifts
-			q.ratio += (r - q.ratio) * (1 - math.Exp2(-float64(m.Now-q.at)/600_000))
+		} else {
+			// Dollars and USDT differ a little, and that drifts: half-life 10 minutes. A
+			// large gap must not become normal so soon.
+			half := 600_000.0
+			if math.Abs(r/q.ratio-1) > 0.005 {
+				half = 6 * 3_600_000
+			}
+			q.ratio += (r - q.ratio) * (1 - math.Exp2(-float64(m.Now-q.at)/half))
 		}
 	}
 	q.mid, q.at = mid, m.Now

@@ -2,11 +2,11 @@ package engine
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"math"
 	"slices"
-	"strings"
 
 	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/market"
@@ -31,10 +31,6 @@ type Venue interface {
 }
 
 const (
-	// patience is how long a hedge may rest before we pay to get it done.
-	patience = 15_000
-	// rush: exposure beyond this many bands is hedged at once.
-	rush = 2.5
 	// reserve is the part of the action quota kept for hedges and exits.
 	reserve = 500
 	// slowly: an account without quota may still send one action in this time, ms.
@@ -55,12 +51,16 @@ type Trader struct {
 	// Follows makes the trader use the distance that the ladder finds best.
 	Follows bool
 
+	// Mark starts every order ID of this trader, so that after a restart it finds the
+	// orders it left behind.
+	Mark string
+
 	grids strategy.Grids
 	id    byte
 	seq   uint64
 
-	hedgeSince, exitSince int64
-	funding               float64
+	exitSince int64
+	funding   float64
 
 	tol     float64 // tolerance multiplier, grows when actions run short
 	tolAt   int64
@@ -72,7 +72,7 @@ type Trader struct {
 
 // NewTrader returns a trader. id keeps the order IDs of traders apart.
 func NewTrader(name string, id byte, p strategy.Params, v Venue, g strategy.Grids) *Trader {
-	return &Trader{Name: name, id: id, Params: p, Venue: v, grids: g, tol: 1, balance: v.Balance()}
+	return &Trader{Name: name, id: id, Params: p, Venue: v, Mark: PaperMark, grids: g, tol: 1, balance: v.Balance()}
 }
 
 // Saved is what must survive a restart besides the account itself.
@@ -121,12 +121,11 @@ func (t *Trader) Handle(now int64, m *market.Market, ev core.Event) []core.Fill 
 		t.funding = paid
 	}
 	if t.Score.USD == 0 && t.Venue.Ready() { // the first money
-		t.Score.Deposit(t.Equity(m)-t.Ledger.Total(), m.Price())
+		t.Score.USD = t.Equity(m) - t.Ledger.Total()
 	} else if _, ok := ev.(core.AccountEvent); ok {
 		// What trading does not explain came from outside: a deposit, a withdrawal or
 		// a trade that somebody made by hand.
-		moved := t.Equity(m) - before - (t.Ledger.Total() - earned)
-		t.Score.Deposit(moved, m.Price())
+		t.Score.USD += t.Equity(m) - before - (t.Ledger.Total() - earned)
 	}
 	return fills
 }
@@ -163,7 +162,11 @@ func (t *Trader) Decide(now int64, m *market.Market, lim strategy.Limits) {
 		t.send(now, out)
 		return
 	}
-	t.Quotes = strategy.Want(m, bal, t.Venue.Rates(), t.grids, t.Params, lim)
+	// When actions run short, orders may lag further behind the price, so they start
+	// further out. The least that a fill can earn stays the same.
+	p := t.Params
+	p.Edge += p.TolIn * (t.tol - 1)
+	t.Quotes = strategy.Want(m, bal, t.Venue.Rates(), t.grids, p, lim)
 	want := t.Quotes.Orders
 
 	quotesOpen := false
@@ -182,7 +185,7 @@ func (t *Trader) Decide(now int64, m *market.Market, lim strategy.Limits) {
 			}
 		}
 	}
-	if o := t.hedge(now, m, bal, lim); o != nil {
+	if o := strategy.Hedge(m, bal, t.grids, t.Params, lim); o != nil {
 		want = append(want, *o)
 	}
 
@@ -220,10 +223,7 @@ func (t *Trader) Decide(now int64, m *market.Market, lim strategy.Limits) {
 // it, and by how many bps it offers more than we want to give.
 func (t *Trader) off(have, want *core.Order) (bool, float64) {
 	generous := core.Bps(have.Px/want.Px-1) * have.Side.F()
-	switch want.Slot {
-	case "h":
-		return math.Abs(generous) > 1 || math.Abs(have.Sz/want.Sz-1) > 0.1, generous
-	case "x":
+	if want.Slot == "x" {
 		return math.Abs(generous) > 5, generous
 	}
 	unit := t.Quotes.Swing * t.tol
@@ -238,23 +238,6 @@ func find(orders []core.Order, slot string) *core.Order {
 		}
 	}
 	return nil
-}
-
-// hedge first tries to rest, which is cheaper, and then takes.
-func (t *Trader) hedge(now int64, m *market.Market, bal core.Balance, lim strategy.Limits) *core.Order {
-	o := strategy.Hedge(m, bal, t.grids, t.Params, lim, false)
-	if o == nil {
-		t.hedgeSince = 0
-		return nil
-	}
-	if t.hedgeSince == 0 {
-		t.hedgeSince = now
-	}
-	far := math.Abs(strategy.Exposure(m, bal, t.Params, lim))*m.Price() > rush*t.Params.Band*t.Params.Budget
-	if far || lim.Exit == strategy.Urgent || now-t.hedgeSince > patience {
-		return strategy.Hedge(m, bal, t.grids, t.Params, lim, true)
-	}
-	return o
 }
 
 // governor makes the trader less fussy about its prices when it uses more actions
@@ -308,8 +291,15 @@ func (t *Trader) send(now int64, out []change) {
 	t.Venue.Submit(now, acts)
 }
 
-// cloidPrefix marks our orders ("wgyb"), so that after a restart we find the ones we left behind.
-const cloidPrefix = "0x77677962"
+// PaperMark is the mark of simulated orders.
+const PaperMark = "0x77677962"
+
+// LiveMark derives the mark of real orders from a secret. A mark that all users
+// share would tell the world who runs WagyuBot.
+func LiveMark(secret []byte) string {
+	h := sha256.Sum256(append([]byte("wagyubot order mark"), secret...))
+	return "0x" + hex.EncodeToString(h[:4])
+}
 
 func (t *Trader) cloid(slot string) string {
 	t.seq++
@@ -317,11 +307,8 @@ func (t *Trader) cloid(slot string) string {
 	b[0] = t.id
 	copy(b[1:4], slot)
 	binary.BigEndian.PutUint64(b[4:], t.seq)
-	return cloidPrefix + hex.EncodeToString(b[:])
+	return t.Mark + hex.EncodeToString(b[:])
 }
-
-// Ours reports whether an order ID was made by WagyuBot.
-func Ours(cloid string) bool { return strings.HasPrefix(cloid, cloidPrefix) }
 
 // Tolerance is how much the governor has relaxed our prices, 1 when not at all.
 func (t *Trader) Tolerance() float64 { return t.tol }

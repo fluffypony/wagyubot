@@ -130,16 +130,12 @@ func (e *Engine) money(now int64) {
 	if t == nil || e.Losses == (risk.Losses{}) || !t.Venue.Ready() || e.Market.Problem() != "" {
 		return
 	}
-	price := e.Market.Price()
-	profit, xmr := t.Score.Profit(t.Equity(e.Market), price)
-	if t.Params.Monero {
-		profit = xmr
-	}
-	today, drawdown := t.Score.Update(now, profit)
-	if t.Params.Monero {
-		today, drawdown = today*price, drawdown*price
-	}
-	e.Purse.Account(now, t.Params.Budget, e.Losses, today, drawdown, Room(t.Venue.Balance(), price))
+	price, bal := e.Market.Price(), t.Venue.Balance()
+	day, total := t.Score.Update(now, t.Score.Profit(t.Equity(e.Market)))
+	e.Purse.Account(now, risk.Money{
+		Budget: t.Params.Budget, Day: day, Total: total, Room: Room(bal, price),
+		Bare: math.Abs(bal.Delta()) * price / math.Max(t.Params.Band*t.Params.Budget, core.MinOrderUSD),
+	}, e.Losses)
 }
 
 // Room is how far, as a fraction, the Monero price can move against the perp

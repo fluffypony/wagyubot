@@ -87,7 +87,75 @@ func TestReserveMustNeverTrade(t *testing.T) {
 		t.Fatal("only selling is an alarm")
 	}
 	g.Apply(1, m, core.TradeEvent{Coin: core.HXMR, Side: core.Sell, Px: 350, Sz: 1, Buyer: thief, Seller: strings.ToUpper(vault)})
-	if g.Limits().Exit != strategy.Urgent {
+	if g.Limits().Exit != strategy.Flee {
+		t.Fatal("no alarm")
+	}
+}
+
+// First a transfer that may be innocent, then the proof that it was not.
+func TestIssuerAlarmInTwoSteps(t *testing.T) {
+	alarmed := func() (*Guard, *market.Market) {
+		g, m := New(Wagyu), quiet(0)
+		g.Apply(m.Now, m, core.IssuerEvent{Time: m.Now, From: vault, To: thief, HXMR: 9000})
+		g.Apply(m.Now, m, core.TickEvent{})
+		if g.Limits().Exit != strategy.Urgent {
+			t.Fatalf("%+v", g.Alarms())
+		}
+		return g, m
+	}
+	g, m := alarmed()
+	g.Apply(m.Now, m, core.TradeEvent{Coin: core.HXMR, Side: core.Sell, Px: 350, Sz: 1, Buyer: hot, Seller: thief})
+	if g.Limits().Exit != strategy.Flee {
+		t.Fatal("the thief sells and the bot waits")
+	}
+	g, m = alarmed()
+	m.Fast = -600
+	g.Apply(m.Now, m, core.TickEvent{})
+	if g.Limits().Exit != strategy.Flee {
+		t.Fatal("the price confirms the theft and the bot waits")
+	}
+	if n := len(g.Latched()); n != 2 {
+		t.Fatalf("%d alarms to remember", n)
+	}
+	again := New(Wagyu)
+	again.Restore(g.Latched())
+	if again.Limits() != g.Limits() || !again.Alarms()[0].Latched {
+		t.Fatal("a restart cleared the alarm")
+	}
+	// The same price without an alarm at the issuer is no reason to flee.
+	g, m = New(Wagyu), quiet(-600)
+	g.Apply(m.Now, m, core.TickEvent{})
+	if g.Limits().Exit != strategy.Stay {
+		t.Fatal("fled from a cheap price")
+	}
+}
+
+// quiet is a market with good data and a given premium.
+func quiet(premium float64) *market.Market {
+	m := market.New()
+	m.Recall(market.Memory{Variance: 9, Samples: 100})
+	b := core.Book{Bids: []core.Level{{Px: 349.9, Sz: 9}}, Asks: []core.Level{{Px: 350.1, Sz: 9}}}
+	m.Apply(100*hour, core.BookEvent{Coin: core.XMR, Book: b})
+	m.Apply(100*hour, core.BookEvent{Coin: core.HXMR, Book: b})
+	m.Fast = premium
+	return m
+}
+
+func TestManyPayoutsAddUp(t *testing.T) {
+	g, m := New(Wagyu), market.New()
+	pay := func(minute int64) {
+		at := 100*hour + minute*60_000
+		g.Apply(at, m, core.IssuerEvent{Time: at, From: hot, To: thief, HXMR: Wagyu.HotMax * 0.4})
+		g.Apply(at, m, core.TickEvent{})
+	}
+	pay(0)
+	pay(6)
+	pay(12) // the first is older than ten minutes
+	if keys(g) != "" {
+		t.Fatal(keys(g))
+	}
+	pay(13)
+	if keys(g) != "hot" || !g.Limits().NoBids {
 		t.Fatal("no alarm")
 	}
 }
@@ -137,33 +205,53 @@ func TestRuleTiming(t *testing.T) {
 }
 
 func TestMoneyRules(t *testing.T) {
+	const minute = 60_000
 	lim := Losses{Day: 0.02, Total: 0.06}
-	g := New(Wagyu)
-	g.Account(1, 1000, lim, 19, 19, 9)
-	if keys(g) != "" {
-		t.Fatal(keys(g))
+	g := New(Issuer{})
+	at := func(now int64, day, total, room, bare float64) string {
+		g.Account(now, Money{Budget: 1000, Day: day, Total: total, Room: room, Bare: bare}, lim)
+		return keys(g)
 	}
-	g.Account(2, 1000, lim, 21, 21, 9)
-	if !g.Limits().NoBids || g.Limits().Exit != strategy.Stay {
-		t.Fatalf("%+v", g.Limits())
+	if k := at(1*minute, 19, 19, 9, 0.5); k != "" {
+		t.Fatal(k)
 	}
-	g.Account(3, 1000, lim, 0, 21, 9) // midnight
-	if keys(g) != "" {
+	if k := at(2*minute, 21, 21, 9, 0.5); k != "day" || !g.Limits().NoBids || g.Limits().Exit != strategy.Stay {
+		t.Fatalf("%q %+v", k, g.Limits())
+	}
+	if k := at(3*minute, 0, 21, 9, 0.5); k != "" {
 		t.Fatal("the daily rule must end with the day")
 	}
-	g.Account(4, 1000, lim, 0, 61, 9)
-	g.Account(5, 1000, lim, 0, 0, 9)
-	if keys(g) != "drawdown" || g.Limits().Exit != strategy.Orderly {
-		t.Fatal("a drawdown stop must stay")
+
+	at(4*minute, 0, 61, 9, 0.5)
+	at(20*minute, 0, 61, 9, 0.5)
+	at(21*minute, 0, 10, 9, 0.5) // a wick: the price is back
+	if k := at(50*minute, 0, 61, 9, 0.5); k != "drawdown" || g.Limits() != (strategy.Limits{NoBids: true}) {
+		t.Fatalf("sold after a short drop, or forgot it: %q %+v", k, g.Limits())
 	}
-	g = New(Wagyu)
-	g.Account(1, 1000, lim, 0, 0, 0.3)
-	if !g.Limits().NoBids || g.Limits().Exit != strategy.Stay {
-		t.Fatalf("%+v", g.Limits())
+	if at(81*minute, 0, 61, 9, 0.5); g.Limits().Exit != strategy.Orderly {
+		t.Fatal("a loss that stays must close the position")
 	}
-	g.Account(2, 1000, lim, 0, 0, 0.1)
-	if g.Limits().Exit != strategy.Orderly {
-		t.Fatal("thin margin must close the position even when the softer rule was already active")
+	if at(82*minute, 0, 0, 9, 0.5); g.Limits().Exit != strategy.Orderly {
+		t.Fatal("only a person may start the bot again")
+	}
+	if g.Clear(83 * minute); at(83*minute, 0, 0, 9, 0.5) != "" {
+		t.Fatal("not cleared")
+	}
+
+	if k := at(90*minute, 0, 0, 0.3, 0.5); k != "margin" || g.Limits().Exit != strategy.Stay {
+		t.Fatalf("%q %+v", k, g.Limits())
+	}
+	if at(91*minute, 0, 0, 0.1, 0.5); g.Limits().Exit != strategy.Orderly {
+		t.Fatal("close to liquidation and still in")
+	}
+
+	g = New(Issuer{})
+	at(1*minute, 0, 0, 9, 3)
+	if k := at(1*minute+5_000, 0, 0, 9, 3); k != "" {
+		t.Fatal("a hedge needs a few seconds")
+	}
+	if k := at(2*minute, 0, 0, 9, 3); k != "hedge" {
+		t.Fatal("no alarm although the hedge fails")
 	}
 }
 

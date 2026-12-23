@@ -3,8 +3,8 @@
 //
 // The idea in short. HXMR trades at a premium or discount to the Monero perp.
 // Takers push it away when they trade more than the book holds, and it comes back.
-// We rest orders on both sides of where the premium should settle, far enough out
-// that a fill still pays after every fee, and hedge what we get with the perp.
+// We rest orders on both sides of where the premium usually is, far enough out that
+// a fill still pays after every fee, and hedge what we get with the perp at once.
 package strategy
 
 import (
@@ -26,14 +26,10 @@ type Params struct {
 	Edge   float64 `json:"edge"`   // what a fill must earn beyond all costs
 	Step   float64 `json:"step"`   // distance between orders
 	Skew   float64 `json:"skew"`   // how far quotes lean to bring HXMR back to half the cap
-	Rho    float64 `json:"rho"`    // how much of the current premium should last
 	Give   float64 `json:"give"`   // how much further out we may rest when nobody is in between
 	Band   float64 `json:"band"`   // exposure to the Monero price we accept before hedging
 	TolIn  float64 `json:"tolIn"`  // an order may be this much more generous than wanted
 	TolOut float64 `json:"tolOut"` // or this much less, before we spend an action on it
-	// Monero keeps the whole budget exposed to the Monero price, so that profit is
-	// counted in XMR. Without it the bot holds no price risk and counts dollars.
-	Monero bool `json:"monero"`
 }
 
 // Exit says how fast to sell the HXMR.
@@ -42,7 +38,8 @@ type Exit int
 const (
 	Stay    Exit = iota
 	Orderly      // rest an offer and lower it until it sells
-	Urgent       // sell now at almost any price
+	Urgent       // sell now, but not more than 3% below the usual price
+	Flee         // sell now at almost any price
 )
 
 // Limits can only make a trader more careful. The zero value limits nothing.
@@ -72,20 +69,19 @@ type Grids struct{ Spot, Perp hl.Market }
 
 // Quotes are the numbers behind our orders, kept so that people can see them.
 type Quotes struct {
-	Swing    float64 `json:"swing"`    // how much the premium moves in a minute, bps
-	Forecast float64 `json:"forecast"` // where we expect the premium to settle, bps
-	Centre   float64 `json:"centre"`   // the same after leaning for inventory
-	Half     float64 `json:"half"`     // distance from the centre to the first order
-	Target   float64 `json:"target"`   // USD of HXMR we would like to hold
-	Orders   []core.Order
+	Swing  float64      `json:"swing"`  // how much the premium moves in a minute, bps
+	Centre float64      `json:"centre"` // the usual premium after leaning for inventory, bps
+	Half   float64      `json:"half"`   // distance from the centre to the first order, bps
+	Limit  float64      `json:"limit"`  // most HXMR we may hold now, USD
+	Orders []core.Order `json:"-"`
 }
 
 // minSwing keeps the distances sane in a market that hardly moves, in bps.
 const minSwing = 1.5
 
-// HedgeCost is what hedging one fill usually costs, as a fraction: half of the
-// hedges rest, half take, and the perp spread costs about 1 bp.
-func HedgeCost(f core.Fees) float64 { return (f.PerpMaker+f.PerpTaker)/2 + 0.0001 }
+// HedgeCost is what hedging one fill costs, as a fraction: the fee and about 1 bp of
+// spread.
+func HedgeCost(f core.Fees) float64 { return f.PerpTaker + 0.0001 }
 
 // Want returns the resting HXMR orders we would like to have. Slots are "b0", "b1"…
 // for bids and "a0", "a1"… for asks.
@@ -93,15 +89,17 @@ func Want(m *market.Market, bal core.Balance, fees core.Fees, g Grids, p Params,
 	perp := m.Price()
 	limit := p.Cap * p.Budget * (1 - lim.Shrink)
 	clip := p.Clip * p.Budget * (1 - lim.Shrink)
-	have := bal.HXMR * m.Fair()
+	// HXMR that falls below Monero still counts in full, so that a crash does not make
+	// room for more of it.
+	have := bal.HXMR * math.Max(m.Fair(), perp)
 
 	swing := math.Max(m.Swing(), minSwing)
-	q := Quotes{Swing: swing, Forecast: m.Slow + p.Rho*(m.Fast-m.Slow), Target: limit / 2}
+	q := Quotes{Swing: swing, Limit: limit}
 	lean := 0.0
 	if limit > 0 {
 		lean = p.Skew * swing * math.Min(2*have/limit-1, 2)
 	}
-	q.Centre = q.Forecast - lean
+	q.Centre = m.Slow - lean
 	q.Half = core.Bps(fees.SpotMaker+HedgeCost(fees)) + p.Edge*swing*(1+lim.Wider)
 	if lim.Pause || lim.Exit != Stay {
 		return q
@@ -162,63 +160,49 @@ func place(b core.Book, g hl.Market, side core.Side, worst, give float64) float6
 	return g.RoundPx(px, side == core.Buy)
 }
 
-// Exposure is how much Monero we hold beyond the goal, in XMR. Positive means we
-// have to sell the perp.
-func Exposure(m *market.Market, bal core.Balance, p Params, lim Limits) float64 {
-	goal := 0.0
-	if p.Monero && lim.Exit == Stay {
-		goal = math.Min(p.Budget, bal.Equity(m.Fair(), m.Price())) / m.Price()
-	}
-	return bal.Delta() - goal
-}
-
-// Hedge returns the perp order that brings the exposure back to the goal, or nil
-// when it is inside the band. now means take instead of rest.
-func Hedge(m *market.Market, bal core.Balance, g Grids, p Params, lim Limits, now bool) *core.Order {
-	x := Exposure(m, bal, p, lim)
+// Hedge returns the perp order that cancels our exposure to the Monero price, or nil
+// when the exposure is small enough to keep. The order takes: one that rests costs as
+// much on average, and far more when the price runs away.
+func Hedge(m *market.Market, bal core.Balance, g Grids, p Params, lim Limits) *core.Order {
+	x := bal.Delta()
 	usd := math.Abs(x) * m.Price()
 	if usd < core.MinOrderUSD+1 || lim.Exit == Stay && usd <= p.Band*p.Budget {
 		return nil
 	}
-	o := &core.Order{Slot: "h", Coin: core.XMR, Side: core.Sell, Sz: g.Perp.RoundSz(math.Abs(x)), Tif: core.PostOnly}
+	o := &core.Order{Slot: "h", Coin: core.XMR, Side: core.Sell, Sz: g.Perp.RoundSz(math.Abs(x)), Tif: core.Taker}
 	if x < 0 {
 		o.Side = core.Buy
 	}
 	// Reduce-only keeps a duplicate hedge from opening a position the other way.
 	o.ReduceOnly = bal.Perp*o.Side.F() < 0 && o.Sz <= math.Abs(bal.Perp)
-	if now {
-		o.Tif = core.Taker
-		o.Px = g.Perp.RoundPx(m.Perp.Side(-o.Side)[0].Px*(1+o.Side.F()*0.003), o.Side == core.Sell)
-		return o
-	}
-	best := m.Perp.Side(o.Side)[0].Px
-	px := best + o.Side.F()*g.Perp.Tick(best) // one step in front of the others
-	if other := m.Perp.Side(-o.Side)[0].Px; o.Side.F()*(px-other) >= 0 {
-		px = best
-	}
-	o.Px = g.Perp.RoundPx(px, o.Side == core.Buy)
+	o.Px = g.Perp.RoundPx(m.Perp.Side(-o.Side)[0].Px*(1+o.Side.F()*0.003), o.Side == core.Sell)
 	return o
 }
 
-// Sell returns the order that gets rid of the HXMR. age is how long we have been
-// trying, in ms.
+// Sell returns the order that gets rid of the HXMR, or nil when there is nothing to
+// do right now. age is how long we have been trying, in ms.
 func Sell(m *market.Market, bal core.Balance, g Grids, exit Exit, age int64) *core.Order {
 	sz := g.Spot.RoundSz(bal.HXMR)
 	bid := m.Spot.Bid()
 	if sz*bid < core.MinOrderUSD {
 		return nil
 	}
-	o := &core.Order{Slot: "x", Coin: core.HXMR, Side: core.Sell, Sz: sz}
-	if exit == Urgent {
+	o := &core.Order{Slot: "x", Coin: core.HXMR, Side: core.Sell, Sz: sz, Tif: core.Taker}
+	switch exit {
+	case Flee:
 		// 3% under the best bid, then 3% more for every five seconds, down to half price.
-		o.Tif = core.Taker
 		o.Px = g.Spot.RoundPx(bid*math.Max(0.5, 0.97-0.03*float64(age/5_000)), true)
+		return o
+	case Urgent:
+		o.Px = g.Spot.RoundPx(m.Price()*(1+m.Slow/1e4)*0.97, true)
+		if bid < o.Px {
+			return nil // nobody pays that now
+		}
 		return o
 	}
 	// Start 10 bps above fair and come down 10 bps a minute until somebody buys.
 	px := m.Fair() * (1 + (10-10*float64(age)/60_000)/1e4)
 	if px <= bid {
-		o.Tif = core.Taker
 		o.Px = g.Spot.RoundPx(bid*0.999, true)
 		return o
 	}
