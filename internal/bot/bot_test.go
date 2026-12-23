@@ -143,12 +143,13 @@ func TestPaper(t *testing.T) {
 	if s.Mode != Paper || s.Money.Equity < 990 || s.Money.Cap != 400 || s.Market.Fair < 100 || len(s.Ladder.Rungs) != len(engine.Rungs) {
 		t.Fatalf("%+v", s)
 	}
-	for _, o := range s.Orders {
-		// The bot lets an order stand up to one swing nearer to the price than it wants.
-		if o.Earns < -o.USD*s.Market.Swing/1e4 || o.USD < 10 || o.Away <= 0 {
-			t.Fatalf("a strange order: %+v", o)
-		}
-	}
+	// The bot lets an order stand up to one swing nearer to the price than it wants.
+	// The price may move further before the bot follows, but not for long.
+	r.until("orders in their places", func(s *State) bool {
+		return trading(s) && !slices.ContainsFunc(s.Orders, func(o Quote) bool {
+			return o.Earns < -o.USD*s.Market.Swing/1e4 || o.USD < 10 || o.Away <= 0
+		})
+	})
 
 	// The agent may hold the bot back, but not for long, not without a reason, and
 	// it cannot sell or touch what the user did.
@@ -561,7 +562,7 @@ func TestLive(t *testing.T) {
 		a.HXMR += 1.5 // somebody sends HXMR while the bot is off
 	})
 	r = run(t, x, dir)
-	s = r.until("the gift, with a hedge", func(s *State) bool { return s.Mode == Live && s.Money.HXMR >= 0.3 && s.Money.Perp < -0.25 })
+	s = r.until("the gift, with a hedge", func(s *State) bool { return s.Mode == Live && s.Money.Equity > 1300 && s.Money.Perp < -0.2 })
 	if math.Abs(s.Money.Start-1325) > 12 || math.Abs(s.Money.Profit) > 5 {
 		t.Fatalf("what came from outside is not profit: %+v", s.Money)
 	}

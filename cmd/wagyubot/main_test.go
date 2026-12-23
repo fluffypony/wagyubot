@@ -241,10 +241,8 @@ func TestEndTakesLiveOrdersDown(t *testing.T) {
 			p := w.start()
 			w.until("paper orders", trading)
 			w.goLive()
-			w.until("live orders", func(s *bot.State) bool { return s.Mode == bot.Live && trading(s) })
-			if w.orders() == 0 {
-				t.Fatal("no live orders to take down")
-			}
+			// The bot may be moving an order at the moment when it is counted.
+			w.until("live orders", func(s *bot.State) bool { return s.Mode == bot.Live && trading(s) && w.orders() > 0 })
 			if err := p.cmd.Process.Signal(sig); err != nil {
 				t.Fatal(err)
 			}
@@ -317,7 +315,11 @@ func TestOneBot(t *testing.T) {
 
 	// In the background it waits instead, and takes over.
 	waiting := w.start("WAGYUBOT_SERVICE=1")
-	time.Sleep(500 * time.Millisecond)
+	for end := time.Now().Add(20 * time.Second); !strings.Contains(waiting.errs.String(), "Waiting."); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("it does not wait:\n%s", waiting.errs)
+		}
+	}
 	select {
 	case err := <-waiting.ended:
 		t.Fatalf("it did not wait: %v\n%s", err, waiting.errs)
@@ -333,9 +335,6 @@ func TestOneBot(t *testing.T) {
 		}
 	}
 	w.until("the second bot", func(*bot.State) bool { return true })
-	if !strings.Contains(waiting.errs.String(), "Waiting.") {
-		t.Fatal(waiting.errs)
-	}
 	// service stop asks it to end in good order.
 	out := w.must(done, "service", "stop")
 	if !strings.Contains(out, "orders are down") {
@@ -387,7 +386,6 @@ func TestAStopWaitsForTheExchange(t *testing.T) {
 func TestAStopWhileAnAlarmSells(t *testing.T) {
 	w := newWorld(t)
 	t.Cleanup(func() { w.command(false, "", "service", "stop") })
-	w.x.See(wallet, func(a *fakehl.Account) { a.HXMR = 0.8 })
 	p := w.start()
 	w.until("paper orders", trading)
 	w.goLive()
@@ -395,6 +393,7 @@ func TestAStopWhileAnAlarmSells(t *testing.T) {
 	w.must(done, "service", "stop")
 	_ = p.end(t)
 
+	w.x.See(wallet, func(a *fakehl.Account) { a.HXMR = 0.8 }) // now, or it sells that before
 	// The key ends in twelve hours, so the bot sells.
 	db, err := store.Open(filepath.Join(w.dir, dbName))
 	if err != nil {
