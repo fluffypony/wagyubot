@@ -1,0 +1,152 @@
+# Does on fresh computers what a new user does: installs WagyuBot from the live website
+# beside Claude Code and Codex, lets it trade on paper, kills it, upgrades to it from an
+# older version, and removes it. Run it after a release.
+name: Install from the website
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Give the user a systemd session, as after a login
+        if: runner.os == 'Linux'
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+      - name: Get Claude Code and Codex
+        run: npm install -g @anthropic-ai/claude-code @openai/codex
+      - name: Install
+        run: |
+          uname -srm
+          curl -fsSL https://wagyubot.com/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: It trades on paper, and both agents have it
+        run: |
+          sleep 15
+          wagyubot status
+          wagyubot doctor
+          wagyubot status | grep -q '^Trading, paper money'
+          claude mcp list
+          codex mcp list
+          claude mcp list | grep -q wagyubot
+          codex mcp list | grep -q wagyubot
+      - name: It comes back when it is killed
+        run: |
+          pkill -9 -f 'wagyubot run'
+          sleep 20
+          wagyubot status
+          wagyubot status | grep -q '^Trading, paper money'
+      - name: It stops, starts, and upgrades from an older version
+        run: |
+          wagyubot stop
+          wagyubot start
+          wagyubot service stop
+          go build -ldflags '-X main.version=0.1.0' -o "$HOME/.local/bin/wagyubot" ./cmd/wagyubot
+          wagyubot setup
+          wagyubot version | grep -q ' 0.1.0$'
+          wagyubot upgrade
+          newest=$(curl -fsSL https://wagyubot.com/releases/latest.json | sed -n 's/.*"version": *"\([^"]*\)".*/\1/p')
+          test "$(wagyubot version)" = "wagyubot $newest"
+          sleep 15
+          wagyubot status
+          wagyubot status | grep -q '^Trading, paper money'
+      - name: It leaves nothing but its data
+        run: |
+          wagyubot uninstall --yes
+          sleep 3
+          ls -A ~/.wagyubot
+          left=$(
+            pgrep -fl 'wagyubot run'
+            ls -d ~/.local/bin/wagyubot* ~/.claude/skills/wagyubot* ~/.agents/skills/wagyubot* \
+              ~/Library/LaunchAgents/*wagyubot* ~/.config/systemd/user/*wagyubot* 2>/dev/null
+            grep -s wagyubot ~/.codex/config.toml ~/.claude/settings.json
+            claude mcp list | grep wagyubot
+          ) || true
+          echo "Left: $left"
+          test -z "$left"
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell # 5.1, which comes with Windows
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Get Claude Code and Codex, and build an older version
+        run: |
+          npm install -g @anthropic-ai/claude-code @openai/codex
+          go build -ldflags '-X main.version=0.1.0' -o old.exe ./cmd/wagyubot
+          if ($LASTEXITCODE) { throw 'no old version' }
+      - name: Install
+        run: irm https://wagyubot.com/install.ps1 | iex
+      # Every step below has the PATH of a new window.
+      - name: It trades on paper, and both agents have it
+        run: |
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          Start-Sleep 15
+          wagyubot status
+          wagyubot doctor
+          if (-not ((wagyubot status) -join "`n").StartsWith('Trading, paper money')) { throw 'it does not trade' }
+          foreach ($agent in 'claude', 'codex') {
+            $list = (& $agent mcp list) -join "`n"
+            $list
+            if ($list -notmatch 'wagyubot') { throw "$agent does not have it" }
+          }
+      - name: It comes back when it is killed
+        run: |
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          Get-CimInstance Win32_Process -Filter "Name='wagyubot.exe'" | Where-Object CommandLine -notlike '* keep *' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          Start-Sleep 25
+          wagyubot status
+          if (-not ((wagyubot status) -join "`n").StartsWith('Trading, paper money')) { throw 'it did not come back' }
+      - name: It stops, starts, and upgrades from an older version
+        run: |
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          wagyubot stop
+          wagyubot start
+          wagyubot service stop
+          Copy-Item old.exe "$env:LOCALAPPDATA\Programs\wagyubot\wagyubot.exe" -Force
+          wagyubot setup
+          if ((wagyubot version) -notmatch ' 0\.1\.0$') { throw 'the old version is not there' }
+          wagyubot upgrade
+          $newest = (Invoke-RestMethod https://wagyubot.com/releases/latest.json).version
+          wagyubot version
+          if ((wagyubot version) -ne "wagyubot $newest") { throw "it is not $newest" }
+          Start-Sleep 15
+          wagyubot status
+          if (-not ((wagyubot status) -join "`n").StartsWith('Trading, paper money')) { throw 'it does not trade' }
+      - name: Install again over the running bot
+        run: |
+          irm https://wagyubot.com/install.ps1 | iex
+          wagyubot status | Select-Object -First 3
+      - name: It leaves nothing but its data
+        run: |
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          wagyubot uninstall --yes
+          Start-Sleep 6
+          Get-ChildItem -Force "$env:USERPROFILE\.wagyubot"
+          if (Test-Path "$env:LOCALAPPDATA\Programs\wagyubot") { throw 'its folder is still there' }
+          if ([Environment]::GetEnvironmentVariable('Path', 'User') -match 'wagyubot') { throw 'it is still on the PATH' }
+          if (Get-Process wagyubot -ErrorAction SilentlyContinue) { throw 'it still runs' }
+          if (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name WagyuBot -ErrorAction SilentlyContinue) { throw 'it still starts at login' }
+          foreach ($agent in 'claude', 'codex') {
+            if (((& $agent mcp list) -join "`n") -match 'wagyubot') { throw "$agent still has it" }
+          }
+          if (Get-ChildItem "$env:USERPROFILE\.claude\skills", "$env:USERPROFILE\.agents\skills" -Filter 'wagyubot*' -ErrorAction SilentlyContinue) { throw 'the skill is still there' }
