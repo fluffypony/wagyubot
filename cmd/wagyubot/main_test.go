@@ -21,6 +21,7 @@ import (
 	"github.com/fluffypony/wagyubot/internal/bot"
 	"github.com/fluffypony/wagyubot/internal/fakehl"
 	"github.com/fluffypony/wagyubot/internal/feed"
+	"github.com/fluffypony/wagyubot/internal/harness"
 	"github.com/fluffypony/wagyubot/internal/hl"
 	"github.com/fluffypony/wagyubot/internal/news"
 )
@@ -29,13 +30,19 @@ import (
 // against a fake exchange, and reaches no news site, desktop or agent.
 const asProgram = "WAGYUBOT_TEST_PROGRAM"
 
+// withAgent lets that program see the agents on this computer.
+const withAgent = "WAGYUBOT_TEST_AGENT"
+
 func TestMain(m *testing.M) {
 	if api := os.Getenv(asProgram); api != "" {
 		ws := "ws" + strings.TrimPrefix(api, "http") + "/ws"
 		tune = func(o *bot.Options) {
 			o.API, o.WS = api, ws
 			o.Feeds = func(ctx context.Context, b *bot.Bot, user string) { go feed.Hyperliquid(ctx, ws, user, nil, b.Put) }
-			o.Harnesses, o.Newest = nil, nil
+			o.Newest = nil
+			if os.Getenv(withAgent) == "" {
+				o.Harnesses = nil
+			}
 		}
 		readNews = func(ctx context.Context, _ news.Options) { <-ctx.Done() }
 		showAlert = func(string, string) error { return nil }
@@ -344,6 +351,7 @@ func TestCommands(t *testing.T) {
 		{[]string{"agent"}, done, "no AI agent by itself"},
 		{[]string{"agent", "claude"}, failed, "cannot find claude"},
 		{[]string{"agent", "cursor"}, wrongUse, "one of: claude"},
+		{[]string{"agent", "run"}, failed, "Choose the agent first"},
 		{[]string{"set"}, wrongUse, "what to set"},
 		{[]string{"set", "budget", "50"}, wrongUse, "from $100 to $25,000"},
 		{[]string{"set", "risk", "wild"}, wrongUse, "calm, steady or bold"},
@@ -447,6 +455,32 @@ func TestCommands(t *testing.T) {
 
 // A part that fails must still take the orders down, and count as a crash, so that
 // the service starts the bot again.
+func TestAgentRun(t *testing.T) {
+	w := newWorld(t)
+	bin, name := t.TempDir(), "codex"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv(withAgent, "1")
+	w.must(done, "start")
+	t.Cleanup(func() { w.command(false, "", "service", "stop") })
+	w.must(done, "agent", "codex")
+	asked, old := "", wakeAgent
+	t.Cleanup(func() { wakeAgent = old })
+	wakeAgent = func(_ context.Context, h harness.Harness, _, dir, reason string) error {
+		asked = h.ID + " in " + dir + ": " + reason
+		return nil
+	}
+	w.must(done, "agent", "run", "Look at", "the last hour.")
+	if asked != "codex in "+w.dir+": Look at the last hour." {
+		t.Fatal(asked)
+	}
+}
+
 func TestFailedPartIsACrash(t *testing.T) {
 	w := newWorld(t)
 	old := tune

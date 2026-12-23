@@ -36,6 +36,7 @@ var (
 	readNews  = news.Run
 	showAlert = notify.Show
 	keepAwake = awake.Keep
+	wakeAgent = harness.Wake
 )
 
 func (c *cli) runCmd(*flag.FlagSet) func(context.Context, []string) error {
@@ -191,14 +192,7 @@ func (c *cli) trade(ctx context.Context, l net.Listener, fail func(error)) error
 	var alerts sync.WaitGroup
 	opt := bot.Options{Version: version, Dir: c.dir,
 		Harnesses: wakers,
-		Wake: func(ctx context.Context, id, reason string) error {
-			found := harness.Found()
-			i := slices.IndexFunc(found, func(h harness.Harness) bool { return h.ID == id && h.Wakes })
-			if i < 0 {
-				return fmt.Errorf("%s is not on this computer any more", id)
-			}
-			return harness.Wake(ctx, found[i], exe, c.dir, reason)
-		},
+		Wake:      func(ctx context.Context, id, reason string) error { return c.wake(ctx, id, exe, reason) },
 		Alert: func(text string) {
 			alerts.Add(1)
 			defer alerts.Done()
@@ -286,6 +280,16 @@ func stayAwake(ctx context.Context, b *bot.Bot) {
 		case <-changed:
 		}
 	}
+}
+
+// wake starts one run of an agent without a person, and returns when it is over.
+func (c *cli) wake(ctx context.Context, id, exe, reason string) error {
+	found := harness.Found()
+	i := slices.IndexFunc(found, func(h harness.Harness) bool { return h.ID == id && h.Wakes })
+	if i < 0 {
+		return fmt.Errorf("%s is not on this computer any more", id)
+	}
+	return wakeAgent(ctx, found[i], exe, c.dir, reason)
 }
 
 // wakers are the agents on this computer that the bot can start by itself.

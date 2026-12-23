@@ -278,9 +278,42 @@ func (c *cli) clearCmd(f *flag.FlagSet) func(context.Context, []string) error {
 
 var agents = []string{"claude", "codex", "opencode", "off"}
 
+// runAgent starts one run of the agent now, for a schedule of the user's own such as
+// cron. It may do what it may when the bot starts it: use the bot's tools and search
+// the web.
+func (c *cli) runAgent(ctx context.Context, what string) error {
+	_, s, err := c.up(ctx)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(s.Agent.Can, func(h bot.Harness) bool { return h.ID == s.Agent.Wakes })
+	if i < 0 && len(s.Agent.Can) == 1 {
+		i = 0
+	}
+	if i < 0 {
+		return errors.New("choose the agent first. Run: wagyubot agent claude, or codex or opencode")
+	}
+	exe, err := program()
+	if err != nil {
+		return err
+	}
+	if what = bot.Plain(what, 1000); what == "" {
+		what = "Look at what happened in the last hour."
+	}
+	c.say("%s looks at the bot now. That can take some minutes.", s.Agent.Can[i].Name)
+	if err := c.wake(ctx, s.Agent.Can[i].ID, exe, what); err != nil {
+		return err
+	}
+	c.say("Done. What it wrote is in the journal. Run: wagyubot log")
+	return nil
+}
+
 func (c *cli) agentCmd(f *flag.FlagSet) func(context.Context, []string) error {
 	asJSON := f.Bool("json", false, "")
 	return func(ctx context.Context, args []string) error {
+		if len(args) > 0 && args[0] == "run" {
+			return c.runAgent(ctx, strings.Join(args[1:], " "))
+		}
 		if len(args) > 1 || len(args) == 1 && !slices.Contains(agents, args[0]) {
 			return usage("choose one of: " + strings.Join(agents, ", "))
 		}

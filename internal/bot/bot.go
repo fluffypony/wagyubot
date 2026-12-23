@@ -320,30 +320,28 @@ func (b *Bot) learn(ctx context.Context) {
 // new version of the bot.
 func (b *Bot) look(ctx context.Context) {
 	for i := 0; ctx.Err() == nil; i++ {
-		found := []Harness{}
-		if b.opt.Harnesses != nil {
-			found = append(found, b.opt.Harnesses()...)
-		}
-		newer := ""
-		if b.opt.Newest != nil && i%12 == 0 {
-			v, err := b.opt.Newest(ctx)
-			if err != nil {
+		found := b.seek()
+		_ = b.do(ctx, func() error { b.harnesses = found; return nil })
+		if b.opt.Newest != nil && i%(12*60) == 0 {
+			if v, err := b.opt.Newest(ctx); err != nil {
 				slog.Warn("cannot ask for a new version", "err", err)
+			} else if v != "" {
+				_ = b.do(ctx, func() error { b.newer = v; return nil })
 			}
-			newer = v
 		}
-		_ = b.do(ctx, func() error {
-			b.harnesses = found
-			if newer != "" {
-				b.newer = newer
-			}
-			return nil
-		})
 		select {
 		case <-ctx.Done():
-		case <-time.After(time.Hour):
+		case <-time.After(time.Minute):
 		}
 	}
+}
+
+// seek lists the harnesses on this computer that the bot can start.
+func (b *Bot) seek() []Harness {
+	if b.opt.Harnesses == nil {
+		return []Harness{}
+	}
+	return append([]Harness{}, b.opt.Harnesses()...)
 }
 
 // Order IDs carry these numbers, so that no two accounts share one.

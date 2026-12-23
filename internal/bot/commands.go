@@ -305,7 +305,9 @@ const (
 // SetHarness chooses the AI agent that the bot starts by itself when something needs
 // judgement, and once a day for a report. "" means none.
 func (b *Bot) SetHarness(ctx context.Context, id string) error {
+	found := b.seek() // one that was installed a moment ago counts
 	return b.do(ctx, func() error {
+		b.harnesses = found
 		i := slices.IndexFunc(b.harnesses, func(h Harness) bool { return h.ID == id })
 		switch {
 		case id == b.mem.Harness:
