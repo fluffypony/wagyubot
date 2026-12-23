@@ -10,15 +10,21 @@ export function settings() {
   const form = $("controls");
   const budget = $("budget");
   let now; // what the bot uses
-  let draft; // what the user is choosing; null while nothing differs
+  // Only what the user changed in this tab, shown over the newest settings, so that
+  // nothing here puts back a value that another tab or a terminal has changed.
+  let draft = {};
   let live = false;
 
   $("risk").append(...Object.keys(RISK).map((k) => choice("risk", k, RISK_NAMES[k])));
   $("news").append(...Object.entries(NEWS).map(([k, [name, words]]) => choice("news", k, name, words)));
 
-  const current = () => draft || now;
+  const current = () => ({ ...now, ...draft });
+  const differs = () => Object.keys(draft).length > 0;
+  // What the bot has come to hold is no change of ours any longer.
+  function prune() {
+    for (const key of Object.keys(draft)) if (draft[key] === now[key]) delete draft[key];
+  }
   const problem = (c) => (c.budget >= MIN_BUDGET && c.budget <= MAX_BUDGET ? "" : `The budget must be between ${round(MIN_BUDGET)} and ${round(MAX_BUDGET)}.`);
-  const same = (a, b) => a.budget === b.budget && a.risk === b.risk && a.news === b.news;
 
   // What each risk means in dollars at the chosen budget.
   function meanings(amount) {
@@ -34,16 +40,15 @@ export function settings() {
     if (!keepTyping) budget.value = String(c.budget);
     for (const name of ["risk", "news"]) form.elements[name].value = c[name];
     meanings(c.budget);
-    const differs = draft && !same(draft, now);
-    $("apply").hidden = !differs;
+    $("apply").hidden = !differs();
     text($("budget-note"), problem(c) || `From ${round(MIN_BUDGET)} to ${round(MAX_BUDGET)}.`);
     budget.setAttribute("aria-invalid", problem(c) ? "true" : "false");
-    if (differs) text($("apply-note"), live ? "Not applied yet. These change how your real money trades." : "Not applied yet.");
+    if (differs()) text($("apply-note"), live ? "Not applied yet. These change how your real money trades." : "Not applied yet.");
   }
 
   function edit(change, keepTyping) {
-    draft = { ...current(), ...change };
-    if (same(draft, now)) draft = null;
+    Object.assign(draft, change);
+    prune();
     paint(keepTyping);
   }
 
@@ -61,25 +66,25 @@ export function settings() {
     if (e.target.type === "radio") edit({ [e.target.name]: e.target.value });
   });
   $("undo").addEventListener("click", () => {
-    draft = null;
+    draft = {};
     paint();
   });
   form.addEventListener("submit", (e) => {
     e.preventDefault();
-    const wanted = draft;
-    if (!wanted) return;
-    if (problem(wanted)) return budget.focus();
+    if (!differs()) return;
+    if (problem(current())) return budget.focus();
+    const wanted = { ...draft };
     run(e.submitter, async () => {
       let state;
       try {
-        state = await post("/api/set", { ...wanted, confirm: false });
+        state = await post("/api/set", { ...now, ...wanted, confirm: false });
       } catch (error) {
         if (!error.confirm) throw error;
         const yes = await ask("Allow more risk with real money?", `This change allows ${error.confirm}.`, [["yes", "Apply with real money", "primary"]]);
         if (!yes) return;
-        state = await post("/api/set", { ...wanted, confirm: true });
+        state = await post("/api/set", { ...now, ...wanted, confirm: true });
       }
-      draft = null;
+      draft = {};
       send(state);
       paint();
       toast("Settings applied.");
@@ -109,8 +114,8 @@ export function settings() {
     const c = state.controls;
     if (changed("controls", [c, live])) {
       now = c;
-      if (draft && same(draft, now)) draft = null;
-      paint();
+      prune();
+      paint(document.activeElement === budget && "budget" in draft);
     }
     agent(state.agent, harness, state.time);
     helpers(state);
