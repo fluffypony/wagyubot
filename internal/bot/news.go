@@ -3,6 +3,7 @@ package bot
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -76,13 +77,13 @@ func (b *Bot) React(ctx context.Context, items []store.News) error {
 			switch {
 			case kind == "" || now-n.Time > oldNews || n.Time > now+hour || b.blocked[n.ID]:
 			case n.Tier != Official && b.mem.NewsTime.used(now) >= maxHeld:
-			case b.answered(now, n.Kind, kind):
+			case b.answered(now, n, kind):
 				n.Did = "Nothing more: the bot reacted to this already."
 			default:
 				until := now + minutes*minute
 				b.hold(engine.News, kind, until, subject(n), n.ID)
 				b.e.Holds[len(b.e.Holds)-1].Firm = n.Tier == Official
-				b.mem.Stories[n.Kind+" "+kind] = now
+				b.mem.Stories[n.Kind+" "+kind] = story{At: now, Tier: n.Tier, News: n.ID}
 				n.Did = fmt.Sprintf("%s for %d minutes.", doing[kind], minutes)
 				b.note(store.Notice, engine.News, "news", subject(n)+". "+n.Did)
 			}
@@ -104,26 +105,35 @@ func subject(n store.News) string {
 	return n.Source + ": " + n.Title
 }
 
+// story is an event that the bot reacted to.
+type story struct {
+	At   int64  `json:"at"`
+	Tier int    `json:"tier"` // of the source that told us
+	News string `json:"news"` // the item
+}
+
 // stronger lists the reactions, the weakest first.
 var stronger = []string{KindCareful, KindNoBuying, KindPause}
 
-// answered says whether the bot reacted to such an event a short while ago, and at
-// least as strongly as it would now. A rumour must not cover the official report.
-func (b *Bot) answered(now int64, event, kind string) bool {
+// answered says whether the bot reacted to such an event a short while ago, at least
+// as strongly as it would now, and because of a source that is as good as this one. A
+// rumour must not cover the official report.
+func (b *Bot) answered(now int64, n store.News, kind string) bool {
 	if b.mem.Stories == nil {
-		b.mem.Stories = map[string]int64{}
+		b.mem.Stories = map[string]story{}
 	}
-	for k, t := range b.mem.Stories {
-		if now-t > sameNews {
-			delete(b.mem.Stories, k)
-		}
-	}
-	for _, k := range stronger[slices.Index(stronger, kind):] {
-		if b.mem.Stories[event+" "+k] != 0 {
-			return true
-		}
-	}
-	return false
+	maps.DeleteFunc(b.mem.Stories, func(_ string, s story) bool { return now-s.At > sameNews })
+	return slices.ContainsFunc(stronger[slices.Index(stronger, kind):], func(k string) bool {
+		s, ok := b.mem.Stories[n.Kind+" "+k]
+		return ok && s.Tier <= n.Tier
+	})
+}
+
+// dismiss makes an item count for nothing any more. The next report of such an event
+// is news again: a second source may be right where the first was wrong.
+func (b *Bot) dismiss(id string) {
+	b.blocked[id] = true
+	maps.DeleteFunc(b.mem.Stories, func(_ string, s story) bool { return s.News == id })
 }
 
 // inForce says what a hold does, and until when.
@@ -169,7 +179,7 @@ func (b *Bot) Judge(ctx context.Context, who, id, verdict, note string) (result 
 		ended := n - len(b.e.Holds)
 		switch verdict {
 		case Harmless:
-			b.blocked[id] = true
+			b.dismiss(id)
 			switch {
 			case own.ID != 0:
 				result = "Noted. It comes from an official source, so only the user can end its hold early: the bot " + inForce(own) + ". Report it if the user should do that."

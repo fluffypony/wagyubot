@@ -211,7 +211,7 @@ func (b *Bot) Release(ctx context.Context, who string, id int64) error {
 		h := b.e.Holds[i]
 		b.e.Holds = slices.Delete(b.e.Holds, i, i+1)
 		if h.News != "" {
-			b.blocked[h.News] = true
+			b.dismiss(h.News)
 		}
 		b.note(store.Info, who, "hold", "Ended early: "+h.Text)
 		b.save()

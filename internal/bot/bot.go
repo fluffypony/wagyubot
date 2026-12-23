@@ -92,7 +92,7 @@ type memory struct {
 	Harness   string           `json:"harness"` // the one that the bot wakes, or ""
 	WokenAt   []int64          `json:"wokenAt"`
 	Reported  string           `json:"reported"` // the day of the last daily report
-	Stories   map[string]int64 `json:"stories"`  // what the bot reacted to and how, and when
+	Stories   map[string]story `json:"stories"`  // what the bot reacted to, by the event and the reaction
 	Thinned   int64            `json:"thinned"`  // the day on which old history was last removed
 
 	Market market.Memory   `json:"market"`

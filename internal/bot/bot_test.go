@@ -912,3 +912,24 @@ func TestPlain(t *testing.T) {
 		}
 	}
 }
+
+	// At this setting the press can do as much as an official source, but it does not
+	// speak for one. A report that was wrong covers nothing.
+	c.News = "fast"
+	r.must(r.b.Set(ctx, c, false))
+	hack := func(id string, tier int, want string) {
+		t.Helper()
+		r.must(r.b.React(ctx, []store.News{{ID: id, Time: time.Now().UnixMilli(), Tier: tier, Weight: Critical, Kind: "hack", Source: "Test", Title: id}}))
+		n, err := r.b.store.NewsItem(ctx, id)
+		if r.must(err); !strings.HasPrefix(n.Did, want) {
+			t.Fatalf("%s: %q, want %q", id, n.Did, want)
+		}
+	}
+	hack("press 1", Press, doing[KindPause])
+	hack("press 2", Press, "Nothing more")
+	_, err := r.b.Judge(ctx, engine.Agent, "press 1", Harmless, "It is about another service.")
+	r.must(err)
+	hack("press 3", Press, doing[KindPause])
+	hack("official 1", Official, doing[KindPause])
+	hack("official 2", Official, "Nothing more")
+	hack("press 4", Press, "Nothing more")
