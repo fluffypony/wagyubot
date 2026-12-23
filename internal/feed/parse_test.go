@@ -132,6 +132,14 @@ func TestParseAccountAndIssuer(t *testing.T) {
 	if buy.Side != core.Buy || !buy.Maker || buy.FeeBase != 0.0008 || buy.FeeUSD != 0.28 || buy.ID != 9 {
 		t.Fatalf("%+v", buy)
 	}
+	for i, x := range parse(t, p, "hl.userFills", `{"user":"0xME","fills":[
+		{"coin":"XMR","px":"350","sz":"2","side":"B","time":1,"oid":5,"dir":"Close Short","crossed":true,"fee":"0","tid":9,"feeToken":"USDC","liquidation":{"liquidatedUser":"0xme","markPx":"351","method":"market"}},
+		{"coin":"XMR","px":"350","sz":"2","side":"B","time":1,"oid":5,"dir":"Auto-Deleveraging","crossed":true,"fee":"0","tid":9,"feeToken":"USDC"},
+		{"coin":"XMR","px":"350","sz":"2","side":"B","time":1,"oid":5,"dir":"Close Short","crossed":true,"fee":"0","tid":9,"feeToken":"USDC","liquidation":{"liquidatedUser":"0xother","markPx":"351","method":"market"}}]}`) {
+		if f := x.(core.FillEvent).Fill; f.Forced != (i < 2) {
+			t.Fatalf("%d: %+v", i, f)
+		}
+	}
 	var b core.Balance
 	b.USDC = 1000
 	b.Apply(buy)

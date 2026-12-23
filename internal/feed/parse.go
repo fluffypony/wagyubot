@@ -401,6 +401,7 @@ func parseOrders(data []byte) ([]core.Event, error) {
 func parseFills(data []byte) ([]core.Event, error) {
 	var m struct {
 		IsSnapshot bool
+		User       string
 		Fills      []hl.Fill
 	}
 	if err := json.Unmarshal(data, &m); err != nil || m.IsSnapshot {
@@ -409,7 +410,7 @@ func parseFills(data []byte) ([]core.Event, error) {
 	out := make([]core.Event, 0, len(m.Fills))
 	for _, f := range m.Fills {
 		if f.Coin == core.HXMR || f.Coin == core.XMR {
-			out = append(out, core.FillEvent{Fill: Fill(f)})
+			out = append(out, core.FillEvent{Fill: Fill(f, m.User)})
 		}
 	}
 	return out, nil
@@ -432,12 +433,13 @@ func parseFundings(data []byte) ([]core.Event, error) {
 	return out, nil
 }
 
-// Fill converts one of our executions as the exchange reports it.
-func Fill(f hl.Fill) core.Fill {
+// Fill converts an execution of a user as the exchange reports it.
+func Fill(f hl.Fill, user string) core.Fill {
 	out := core.Fill{Time: f.Time, Coin: f.Coin, Side: core.Buy, Px: f.Px.F(), Sz: f.Sz.F(), Maker: !f.Crossed, FeeUSD: f.Fee.F(), Cloid: f.Cloid, Oid: f.Oid, ID: f.Tid}
 	if f.Side == "A" {
 		out.Side = core.Sell
 	}
+	out.Forced = f.Liquidation != nil && strings.EqualFold(f.Liquidation.LiquidatedUser, user) || strings.Contains(f.Dir, "Deleverag")
 	if f.FeeToken != "USDC" { // charged or paid back in HXMR
 		out.FeeBase = f.Fee.F()
 		out.FeeUSD = f.Fee.F() * f.Px.F()

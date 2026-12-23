@@ -313,6 +313,9 @@ type Fill struct {
 	Fee      Num
 	FeeToken string
 	Hash     string
+	Dir      string // "Buy", "Close Short", "Auto-Deleveraging" and others
+	// Liquidation is there when somebody was liquidated with this trade.
+	Liquidation *struct{ LiquidatedUser string }
 }
 
 // FillsSince returns all fills from a time in Unix ms, oldest first. The exchange

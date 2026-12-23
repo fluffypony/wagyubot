@@ -439,8 +439,9 @@ func (a *Account) Rates() core.Fees { return a.Fees }
 // every dollar traded; the simulation has to live with the same.
 func (a *Account) Quota() int64 { return 10_000 + int64(a.volume) - a.used }
 
-// Ready is always true: a paper account cannot lose touch with itself.
+// Ready and Known are always true: a paper account cannot lose touch with itself.
 func (a *Account) Ready() bool { return true }
+func (a *Account) Known() bool { return true }
 
 // FundingPaid is the funding received since the start, in USD.
 func (a *Account) FundingPaid() float64 { return a.Funding }

@@ -153,6 +153,32 @@ func (e *Exchange) See(addr string, look func(*Account)) {
 	look(e.users[strings.ToLower(addr)])
 }
 
+// Hand trades for a user as a person does on the website: the order has no ID of the bot.
+func (e *Exchange) Hand(addr, coin string, s core.Side, px, sz float64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	addr = strings.ToLower(addr)
+	e.fill(addr, e.users[addr], &Order{Oid: e.next(), Coin: coin, Side: s, Px: px, Sz: sz, Orig: sz}, px, sz, true)
+}
+
+// Hit lets a stranger take the best HXMR order that a user has on one side.
+func (e *Exchange) Hit(addr string, s core.Side) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	addr = strings.ToLower(addr)
+	var best *Order
+	for _, o := range e.users[addr].Orders {
+		if o.Coin == core.HXMR && o.Side == s && (best == nil || s.F()*(o.Px-best.Px) > 0) {
+			best = o
+		}
+	}
+	if best == nil {
+		return false
+	}
+	e.fill(addr, e.users[addr], best, best.Px, best.Sz, false)
+	return true
+}
+
 // Mid returns the current price of a market.
 func (e *Exchange) Mid(coin string) float64 {
 	e.mu.Lock()

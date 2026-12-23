@@ -332,6 +332,8 @@ type Balance struct {
 	PerpEntry float64 `json:"perpEntry"`
 	// LiqPx is the perp liquidation price, 0 when there is none.
 	LiqPx float64 `json:"liqPx,omitempty"`
+	// Forced means that nobody ordered it: the exchange closed the position.
+	Forced bool `json:"forced,omitempty"`
 }
 
 // Equity values the account at a spot and a perp price.

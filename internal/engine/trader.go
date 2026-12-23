@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/market"
@@ -28,6 +29,8 @@ type Venue interface {
 	FundingPaid() float64
 	// Ready is false while the state of the account is not certain. Then nothing is sent.
 	Ready() bool
+	// Known is false until the venue has said once what the account holds.
+	Known() bool
 }
 
 const (
@@ -76,7 +79,6 @@ type Trader struct {
 	sent    [60]int // actions per minute of the last hour
 	minute  int64
 	balance core.Balance
-	met     bool // the venue has told us its balance at least once
 }
 
 // NewTrader returns a trader. id keeps the order IDs of traders apart.
@@ -135,24 +137,30 @@ func (t *Trader) Handle(now int64, m *market.Market, ev core.Event) []core.Fill 
 	t.Ledger.Mark(t.balance, m.Worth(), m.Price())
 	before, earned := t.balance.Equity(m.Worth(), m.Price()), t.Ledger.Total()
 	var fills []core.Fill
+	_, outside := ev.(core.AccountEvent)
 	for _, r := range t.Venue.Handle(now, ev) {
-		if f, ok := r.(core.FillEvent); ok {
+		f, ok := r.(core.FillEvent)
+		switch {
+		case !ok:
+		case !strings.HasPrefix(f.Fill.Cloid, t.Mark) && !f.Fill.Forced:
+			outside = true // the bot did not order that, so somebody traded by hand
+		default:
 			t.Ledger.Fill(f.Fill)
 			fills = append(fills, f.Fill)
 		}
 	}
-	// A live account knows nothing until it has asked the exchange once. Until then we
-	// keep what we remember, or all the money would look like a new deposit.
-	if t.met = t.met || t.Venue.Ready(); t.met {
+	// Until the exchange has said what a live account holds we keep what we remember,
+	// or all the money would look like a new deposit.
+	if t.Venue.Known() {
 		t.balance = t.Venue.Balance()
 	}
 	if paid := t.Venue.FundingPaid(); paid != t.funding {
 		t.Ledger.Funding += paid - t.funding
 		t.funding = paid
 	}
-	if t.Score.USD == 0 && t.Venue.Ready() { // the first money
+	if t.Score.USD == 0 && t.Venue.Known() { // the first money
 		t.Score.USD = t.Equity(m) - t.Ledger.Total()
-	} else if _, ok := ev.(core.AccountEvent); ok {
+	} else if outside {
 		// What trading does not explain came from outside: a deposit, a withdrawal or
 		// a trade that somebody made by hand.
 		t.Score.USD += t.Equity(m) - before - (t.Ledger.Total() - earned)
