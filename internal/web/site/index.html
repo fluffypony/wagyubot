@@ -14,15 +14,17 @@
 <body class="loading">
 <noscript><p class="gate">The dashboard needs JavaScript. You can also run <code>wagyubot status</code> in a terminal.</p></noscript>
 
+<svg class="defs" width="0" height="0" aria-hidden="true"><symbol id="mark" viewBox="0 0 64 64"><path fill="#0081ff" d="M4 4h6v7h6v6h6v5h8.500v10H21C10.500 32 4 25 4 14z"/><path fill="#f26822" d="M60 4h-6v7h-6v6h-6v5h-8.500v10H43c10.500 0 17-7 17-18z"/><path fill="currentColor" fill-rule="evenodd" d="M15 35.500h34v6.500c0 11.500-7 18.500-17 18.500S15 53.500 15 42zM24.300 40.300a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm15.400 0a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM28.400 51.600a1.900 1.900 0 1 0 0 3.800 1.900 1.900 0 0 0 0-3.800zm7.200 0a1.900 1.900 0 1 0 0 3.800 1.900 1.900 0 0 0 0-3.800z"/></symbol></svg>
+
 <div id="locked" class="gate" hidden>
-  <img src="brand/mark.svg" alt="" width="64" height="64">
+  <svg width="64" height="64" aria-hidden="true"><use href="#mark"/></svg>
   <h1>This browser is not signed in</h1>
   <p>Run <code>wagyubot</code> in a terminal to open the dashboard. You also have to do this after the bot has started again.</p>
 </div>
 
 <header class="bar">
   <div class="wrap">
-    <div class="name"><img src="brand/mark.svg" alt="" width="30" height="30"><span>WagyuBot</span></div>
+    <div class="name"><svg width="30" height="30" aria-hidden="true"><use href="#mark"/></svg><span>WagyuBot</span></div>
     <span id="mode" class="mode"></span>
     <button id="power" type="button" class="btn" hidden></button>
   </div>

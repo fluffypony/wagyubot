@@ -134,6 +134,7 @@ input[type="radio"] { accent-color: var(--accent); }
 .banner { margin: 16px 0 0; padding: 12px 16px; border-radius: 10px; background: var(--warn-wash); color: var(--ink); font-weight: 550; }
 .stale .hero, .stale main > section:not(#needs), .stale .pair { opacity: 0.5; filter: grayscale(1); }
 main > section, .pair, .hero { transition: opacity 200ms ease; }
+.defs { position: absolute; }
 .gate { max-width: 420px; margin: 18vh auto; padding: 0 24px; text-align: center; }
 .gate h1 { font-size: 1.6rem; margin: 18px 0 8px; }
 .locked .bar, .locked main, .locked footer { display: none; }
@@ -509,7 +510,7 @@ dialog .buttons.start { justify-content: flex-start; margin: 12px 0; }
   .wrap { padding-inline: 16px; }
   .bar .wrap { gap: 8px; }
   .name { font-size: 1.0625rem; gap: 7px; }
-  .name img { width: 26px; height: 26px; }
+  .name svg { width: 26px; height: 26px; }
   .mode { padding: 4px 9px; font-size: 0.7813rem; }
   #power { min-width: 68px; padding-inline: 12px; }
   .sheet { margin-inline: -16px; height: 230px; }
