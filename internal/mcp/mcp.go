@@ -149,7 +149,7 @@ type limitIn struct {
 
 type reportIn struct {
 	Text   string `json:"text" jsonschema:"plain words for the user, at most 1500 characters"`
-	Urgent bool   `json:"urgent,omitempty" jsonschema:"also show it on the desktop; only when the user should look now"`
+	Urgent bool   `json:"urgent,omitempty" jsonschema:"also send it to the desktop; only when the user should look now"`
 }
 
 var no = false
@@ -192,11 +192,11 @@ func newServer(o Options) *mcp.Server {
 		readOnly("Wait for an event"), s.wait)
 	add(m, s, "news", "Recent news with its rating, what the bot did and the verdict. Use it when a news item holds the bot back or needs judgement.",
 		readOnly("News"), s.news)
-	add(m, s, "judge_news", "Record your verdict on a news item after you checked its source. harmless ends the hold that the item caused; real makes the bot careful for four more hours; unsure changes nothing.",
+	add(m, s, "judge_news", "Record your verdict on a news item after you checked its source. harmless ends the hold that the item caused; real keeps the bot careful for four hours, which count as your own hold; unsure changes nothing.",
 		writes("Judge a news item", true), s.judge)
 	add(m, s, "limit", "Hold the bot back for some minutes when you know of a risk that its own rules cannot see. It costs money. You can only make the bot more careful; minutes 0 ends your own hold.",
 		writes("Hold the bot back", true), s.limit)
-	add(m, s, "report", "Write a line for the user into the bot's journal, such as the daily report. Urgent lines also show on the desktop.",
+	add(m, s, "report", "Write a line for the user into the bot's journal, such as the daily report. An urgent one is also sent to the desktop.",
 		writes("Report to the user", false), s.report)
 	return m
 }
@@ -229,8 +229,12 @@ func (s *server) limit(ctx context.Context, x call, in limitIn) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("Held: %s until %s. Every minute counts against your %d minutes a day. End it with minutes 0 when the doubt is gone.",
-		kindWords(l.Kind), when(l.Until), x.s.Agent.HeldMax), nil
+	short := ""
+	if got := (l.Until - l.Since) / time.Minute.Milliseconds(); got < int64(in.Minutes) {
+		short = fmt.Sprintf(" That is only %d minutes, because then your time is used up. The user can stop the bot for longer.", got)
+	}
+	return fmt.Sprintf("Held: %s until %s.%s Every minute counts against your %d minutes a day. End it with minutes 0 when the doubt is gone.",
+		kindWords(l.Kind), when(l.Until), short, x.s.Agent.HeldMax), nil
 }
 
 func (s *server) report(ctx context.Context, x call, in reportIn) (string, error) {
@@ -240,7 +244,7 @@ func (s *server) report(ctx context.Context, x call, in reportIn) (string, error
 		return "", err
 	}
 	if in.Urgent {
-		return "Written into the journal and shown on the desktop.", nil
+		return "Written into the journal as urgent. The bot also tries to show it on the desktop, which a server does not have.", nil
 	}
 	return "Written into the journal.", nil
 }

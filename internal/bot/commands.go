@@ -159,7 +159,7 @@ func (b *Bot) Clear(ctx context.Context) error {
 }
 
 // Hold lets somebody keep the bot back for some minutes. A new hold of the agent
-// replaces its last one.
+// replaces its last one. The agent gets no more time than it has left.
 func (b *Bot) Hold(ctx context.Context, who, kind string, minutes int, why string) (l Limit, err error) {
 	err = b.change(ctx, func() error {
 		now := b.now()
@@ -174,17 +174,26 @@ func (b *Bot) Hold(ctx context.Context, who, kind string, minutes int, why strin
 			return fmt.Errorf("a hold lasts from %d to %d minutes", minHold/minute, maxHold/minute)
 		case why == "":
 			return errors.New("say why, so that the user understands it later")
-		case who == engine.Agent && b.mem.AgentTime.used(now) >= maxHeld:
+		case who == engine.Agent && b.allowance(now) < minute:
 			return fmt.Errorf("the agent has held the bot back for %d of the last 24 hours; only a person can do it longer", maxHeld/60)
 		}
-		b.lift(who)
+		if who == engine.Agent {
+			length = min(length, b.allowance(now))
+		}
+		// What it judged to be real news stays.
+		b.e.Holds = slices.DeleteFunc(b.e.Holds, func(h engine.Hold) bool { return h.From == who && h.News == "" })
 		h := b.hold(who, kind, now+length, why, "")
-		b.note(store.Notice, who, "hold", fmt.Sprintf("%s for %d minutes: %s", doing[kind], minutes, why))
+		b.note(store.Notice, who, "hold", fmt.Sprintf("%s for %d minutes: %s", doing[kind], length/minute, why))
 		b.save()
 		l = Limit{ID: h.ID, From: h.From, Kind: h.Kind, Text: h.Text, Since: h.Since, Until: h.Until}
 		return nil
 	})
 	return l, err
+}
+
+// allowance is for how long the agent may still hold the bot back, in ms.
+func (b *Bot) allowance(now int64) int64 {
+	return int64(max(0, maxHeld-b.mem.AgentTime.used(now))) * minute
 }
 
 var doing = map[string]string{KindCareful: "Trades carefully", KindNoBuying: "Buys no HXMR", KindPause: "Takes its orders down"}

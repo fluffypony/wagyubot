@@ -34,7 +34,7 @@ If you have verified information not available to the strategy that is likely to
 4. Submit an assessment using `judge_news`, including your findings and sources in the note.
 
 - `harmless`: not recent, inaccurate, relating to other assets, or no impact on HXMR or Monero. For example, a report that an exchange delisted Monero, where this happened two years ago. This removes any restriction due to this news.
-- `real`: verified and likely to affect the price. For example, an announcement from Binance that it will no longer support trading in XMR. The bot remains careful for an additional 4 hours.
+- `real`: verified and likely to affect the price. For example, an announcement from Binance that it will no longer support trading in XMR. The bot remains careful for 4 hours from then on, which count towards your 8 hours.
 - `unsure`: you were unable to confirm or deny. E.g. there is a report of a blockchain reorg that has not appeared on any pool or block explorer. Nothing changes; check again later.
 
 A hold from an official source can only be ended early by the user.
@@ -50,7 +50,7 @@ When you receive an alarm, `status` says what happened and what the bot did. Che
 | HXMR's price against Monero | Do deposits and withdrawals work? Is there news about Wagyu? |
 | Hyperliquid's Monero price against other exchanges | What does Monero cost on the large exchanges now? |
 | Losses | `history`: did they come from Monero's price, the premium, the hedges or the fees? |
-| The hedge | `status about: orders`: is the hedge in place, and is there enough USDC? |
+| The hedge | `status`: is the hedge in place, and is there enough USDC? |
 
 Alarms requiring a user response remain until the user dismisses them from the dashboard. Report what you have checked and your proposed action to make the decision straightforward.
 

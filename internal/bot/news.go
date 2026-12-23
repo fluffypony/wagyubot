@@ -2,9 +2,9 @@ package bot
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/fluffypony/wagyubot/internal/engine"
 	"github.com/fluffypony/wagyubot/internal/store"
@@ -126,6 +126,12 @@ func (b *Bot) answered(now int64, event, kind string) bool {
 	return false
 }
 
+// inForce says what a hold does, and until when.
+func inForce(h engine.Hold) string {
+	what := map[string]string{KindCareful: "trades carefully", KindNoBuying: "buys no HXMR", KindPause: "places no orders"}[h.Kind]
+	return what + " until " + time.UnixMilli(h.Until).Format("Jan 2 15:04")
+}
+
 // Verdicts on a news item.
 const (
 	Harmless = "harmless" // old, wrong, or without effect on HXMR and Monero
@@ -133,43 +139,66 @@ const (
 	Unsure   = "unsure"
 )
 
-// Judge records what somebody thinks of a news item. "harmless" ends the hold that
-// the item caused; "real" makes it last for four hours from now.
+// Judge records what somebody thinks of a news item. "harmless" ends the holds that the
+// item caused. "real" keeps the bot careful for four hours, which count as a hold of
+// whoever judges. The item's own hold ends when it would have.
 func (b *Bot) Judge(ctx context.Context, who, id, verdict, note string) (result string, err error) {
 	err = b.change(ctx, func() error {
-		n, err := b.store.NewsItem(ctx, id)
+		item, err := b.store.NewsItem(ctx, id)
 		if err != nil {
 			return err
 		}
+		if verdict != Harmless && verdict != Real && verdict != Unsure {
+			return fmt.Errorf("the verdict must be %s, %s or %s", Harmless, Real, Unsure)
+		}
 		now := b.now()
-		i := slices.IndexFunc(b.e.Holds, func(h engine.Hold) bool { return h.News == id })
+		var own engine.Hold // the item's own hold, when it stays
+		n := len(b.e.Holds)
+		b.e.Holds = slices.DeleteFunc(b.e.Holds, func(h engine.Hold) bool {
+			switch {
+			case h.News != id || verdict == Unsure:
+				return false
+			case h.From != engine.News: // from an earlier verdict
+				return h.From == who || who == engine.You
+			case verdict == Real || h.Firm && who != engine.You:
+				own = h
+				return false
+			}
+			return true
+		})
+		ended := n - len(b.e.Holds)
 		switch verdict {
 		case Harmless:
+			b.blocked[id] = true
 			switch {
-			case i < 0:
+			case own.ID != 0:
+				result = "Noted. It comes from an official source, so only the user can end its hold early: the bot " + inForce(own) + ". Report it if the user should do that."
+			case ended == 0:
 				result = "Noted. This item does not hold the bot back."
-			case b.e.Holds[i].Firm && who != engine.You:
-				return errors.New("this comes from an official source; only a person can end its hold early")
+			case len(b.e.Holds) > 0:
+				result = "Noted. This item no longer holds the bot back, but something else still does."
 			default:
-				b.e.Holds = slices.Delete(b.e.Holds, i, i+1)
 				result = "Noted. The bot trades normally again."
 			}
-			b.blocked[id] = true
 		case Real:
-			result = "Noted."
-			if i >= 0 {
-				h := &b.e.Holds[i]
-				h.Until = max(h.Until, now+4*hour)
-				result = "Noted. The bot stays careful for four more hours."
+			length := int64(4 * hour)
+			if who == engine.Agent {
+				length = min(length, b.allowance(now))
+			}
+			if length < minute {
+				result = "Noted. Your time for holding the bot back is used up for now, so nothing changes. Report it if the user should stop the bot."
+			} else {
+				result = "Noted. The bot " + inForce(b.hold(who, KindCareful, now+length, "Judged real: "+subject(item), id)) + "."
+			}
+			if own.ID != 0 {
+				result += " The item's own hold goes on: the bot " + inForce(own) + "."
 			}
 		case Unsure:
 			result = "Noted. Nothing changes."
-		default:
-			return fmt.Errorf("the verdict must be %s, %s or %s", Harmless, Real, Unsure)
 		}
 		note = Plain(note, 300)
 		b.store.Judge(id, verdict, note)
-		b.note(store.Info, who, "news", fmt.Sprintf("Judged as %s: %s. %s", verdict, subject(n), note))
+		b.note(store.Info, who, "news", fmt.Sprintf("Judged as %s: %s. %s", verdict, subject(item), note))
 		b.save()
 		return nil
 	})

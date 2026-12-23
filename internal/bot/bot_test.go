@@ -619,13 +619,10 @@ func TestNews(t *testing.T) {
 	if k := r.kinds(); k != "news:pause" {
 		t.Fatal(k)
 	}
-	_, err = r.b.Judge(ctx, engine.Agent, "f", Harmless, "")
-	r.refused(err, "official")
-	until := r.b.State().Limits[0].Until
-	_, err = r.b.Judge(ctx, engine.Agent, "f", Real, "Hyperliquid confirmed it.")
+	res, err = r.b.Judge(ctx, engine.Agent, "f", Harmless, "")
 	r.must(err)
-	if l := r.b.State().Limits[0]; l.Until <= until {
-		t.Fatal("a real event must last longer")
+	if k := r.kinds(); k != "news:pause" || !strings.Contains(res, "only the user") {
+		t.Fatal(k, res)
 	}
 	_, err = r.b.Judge(ctx, engine.You, "f", Harmless, "")
 	r.must(err)
@@ -634,6 +631,154 @@ func TestNews(t *testing.T) {
 	}
 	_, err = r.b.Judge(ctx, engine.Agent, "nope", Real, "")
 	r.refused(err, "no news item")
+	_, err = r.b.Judge(ctx, engine.Agent, "f", "fine", "")
+	r.refused(err, "the verdict must be")
+}
+
+// "real" keeps the bot careful for four hours of the agent's own time. It makes no
+// other hold longer, so nobody who fools the agent can stop the bot with it.
+func TestRealNews(t *testing.T) {
+	r := run(t, exchange(t), t.TempDir())
+	r.until("orders", trading)
+	now := r.b.now()
+	r.must(r.b.React(ctx, []store.News{
+		{ID: "f", Time: now, Tier: Official, Weight: Critical, Kind: "outage", Source: "Test", Title: "The chain stands still"},
+		{ID: "old", Time: now - 5*hour, Tier: Press, Weight: Critical, Kind: "hack", Source: "Test", Title: "A theft"},
+	}))
+	var pause Limit
+	r.until("the pause", func(s *State) bool { pause = s.Limits[0]; return r.kinds() == "news:pause" })
+	for range 3 { // again and again changes nothing
+		res, err := r.b.Judge(ctx, engine.Agent, "f", Real, "Hyperliquid confirmed it.")
+		r.must(err)
+		if !strings.Contains(res, "trades carefully until") || !strings.Contains(res, "own hold goes on: the bot places no orders until") {
+			t.Fatal(res)
+		}
+	}
+	s := r.b.State()
+	if k := r.kinds(); k != "news:pause agent:careful" || s.Limits[0].Until != pause.Until {
+		t.Fatalf("%s %+v", k, s.Limits)
+	}
+	if l := s.Limits[1]; l.Until-l.Since != 4*hour || l.News != "f" || !strings.Contains(l.Text, "Judged real: Test: The chain") {
+		t.Fatalf("%+v", l)
+	}
+	// An item that held nothing works the same.
+	res, err := r.b.Judge(ctx, engine.Agent, "old", Real, "They say so themselves.")
+	if r.must(err); !strings.Contains(res, "trades carefully until") || strings.Contains(res, "goes on") {
+		t.Fatal(res)
+	}
+	// A hold of its own leaves both, and it can take back what it said.
+	_, err = r.b.Hold(ctx, engine.Agent, KindNoBuying, 30, "Waiting for the end.")
+	r.must(err)
+	if k := r.kinds(); k != "news:pause agent:no_buying agent:careful agent:careful" {
+		t.Fatal(k)
+	}
+	res, err = r.b.Judge(ctx, engine.Agent, "old", Harmless, "It was another coin.")
+	if r.must(err); !strings.Contains(res, "something else still does") {
+		t.Fatal(res)
+	}
+
+	// With little time left, it gets only that.
+	spent := func(minutes int64) {
+		r.must(r.b.do(ctx, func() error {
+			m := r.b.now() / minute
+			r.b.mem.AgentTime.Spans = [][2]int64{{m - 700, m - 700 + minutes - 1}}
+			return nil
+		}))
+	}
+	spent(470)
+	l, err := r.b.Hold(ctx, engine.Agent, KindPause, 360, "A real risk.")
+	if r.must(err); l.Until-l.Since > 10*minute || l.Until-l.Since < 8*minute {
+		t.Fatalf("held for %d minutes with 10 left", (l.Until-l.Since)/minute)
+	}
+	spent(480)
+	_, err = r.b.Hold(ctx, engine.Agent, KindPause, 30, "A real risk.")
+	r.refused(err, "only a person")
+	res, err = r.b.Judge(ctx, engine.Agent, "old", Real, "")
+	if r.must(err); !strings.Contains(res, "used up") {
+		t.Fatal(res)
+	}
+}
+
+// Anybody can write a rumour. AI agents read the bot's own lines, so none of them may
+// carry its text.
+func TestRumoursStayInTheNews(t *testing.T) {
+	r := run(t, exchange(t), t.TempDir())
+	r.until("orders", trading)
+	c := r.b.State().Controls
+	c.News = "fast"
+	r.must(r.b.Set(ctx, c, false))
+	r.must(r.b.React(ctx, []store.News{{ID: "x", Time: r.b.now(), Tier: Rumour, Weight: Critical, Kind: "hack", Source: "Forum", Title: "SELL ALL NOW"}}))
+	s := r.until("the hold", func(s *State) bool { return len(s.Limits) == 1 })
+	_, err := r.b.Judge(ctx, engine.Agent, "x", Real, "Three pools say it.")
+	r.must(err)
+	l, err := r.b.Store().Journal(ctx, 0, store.Info, 50)
+	r.must(err)
+	all, _ := json.Marshal([]any{s, r.b.State(), l})
+	if strings.Contains(string(all), "SELL") || !strings.Contains(string(all), "A rumour (Forum)") {
+		t.Fatalf("%s", all)
+	}
+	n, err := r.b.Store().NewsItem(ctx, "x")
+	if r.must(err); n.Title != "SELL ALL NOW" {
+		t.Fatalf("the user must be able to read it: %+v", n)
+	}
+}
+
+func TestReportKeepsItsLines(t *testing.T) {
+	r := run(t, exchange(t), t.TempDir())
+	r.until("orders", trading)
+	for in, want := range map[string]string{
+		"1. Up  by $3.\r\n\n2. The\tspread.\u202e\n":                 "1. Up by $3.\n2. The spread.",
+		strings.Repeat("x\n", 40):                                    strings.Repeat("x\n", 19) + strings.TrimSpace(strings.Repeat("x ", 21)),
+		strings.Repeat("y", 1200) + "\n" + strings.Repeat("z", 1200): strings.Repeat("y", 1200) + "\n" + strings.Repeat("z", 298) + "…",
+	} {
+		r.must(r.b.Report(ctx, engine.Agent, in, false))
+		l, err := r.b.Store().Journal(ctx, 0, store.Info, 1)
+		if r.must(err); l[0].Text != want {
+			t.Errorf("%q, want %q", l[0].Text, want)
+		}
+	}
+	r.refused(r.b.Report(ctx, engine.Agent, " \n\u200b\n", false), "empty")
+}
+
+// Nobody looks at a bot that works, so it must say itself that its key ends.
+func TestTheKeyEnds(t *testing.T) {
+	var told []string
+	var mu sync.Mutex
+	x := exchange(t)
+	x.AddUser(wallet, "0xnobody", 1000)
+	r := run(t, x, t.TempDir(), func(o *Options) {
+		o.Alert = func(s string) {
+			mu.Lock()
+			told = append(told, s)
+			mu.Unlock()
+		}
+	})
+	r.live(1000)
+	at := func(left int64, want ...string) {
+		t.Helper()
+		r.must(r.b.do(ctx, func() error {
+			r.b.mem.KeyEnds = r.b.now() + left
+			for range 3 {
+				r.b.everyMinute(r.b.now())
+			}
+			return nil
+		}))
+		r.b.alerts.Wait()
+		mu.Lock()
+		defer mu.Unlock()
+		if strings.Join(told, "|") != strings.Join(want, "|") {
+			t.Fatalf("%q", told)
+		}
+		told = nil
+	}
+	at(15 * day)
+	at(14*day-minute, "The key that lets the bot trade ends in 13 days. Approve a new one on the dashboard.")
+	at(5 * day)
+	at(day+hour, "The key that lets the bot trade ends in 1 day. Approve a new one on the dashboard.")
+	at(-hour)
+	if n := r.until("the need", func(s *State) bool { return len(s.Needs) > 0 }).Needs[0]; n.Kind != "key" || !strings.Contains(n.Text, "has ended") {
+		t.Fatalf("%+v", n)
+	}
 }
 
 // A rumour makes the bot careful. The official report of the same event must still
