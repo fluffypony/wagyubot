@@ -5,7 +5,7 @@ import { when } from "./format.js";
 import { ask, run, toast } from "./dialog.js";
 import { send } from "./hero.js";
 
-const TITLES = { clear: "An alarm waits for you", key: "The key needs renewing", account: "Trouble with the account", upgrade: "A new version is out", agent: "Your AI agent" };
+const TITLES = { clear: "An alarm waits for you", key: "The key needs renewing", account: "Trouble with the account", disk: "Trouble with the disk", upgrade: "A new version is out", agent: "Your AI agent" };
 const WHO = { rule: "A safety rule", you: "You", agent: "Your AI agent", news: "A news item" };
 const DOES = { careful: "Trades carefully", no_buying: "Buys no HXMR", pause: "No orders", sell: "Sells and stops" };
 
