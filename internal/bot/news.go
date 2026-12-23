@@ -80,11 +80,11 @@ func (b *Bot) React(ctx context.Context, items []store.News) error {
 				n.Did = "Nothing more: the bot reacted to this already."
 			default:
 				until := now + minutes*minute
-				b.hold(engine.News, kind, until, n.Source+": "+n.Title, n.ID)
+				b.hold(engine.News, kind, until, subject(n), n.ID)
 				b.e.Holds[len(b.e.Holds)-1].Firm = n.Tier == Official
 				b.mem.Stories[n.Kind+" "+kind] = now
 				n.Did = fmt.Sprintf("%s for %d minutes.", doing[kind], minutes)
-				b.note(store.Notice, engine.News, "news", fmt.Sprintf("%s (%s) %s", n.Title, n.Source, n.Did))
+				b.note(store.Notice, engine.News, "news", subject(n)+". "+n.Did)
 			}
 			b.store.AddNews(n)
 			if n.Weight >= Serious && now-n.Time <= oldNews {
@@ -93,6 +93,15 @@ func (b *Bot) React(ctx context.Context, items []store.News) error {
 		}
 		return nil
 	})
+}
+
+// subject names an item in the bot's own lines. AI agents read these, and anybody can
+// write a rumour, so its text stays in the list of news.
+func subject(n store.News) string {
+	if n.Tier >= Rumour {
+		return "A rumour (" + n.Source + ")"
+	}
+	return n.Source + ": " + n.Title
 }
 
 // stronger lists the reactions, the weakest first.
@@ -160,7 +169,7 @@ func (b *Bot) Judge(ctx context.Context, who, id, verdict, note string) (result 
 		}
 		note = Plain(note, 300)
 		b.store.Judge(id, verdict, note)
-		b.note(store.Info, who, "news", fmt.Sprintf("Judged %q: %s. %s", n.Title, verdict, note))
+		b.note(store.Info, who, "news", fmt.Sprintf("Judged as %s: %s. %s", verdict, subject(n), note))
 		b.save()
 		return nil
 	})
