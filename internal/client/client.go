@@ -179,6 +179,11 @@ func (c *Client) Set(ctx context.Context, x engine.Controls, confirm bool) (s *b
 	return
 }
 
+// SetHarness chooses the AI agent that the bot starts by itself, or "" for none.
+func (c *Client) SetHarness(ctx context.Context, id string) error {
+	return c.post(ctx, "/api/agent", map[string]any{"harness": id}, nil)
+}
+
 // Stop takes all orders down, and sells everything if sell is set.
 func (c *Client) Stop(ctx context.Context, sell bool) error {
 	return c.post(ctx, "/api/stop", map[string]any{"sell": sell}, nil)

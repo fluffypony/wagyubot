@@ -7,7 +7,9 @@ package api
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -48,14 +50,13 @@ type Server struct {
 	person string
 	agent  string
 
-	mu       sync.Mutex
-	codes    map[string]time.Time // one-time logins and when they end
-	sessions map[string]time.Time
+	mu    sync.Mutex
+	codes map[string]time.Time // one-time logins and when they end
 }
 
 // New returns a server for a bot whose files are in dir. site is the dashboard.
 func New(b *bot.Bot, dir string, port int, site fs.FS) (*Server, error) {
-	s := &Server{bot: b, mux: http.NewServeMux(), port: strconv.Itoa(port), codes: map[string]time.Time{}, sessions: map[string]time.Time{}}
+	s := &Server{bot: b, mux: http.NewServeMux(), port: strconv.Itoa(port), codes: map[string]time.Time{}}
 	var err error
 	if s.person, err = token(filepath.Join(dir, PersonToken)); err != nil {
 		return nil, err
@@ -134,16 +135,22 @@ func (s *Server) who(r *http.Request) string {
 		}
 		return ""
 	}
-	c, err := r.Cookie(cookie)
-	if err != nil {
-		return ""
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if end, ok := s.sessions[c.Value]; ok && time.Now().Before(end) {
-		return engine.You
+	if c, err := r.Cookie(cookie); err == nil {
+		end, _, _ := strings.Cut(c.Value, ".")
+		if n, err := strconv.ParseInt(end, 10, 64); err == nil && time.Now().Unix() < n && same(c.Value, s.session(end)) {
+			return engine.You
+		}
 	}
 	return ""
+}
+
+// session makes the cookie of a browser that a person opened. It says when it ends,
+// and only who knows the person's token can make one, so it needs no list and lives
+// on when the bot starts again.
+func (s *Server) session(end string) string {
+	m := hmac.New(sha256.New, []byte(s.person))
+	m.Write([]byte("session " + end))
+	return end + "." + hex.EncodeToString(m.Sum(nil))
 }
 
 // handler answers a request with a value for JSON, or an error.
@@ -254,6 +261,9 @@ type (
 	liveRequest struct {
 		Budget float64 `json:"budget"`
 	}
+	agentRequest struct {
+		Harness string `json:"harness"`
+	}
 )
 
 // Wait is the answer of /api/wait.
@@ -337,6 +347,13 @@ func (s *Server) routes(site fs.FS) {
 		}
 		return nil, b.Stop(r.Context(), q.Sell)
 	})
+	s.handle("POST /api/agent", true, func(_ string, r *http.Request) (any, error) {
+		q, err := read[agentRequest](r)
+		if err != nil {
+			return nil, err
+		}
+		return nil, b.SetHarness(r.Context(), q.Harness)
+	})
 	s.handle("POST /api/start", true, func(_ string, r *http.Request) (any, error) { return nil, b.Start(r.Context()) })
 	s.handle("POST /api/clear", true, func(_ string, r *http.Request) (any, error) { return nil, b.Clear(r.Context()) })
 	s.handle("POST /api/live/check", true, func(_ string, r *http.Request) (any, error) {
@@ -394,12 +411,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	end, ok := s.codes[code]
 	delete(s.codes, code)
-	id := secret()
-	if ok = ok && time.Now().Before(end); ok {
-		s.sessions[id] = time.Now().Add(sessionLife)
-	}
 	s.mu.Unlock()
-	if ok {
+	if ok && time.Now().Before(end) {
+		id := s.session(strconv.FormatInt(time.Now().Add(sessionLife).Unix(), 10))
 		http.SetCookie(w, &http.Cookie{Name: cookie, Value: id, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLife.Seconds())})
 	}
 	// Not a redirect: a browser may not send a new strict cookie along with one.

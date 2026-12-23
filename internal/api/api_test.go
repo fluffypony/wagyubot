@@ -217,6 +217,13 @@ func TestOtherWebsitesStayOut(t *testing.T) {
 	if res := send("GET", "/api/state", map[string]string{"Cookie": c.Name + "=" + c.Value}); res.StatusCode != 200 {
 		t.Fatal(res.Status)
 	}
+	end, sum, _ := strings.Cut(c.Value, ".")
+	later, _ := strconv.ParseInt(end, 10, 64)
+	for name, v := range map[string]string{"one that lasts longer": strconv.FormatInt(later+1, 10) + "." + sum, "one without an end": sum, "one that is over": "1." + sum} {
+		if res := send("GET", "/api/state", map[string]string{"Cookie": c.Name + "=" + v}); res.StatusCode != 401 {
+			t.Errorf("a forged session, %s: %s", name, res.Status)
+		}
+	}
 	res = send("GET", "/api/stream", map[string]string{"Cookie": c.Name + "=" + c.Value})
 	line, err := bufio.NewReader(res.Body).ReadString('\n')
 	var s bot.State

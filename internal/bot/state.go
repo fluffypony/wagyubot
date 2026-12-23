@@ -183,9 +183,12 @@ type AgentUse struct {
 	Calls int    `json:"calls"` // in 24 hours
 	// Held is how many minutes of the last 24 hours the agent kept the bot from trading
 	// normally, and HeldMax how many it may.
-	Held    int    `json:"held"`
-	HeldMax int    `json:"heldMax"`
-	Wakes   string `json:"wakes"` // the harness that the bot starts by itself, or ""
+	Held    int `json:"held"`
+	HeldMax int `json:"heldMax"`
+	// Wakes is the harness that the bot starts by itself, or "". Can lists those that it
+	// found on this computer.
+	Wakes string    `json:"wakes"`
+	Can   []Harness `json:"can"`
 }
 
 // Need is something that only a person can do.

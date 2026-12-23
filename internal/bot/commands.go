@@ -246,7 +246,7 @@ func (c *caller) turn(h int64) {
 
 func (b *Bot) agentUse(now int64) AgentUse {
 	b.caller.turn(now / hour)
-	u := AgentUse{Name: b.caller.name, Seen: b.caller.seen, Held: b.mem.AgentTime.used(now), HeldMax: maxHeld, Wakes: b.opt.Wakes}
+	u := AgentUse{Name: b.caller.name, Seen: b.caller.seen, Held: b.mem.AgentTime.used(now), HeldMax: maxHeld, Wakes: b.mem.Harness, Can: b.harnesses}
 	for _, n := range b.caller.calls {
 		u.Calls += n
 	}
@@ -302,17 +302,47 @@ const (
 	wakeMost  = 12 // in 24 hours
 )
 
-// wake starts the user's agent, if the user wants that. The reason never contains
-// text from outside.
-func (b *Bot) wake(reason string) {
+// SetHarness chooses the AI agent that the bot starts by itself when something needs
+// judgement, and once a day for a report. "" means none.
+func (b *Bot) SetHarness(ctx context.Context, id string) error {
+	return b.do(ctx, func() error {
+		i := slices.IndexFunc(b.harnesses, func(h Harness) bool { return h.ID == id })
+		switch {
+		case id == b.mem.Harness:
+			return nil
+		case id == "":
+			b.note(store.Info, engine.You, "setting", "The bot starts no AI agent by itself any more.")
+		case i < 0 || b.opt.Wake == nil:
+			return fmt.Errorf("the bot cannot find %s on this computer", id)
+		default:
+			b.note(store.Info, engine.You, "setting", "The bot starts "+b.harnesses[i].Name+" when something needs judgement, and once a day for a report.")
+		}
+		b.mem.Harness, b.mem.WokenAt = id, nil
+		b.save()
+		return nil
+	})
+}
+
+// wake starts the user's agent, if the user wants that and it did not just run. The
+// reason never contains text from outside.
+func (b *Bot) wake(reason string) bool {
 	now := time.Now().UnixMilli()
 	b.mem.WokenAt = slices.DeleteFunc(b.mem.WokenAt, func(t int64) bool { return t < now-day })
 	n := len(b.mem.WokenAt)
-	if b.opt.Wake == nil || n >= wakeMost || n > 0 && now-b.mem.WokenAt[n-1] < wakeEvery {
-		return
+	if b.opt.Wake == nil || b.mem.Harness == "" || n >= wakeMost || n > 0 && now-b.mem.WokenAt[n-1] < wakeEvery {
+		return false
 	}
 	b.mem.WokenAt = append(b.mem.WokenAt, now)
-	go b.opt.Wake(reason)
+	id := b.mem.Harness
+	go func() {
+		if err := b.opt.Wake(b.ctx, id, reason); err != nil && b.ctx.Err() == nil {
+			_ = b.do(b.ctx, func() error {
+				b.note(store.Notice, "bot", "trouble", "The bot could not start your AI agent: "+Plain(err.Error(), 300))
+				return nil
+			})
+		}
+	}()
+	return true
 }
 
 // Plain makes text from outside harmless to show: one line, no control characters,

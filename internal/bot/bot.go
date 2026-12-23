@@ -53,12 +53,22 @@ type Options struct {
 	WS      string // and its WebSocket address
 	// Feeds starts the public data. The default is the real thing.
 	Feeds func(ctx context.Context, b *Bot, user string)
-	// Wake starts the user's AI agent because something needs judgement. It may be nil.
-	Wake func(reason string)
-	// Wakes names the harness behind Wake.
-	Wakes string
+	// Harnesses lists the AI agents on this computer that Wake can start. It may be nil.
+	Harnesses func() []Harness
+	// Wake starts one of them because something needs judgement, and returns when it is
+	// done. The reason never contains text from outside.
+	Wake func(ctx context.Context, id, reason string) error
 	// Alert tells the user something urgent, on the desktop for example. It may be nil.
 	Alert func(text string)
+	// Newest returns the version to upgrade to, or "" if this one is the newest. It may
+	// be nil.
+	Newest func(ctx context.Context) (string, error)
+}
+
+// Harness is a program that runs an AI agent, such as Claude Code.
+type Harness struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // memory is everything that survives a restart, saved as one value once a minute.
@@ -78,8 +88,10 @@ type memory struct {
 	ClearedAt int64            `json:"clearedAt"`
 	AgentTime spell            `json:"agentTime"`
 	NewsTime  spell            `json:"newsTime"`
+	Harness   string           `json:"harness"` // the one that the bot wakes, or ""
 	WokenAt   []int64          `json:"wokenAt"`
-	Stories   map[string]int64 `json:"stories"` // kinds of news that the bot reacted to, and when
+	Reported  string           `json:"reported"` // the day of the last daily report
+	Stories   map[string]int64 `json:"stories"`  // kinds of news that the bot reacted to, and when
 
 	Market market.Memory   `json:"market"`
 	Ladder engine.Ladder   `json:"ladder"`
@@ -139,6 +151,7 @@ type Bot struct {
 	trouble   string
 	troubleAt int64
 	newer     string
+	harnesses []Harness
 	caller    caller
 	pending   *approval
 	blocked   map[string]bool // news items that must not hold the bot back again
@@ -165,7 +178,7 @@ func New(opt Options) (*Bot, error) {
 		return nil, err
 	}
 	b := &Bot{opt: opt, store: db, client: hl.NewClient(opt.API), in: make(chan feed.Raw, 10_000), cmds: make(chan func()),
-		ready: make(chan struct{}), watchers: map[chan struct{}]bool{}, alarms: map[string]risk.Alarm{}, blocked: map[string]bool{}, lag: 400}
+		ready: make(chan struct{}), watchers: map[chan struct{}]bool{}, harnesses: []Harness{}, alarms: map[string]risk.Alarm{}, blocked: map[string]bool{}, lag: 400}
 	if _, err := db.Get("bot", &b.mem); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("the bot's memory is damaged: %w", err)
@@ -179,7 +192,7 @@ func New(opt Options) (*Bot, error) {
 		b.mem.Twins = map[string]twin{}
 	}
 	b.state.Store(&State{Version: opt.Version, Time: now, Mode: b.mem.Mode, Since: b.mem.Since, Controls: b.mem.Controls, Phase: Starting,
-		Headline: "Connecting to Hyperliquid.", Orders: []Quote{}, Limits: []Limit{}, Needs: []Need{}})
+		Headline: "Connecting to Hyperliquid.", Orders: []Quote{}, Limits: []Limit{}, Needs: []Need{}, Agent: AgentUse{HeldMax: maxHeld, Wakes: b.mem.Harness, Can: []Harness{}}})
 	return b, nil
 }
 
@@ -232,6 +245,7 @@ func (b *Bot) Run(ctx context.Context) error {
 	if !b.fresh() {
 		go b.learn(loop)
 	}
+	go b.look(loop)
 
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
@@ -298,6 +312,36 @@ func (b *Bot) learn(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 		case <-time.After(wait):
+		}
+	}
+}
+
+// look finds out from time to time which harnesses there are, and whether there is a
+// new version of the bot.
+func (b *Bot) look(ctx context.Context) {
+	for i := 0; ctx.Err() == nil; i++ {
+		found := []Harness{}
+		if b.opt.Harnesses != nil {
+			found = append(found, b.opt.Harnesses()...)
+		}
+		newer := ""
+		if b.opt.Newest != nil && i%12 == 0 {
+			v, err := b.opt.Newest(ctx)
+			if err != nil {
+				slog.Warn("cannot ask for a new version", "err", err)
+			}
+			newer = v
+		}
+		_ = b.do(ctx, func() error {
+			b.harnesses = found
+			if newer != "" {
+				b.newer = newer
+			}
+			return nil
+		})
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Hour):
 		}
 	}
 }
@@ -433,6 +477,12 @@ func (b *Bot) everyMinute(now int64) {
 	}
 	b.dayAgo, _, _ = b.store.ProfitAt(b.mem.Mode, now-day)
 	b.weekAgo, _, _ = b.store.ProfitAt(b.mem.Mode, now-7*day)
+	// Once a day the agent tells the user how it goes.
+	if t := time.UnixMilli(now); b.mem.Harness != "" && t.Hour() >= 9 && b.mem.Reported != t.Format(time.DateOnly) {
+		if b.wake("Write the daily report.") {
+			b.mem.Reported = t.Format(time.DateOnly)
+		}
+	}
 	b.save()
 	if now/minute%(24*60) == 0 {
 		b.store.Thin(now)
@@ -530,7 +580,7 @@ func (b *Bot) watch(now int64) {
 		}
 		b.note(l, "bot", "alarm", a.Text)
 		if a.Key != "fast" && a.Key != "margin" && a.Key != "day" {
-			b.wake("An alarm of the bot went off: " + a.Text)
+			b.wake("The alarm \"" + a.Key + "\" went off.")
 		}
 	}
 	for k := range b.alarms {
