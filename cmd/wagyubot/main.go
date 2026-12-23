@@ -87,7 +87,7 @@ func init() {
 			"budget  dollars that the bot may use\nrisk    calm, steady or bold\nnews    attention to news: off, guard, balanced or fast\n" +
 				"With real money, a change that allows more risk asks first. Without a terminal it needs --yes.", (*cli).setCmd},
 		{"stop", "[--sell] [--yes]", "Take the orders down. With --sell, also sell everything.",
-			"Without --sell the HXMR and its hedge stay as they are, and the hedge is kept in balance.", (*cli).stopCmd},
+			"Without --sell the bot keeps the HXMR and its hedge, in balance, unless an alarm makes it sell them.", (*cli).stopCmd},
 		{"start", "[--yes]", "Trade again after a stop.", "", (*cli).startCmd},
 		{"clear", "[--yes]", "End the alarms that wait for you, after you have checked them.", "", (*cli).clearCmd},
 		{"live", "", "Trade with real money. It asks for each step.", "", (*cli).liveCmd},

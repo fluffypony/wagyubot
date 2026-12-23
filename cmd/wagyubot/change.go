@@ -208,6 +208,9 @@ func (c *cli) stopCmd(f *flag.FlagSet) func(context.Context, []string) error {
 		}
 		if *sell && s.Mode == bot.Live {
 			q := fmt.Sprintf("Sell %.3f HXMR (%s) and close the hedge, with real money?", s.Money.HXMR, usd(s.Money.HXMRUSD))
+			if !s.Money.Known {
+				q = "The bot has not read the account yet. Sell all its HXMR and close the hedge, with real money?"
+			}
 			if err := c.agree(ctx, *sure, q, "this sells the HXMR of the real account"); err != nil {
 				return err
 			}
@@ -217,13 +220,17 @@ func (c *cli) stopCmd(f *flag.FlagSet) func(context.Context, []string) error {
 		if err := cl.Stop(within, *sell); err != nil {
 			return err
 		}
-		if err := c.stopped(ctx, cl, *sell); err != nil {
+		s, err = c.stopped(ctx, cl, *sell)
+		if err != nil {
 			return err
 		}
-		if *sell {
+		switch {
+		case *sell:
 			c.say("Stopped. The bot now sells its HXMR and closes the hedge. To follow it, run: wagyubot status")
-		} else {
-			c.say("Stopped. The orders are down. The HXMR and its hedge stay as they are. To trade again, run: wagyubot start")
+		case s.Phase == bot.Leaving:
+			c.say("Stopped. But an alarm still makes the bot sell its HXMR and close the hedge. To follow it, run: wagyubot status")
+		default:
+			c.say("Stopped. The orders are down. The bot keeps the HXMR and its hedge, unless an alarm makes it sell them. To trade again, run: wagyubot start")
 		}
 		return nil
 	}
@@ -232,32 +239,34 @@ func (c *cli) stopCmd(f *flag.FlagSet) func(context.Context, []string) error {
 // downIn is how long a stop waits for the exchange to confirm it.
 var downIn = 20 * time.Second
 
-// stopped waits until the orders are down or, with sell, until the bot can sell. When
-// that takes too long or cannot be, it says what the user has to know.
-func (c *cli) stopped(ctx context.Context, cl *client.Client, sell bool) error {
+// stopped waits until the orders are down or, with sell, until the bot can sell. The
+// orders with which an alarm sells may stay. When that takes too long or cannot be, it
+// says what the user has to know.
+func (c *cli) stopped(ctx context.Context, cl *client.Client, sell bool) (*bot.State, error) {
 	begin, said := time.Now(), false
 	for {
 		s, err := cl.State(ctx)
 		if err != nil {
-			return fmt.Errorf("the bot has the order to stop, but it is unknown whether its orders are down: %w", err)
+			return nil, fmt.Errorf("the bot has the order to stop, but it is unknown whether its orders are down: %w", err)
 		}
+		down := !slices.ContainsFunc(s.Orders, func(o bot.Quote) bool { return !o.Exit })
 		dead := slices.ContainsFunc(s.Needs, func(n bot.Need) bool { return n.Kind == "account" })
 		switch late := time.Since(begin); {
 		case dead:
-			return errors.New("The bot has stopped. " + bot.Plain(s.Headline, 600))
-		case !s.Unsure && (sell && s.Phase != bot.Blind || !sell && len(s.Orders) == 0):
-			return nil
+			return nil, errors.New("The bot has stopped. " + bot.Plain(s.Headline, 600))
+		case !s.Unsure && (sell && s.Phase != bot.Blind || !sell && down):
+			return s, nil
 		case late > downIn && sell:
-			return errors.New("The bot has the order to sell, but it cannot trade right now. It sells as soon as it can. " + bot.Plain(s.Headline, 600) + " To follow it, run: wagyubot status")
+			return nil, errors.New("The bot has the order to sell, but it cannot trade right now. It sells as soon as it can. " + bot.Plain(s.Headline, 600) + " To follow it, run: wagyubot status")
 		case late > downIn:
-			return errors.New("The bot has stopped and places no new orders, but Hyperliquid has not confirmed that the old ones are down. It keeps trying. Look again with wagyubot status, or cancel them yourself at Hyperliquid")
+			return nil, errors.New("The bot has stopped and places no new orders, but Hyperliquid has not confirmed that the old ones are down. It keeps trying. Look again with wagyubot status, or cancel them yourself at Hyperliquid")
 		case late > 3*time.Second && !said:
 			c.line("Waiting for Hyperliquid to confirm it.")
 			said = true
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil, ctx.Err()
 		case <-time.After(300 * time.Millisecond):
 		}
 	}

@@ -132,10 +132,10 @@ func changes(old, c engine.Controls) string {
 
 // Stop takes the orders down until a person starts the bot again. With sell it also
 // sells the HXMR and closes the hedge; without it, the hedge stays and is kept in
-// balance.
+// balance. An alarm that sells still does so.
 func (b *Bot) Stop(ctx context.Context, sell bool) error {
 	return b.change(ctx, func() error {
-		kind, text := KindPause, "Stopped. The bot takes its orders down and places no new ones. The HXMR and its hedge stay as they are."
+		kind, text := KindPause, "Stopped. The bot takes its orders down and places no new ones. It keeps the HXMR and its hedge, unless an alarm makes it sell them."
 		if sell {
 			kind, text = KindSell, "Stopped. The bot sells its HXMR and closes the hedge."
 		}

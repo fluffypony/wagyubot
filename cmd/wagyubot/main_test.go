@@ -28,6 +28,7 @@ import (
 	"github.com/fluffypony/wagyubot/internal/mcp"
 	"github.com/fluffypony/wagyubot/internal/news"
 	"github.com/fluffypony/wagyubot/internal/service"
+	"github.com/fluffypony/wagyubot/internal/store"
 )
 
 // The test binary is also the program: started with this variable, it runs main
@@ -374,6 +375,68 @@ func TestAStopWaitsForTheExchange(t *testing.T) {
 	if out := w.must(failed, "stop"); !strings.Contains(out, "does not accept the bot's key") || !strings.Contains(out, "cancel them yourself") || w.orders() == 0 {
 		t.Fatalf("%d orders\n%s", w.orders(), out)
 	}
+}
+
+// A stop does not end what an alarm sells. The bot must not say that all stays, nor that
+// the exchange leaves the user's orders up.
+func TestAStopWhileAnAlarmSells(t *testing.T) {
+	w := newWorld(t)
+	t.Cleanup(func() { w.command(false, "", "service", "stop") })
+	w.x.See(wallet, func(a *fakehl.Account) { a.HXMR = 0.8 })
+	p := w.start()
+	w.until("paper orders", trading)
+	w.goLive()
+	w.until("live orders", func(s *bot.State) bool { return s.Mode == bot.Live && trading(s) })
+	w.must(done, "service", "stop")
+	_ = p.end(t)
+
+	// The key ends in twelve hours, so the bot sells.
+	db, err := store.Open(filepath.Join(w.dir, dbName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mem map[string]json.RawMessage
+	if _, err := db.Get("bot", &mem); err != nil {
+		t.Fatal(err)
+	}
+	mem["keyEnds"], _ = json.Marshal(time.Now().Add(12 * time.Hour).UnixMilli())
+	if err := errors.Join(db.Put("bot", mem), db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	w.x.SetStill(true) // nobody takes the offer
+	w.start()
+	w.until("the sale", func(s *bot.State) bool { return s.Phase == bot.Leaving && len(s.Orders) > 0 && s.Orders[0].Exit })
+	if out := w.must(done, "stop"); !strings.Contains(out, "an alarm still makes the bot sell its HXMR") {
+		t.Fatal(out)
+	}
+	out := strings.Join(strings.Fields(w.must(done, "status")), " ")
+	if !strings.Contains(out, "Selling the HXMR.") || !strings.Contains(out, "unless an alarm makes it sell them") {
+		t.Fatal(out)
+	}
+}
+
+// Before the bot has read its account it does not ask about an amount of zero.
+func TestSellingWhatIsNotKnown(t *testing.T) {
+	w := newWorld(t)
+	t.Cleanup(func() { w.command(false, "", "service", "stop") })
+	w.x.See(wallet, func(a *fakehl.Account) { a.HXMR = 0.8 })
+	p := w.start()
+	w.until("paper orders", trading)
+	w.goLive()
+	w.until("live orders", func(s *bot.State) bool { return s.Mode == bot.Live && trading(s) })
+	if _, out := w.command(true, "n\n", "stop", "--sell"); !strings.Contains(out, " HXMR ($") {
+		t.Fatal(out)
+	}
+	w.must(done, "service", "stop")
+	_ = p.end(t)
+
+	w.x.SetChaos(fakehl.Chaos{Break: 1})
+	w.start()
+	w.until("a bot that cannot read its account", func(s *bot.State) bool { return s.Mode == bot.Live && s.Market.Ready && !s.Money.Known })
+	if _, out := w.command(true, "n\n", "stop", "--sell"); !strings.Contains(out, "The bot has not read the account yet. Sell all its HXMR") {
+		t.Fatal(out)
+	}
+	w.x.SetChaos(fakehl.Chaos{})
 }
 
 // Once the user has ended the bot, no agent that looks at it may start it again, least

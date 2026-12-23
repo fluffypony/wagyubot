@@ -527,7 +527,7 @@ func (w *world) lift(from string) {
 }
 
 func (w *world) stop(sell bool) {
-	kind, text := bot.KindPause, "Stopped. The bot takes its orders down and places no new ones. The HXMR and its hedge stay as they are."
+	kind, text := bot.KindPause, "Stopped. The bot takes its orders down and places no new ones. It keeps the HXMR and its hedge, unless an alarm makes it sell them."
 	if sell {
 		kind, text = bot.KindSell, "Stopped. The bot sells its HXMR and closes the hedge."
 		w.hxmr, w.perp = 0, 0
