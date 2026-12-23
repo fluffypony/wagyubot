@@ -12,9 +12,12 @@ const MAKER = 4;
 const HEDGE = 4.5 + 1;
 // How a budget of $1,000 trades at steady risk, distances in swings.
 const CLIP = 150;
-const EDGE = 7;
+const EDGE = 3.5;
 const STEP = 3;
 const GIVE = 10;
+
+// How long the usual premium is remembered.
+const MEMORY = 6 * HOUR;
 
 const half = (dt, life) => 1 - 2 ** (-dt / life);
 
@@ -62,7 +65,7 @@ export class Market extends EventTarget {
     };
     const [day, hours] = await Promise.all([candles("5m", 24), candles("1m", 8)]);
     let slow = day[0].premium;
-    for (let i = 1; i < day.length; i++) slow += (day[i].premium - slow) * half(day[i].t - day[i - 1].t, 12 * HOUR);
+    for (let i = 1; i < day.length; i++) slow += (day[i].premium - slow) * half(day[i].t - day[i - 1].t, MEMORY);
     let fast = hours[0].premium;
     let variance = 0;
     for (let i = 1; i < hours.length; i++) {
@@ -146,7 +149,12 @@ export class Market extends EventTarget {
     };
     const premium = ((take(this.book.bids) + take(this.book.asks)) / 2 / this.#xmr - 1) * 1e4;
     const now = Date.now();
-    this.#fast = this.#fast === null ? premium : this.#fast + (premium - this.#fast) * half(now - this.#fastAt, 60_000);
+    const dt = now - this.#fastAt;
+    if (this.#fast === null) this.#fast = premium;
+    else {
+      if (this.swing) this.slow += (this.#fast - this.slow) * half(dt, MEMORY);
+      this.#fast += (premium - this.#fast) * half(dt, 60_000);
+    }
     this.#fastAt = now;
   }
 

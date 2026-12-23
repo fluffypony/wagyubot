@@ -185,7 +185,8 @@ h3 { font-size: 1.2rem; line-height: 1.25; letter-spacing: -0.01em; }
 .note { font-size: 1rem; }
 figcaption { margin-top: 0.9rem; font-size: 0.95rem; }
 .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem clamp(2rem, 4vw, 3.5rem); }
-.columns h3 { margin-bottom: 0.6rem; }
+.columns h3, .real h3 { margin-bottom: 0.6rem; }
+.real figure { margin: 1.6rem 0; }
 .link { color: var(--buy-text); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
 
 /* The book and one round trip */
@@ -255,10 +256,16 @@ figcaption { margin-top: 0.9rem; font-size: 0.95rem; }
 }
 .segments input:checked + span { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(11 18 32 / 0.08); }
 .segments input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
-.days, .ladder, .crowd { position: relative; font-variant-numeric: tabular-nums; }
+.days, .ladder, .crowd, .accounts { position: relative; font-variant-numeric: tabular-nums; }
 .days { height: 250px; }
-.days svg, .ladder svg, .crowd svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.days text, .ladder text, .crowd text { font: 500 13px var(--text); fill: var(--ink-2); }
+.accounts { height: 190px; }
+.days svg, .ladder svg, .crowd svg, .accounts svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.days text, .ladder text, .crowd text, .accounts text { font: 500 13px var(--text); fill: var(--ink-2); }
+.accounts .mine-text { fill: var(--ink); font-weight: 600; }
+.grid { stroke: var(--line); }
+.dot { fill: var(--ink); stroke: var(--paper); stroke-width: 2; pointer-events: none; }
+.dot.loss { fill: var(--bad); }
+.hit:hover + .dot { stroke: var(--ink); }
 .bar { fill: var(--ink); }
 .bar.loss { fill: var(--bad); }
 .bar.quiet { fill: var(--ink-3); opacity: 0.55; }

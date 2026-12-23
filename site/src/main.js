@@ -144,7 +144,7 @@ const RISK = {
 let risk = "steady";
 const day = (s) => new Date(`2026-${s}T00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const drawDays = columns($("#days"), () => results.days.map((d, i) => ({ d, v: results.risk[risk][i], tip: `${day(d)}: ${dollars(results.risk[risk][i])}` })), {
-  ticks: (max) => (max > 30 ? [20, 40] : max > 15 ? [10, 20] : [5, 10, 15]),
+  ticks: (max) => (max > 60 ? [30, 60] : max > 40 ? [20, 40] : [10, 20, 30]),
   label: (s, x, cx, _, h) => {
     const i = results.days.indexOf(x.d);
     const last = i === results.days.length - 1;
@@ -160,21 +160,67 @@ function showRisk() {
   $("#r-worst").textContent = dollars(v[0]);
   $("#r-losing").textContent = `${v.filter((x) => x < 0).length} of ${v.length}`;
   drawDays();
-  const t = $("#days + table, #days table");
-  if (t) t.replaceWith(daysTable());
 }
-const daysTable = () => table(["Day", "Calm", "Steady", "Bold"], results.days.map((d, i) => [day(d), ...["calm", "steady", "bold"].map((k) => dollars(results.risk[k][i]))]));
-$("#days-table").addEventListener("click", (e) => {
-  const t = $("#days").parentElement.querySelector("table");
-  if (t) t.remove();
-  else $("#days").after(daysTable());
-  e.target.textContent = t ? "Show as a table" : "Hide the table";
-});
+/** Lets a button show the numbers behind a figure. */
+function asTable(button, box, make) {
+  button.addEventListener("click", () => {
+    const t = box.parentElement.querySelector("table");
+    if (t) t.remove();
+    else box.after(make());
+    button.textContent = t ? "Show as a table" : "Hide the table";
+  });
+}
+asTable($("#days-table"), $("#days"), () => table(["Day", "Calm", "Steady", "Bold"], results.days.map((d, i) => [day(d), ...["calm", "steady", "bold"].map((k) => dollars(results.risk[k][i]))])));
 $("#risk").addEventListener("change", (e) => {
   risk = e.target.value;
   showRisk();
 });
 showRisk();
+
+/* Real accounts: one dot each, on a line from loss to profit */
+
+const signed = (x) => (x < 0 ? "\u2212" : "+") + Math.abs(x).toFixed(2) + "%";
+const ROWS = [
+  ["hedged", "Hedge every trade"],
+  ["open", "Hedge a part or nothing"],
+];
+const earned = (list) => `${list.filter(([v]) => v > 0).length} of ${list.length} earned`;
+const accountTip = document.createElement("div");
+accountTip.className = "tip";
+accountTip.hidden = true;
+$("#accounts").append(accountTip);
+figure($("#accounts"), (s, w, h) => {
+  const r = 7;
+  const [low, high] = [-1.6, 2.75];
+  const [left, right] = [r + 1, w - r - 1];
+  const x = (v) => left + ((Math.min(v, high + 0.25) - low) / (high + 0.25 - low)) * (right - left);
+  const foot = 24;
+  const tall = (h - foot) / ROWS.length;
+  for (const t of [-1, 0, 1, 2]) s.append(svg("line", { x1: x(t), x2: x(t), y1: 0, y2: h - foot, class: t ? "grid" : "fair" }), svg("text", { x: x(t), y: h - 4, "text-anchor": "middle" }, t ? `${t < 0 ? "\u2212" : "+"}${Math.abs(t)}%${w < 560 ? "" : " a day"}` : "0"));
+  for (const [i, [key, name]] of ROWS.entries()) {
+    const list = results.accounts[key];
+    const top = tall * i;
+    s.append(svg("text", { x: 0, y: top + 15, class: "mine-text halo" }, name), svg("text", { x: w, y: top + 15, "text-anchor": "end", class: "halo" }, earned(list)));
+    const placed = [];
+    for (const [v, size, days] of list) {
+      const cx = x(v);
+      const mid = top + 22 + (tall - 22) / 2;
+      const cy = [0, -1, 1, -2, 2].map((n) => mid + n * (r + 1.5)).find((y) => !placed.some(([a, b]) => Math.hypot(a - cx, b - y) < 2 * r + 2)) ?? mid;
+      placed.push([cx, cy]);
+      const dot = svg("circle", { cx, cy, r, class: "dot" + (v < 0 ? " loss" : "") });
+      const hit = svg("circle", { cx, cy, r: r + 5, class: "hit" });
+      hit.addEventListener("pointerenter", () => {
+        accountTip.textContent = `${signed(v)} a day, account of ${dollars(size, 0)}, ${days} days`;
+        accountTip.hidden = false;
+        accountTip.style.left = Math.min(Math.max(cx, 130), w - 130) + "px";
+        accountTip.style.top = cy - r + "px";
+      });
+      hit.addEventListener("pointerleave", () => (accountTip.hidden = true));
+      s.append(hit, dot);
+    }
+  }
+})();
+asTable($("#accounts-table"), $("#accounts"), () => table(["Account", "Average size", "Days", "Profit a day"], ROWS.flatMap(([key, name]) => results.accounts[key].map(([v, size, days]) => [name, dollars(size, 0), days, signed(v)]))));
 
 const short = (x) => "$" + (x >= 1000 ? x / 1000 + "k" : x);
 columns($("#crowd"), () => results.crowd.map(([all, v]) => ({ all, v })), {
@@ -182,7 +228,6 @@ columns($("#crowd"), () => results.crowd.map(([all, v]) => ({ all, v })), {
   label: (s, x, cx, y, h) => s.append(svg("text", { x: cx, y: y - 7, "text-anchor": "middle" }, dollars(x.v)), svg("text", { x: cx, y: h - 4, "text-anchor": "middle" }, short(x.all))),
 })();
 
-let swing = 0;
 const drawLadder = columns($("#ladder"), () => results.rungs.map(([edge, v]) => ({ edge, v })), {
   gap: 18,
   label: (s, x, cx, y, h) =>

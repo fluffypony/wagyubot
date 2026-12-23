@@ -110,14 +110,23 @@
         <div><dt>Days with a loss</dt><dd id="r-losing"></dd></div>
       </dl>
     </div>
+    <div class="real">
+      <h3>What real accounts earned</h3>
+      <p>Hyperliquid publishes the profit of every account. These 23 rest orders in HXMR and trade nothing but HXMR and Monero. All nine that hedge every trade, as WagyuBot does, made money: the median is 0.79% of the account a day. Of the 14 that hedge a part or nothing, six did.</p>
+      <figure>
+        <div id="accounts" class="accounts"></div>
+        <figcaption>Each dot is an account: its profit a day since its first HXMR trade, at most 30 days, as a share of its average size. We found them through 70% of all HXMR trades. <button type="button" class="link" id="accounts-table">Show as a table</button></figcaption>
+      </figure>
+      <p>It is getting harder. In the last week the median of the nine was 0.42% a day, and two of them lost money.</p>
+    </div>
     <div class="columns">
       <div>
         <h3>Why the real result will be lower</h3>
-        <p>A replay cannot show how other traders answer to a new competitor. We chose the settings after we had seen these days. For some days the record holds only a part of all trades. And no day in it was as bad as 20 November, when Wagyu's old Monero token was robbed.</p>
+        <p>The profit is falling. In the first two weeks of the replay the steady setting earned $26.78 a day, in the last two $9.97. A replay also cannot show how other traders answer to a new competitor, and we chose the settings after we had seen these days. For some days the record holds only a part of all trades. And no day in it was as bad as 20 November, when Wagyu's old Monero token was robbed.</p>
       </div>
       <div>
         <h3>The more bots, the less for each</h3>
-        <p>The market pays a few hundred dollars a day, and all bots share it. This is what $1,000 earned a day in the replay when all bots together used:</p>
+        <p>There is only so much to earn, and all bots share it. This is what $1,000 earned a day in the replay when all bots together used:</p>
         <div id="crowd" class="crowd"></div>
       </div>
     </div>
@@ -132,7 +141,7 @@
       <div>
         <dt>Wagyu cannot pay</dt>
         <dd>HXMR is a claim on Wagyu, which keeps the Monero. Wagyu has published no proof of its reserve. On 20 November 2026 a thief took its first token, XMR1, out of the issuer's wallet and sold it for $13.5 million; three quarters of that hit orders that were resting in the book.</dd>
-        <dd>The bot never holds more HXMR than the part of the budget you allow: 25, 40 or 60 percent. It watches the wallets that hold the unissued HXMR. When coins leave them for an unknown address, it sells: at most 3 percent below the usual price, and at any price once HXMR trades 5 percent below Monero. In November that sign came two and a half minutes before the first large sale.</dd>
+        <dd>The bot never holds more HXMR than the part of the budget you allow: 25, 40 or 60 percent. It watches the wallets that hold the unissued HXMR. When coins leave them for an unknown address, it sells: at most 3 percent below the fair price, and at any price once HXMR trades 5 percent below Monero. In November that sign came two and a half minutes before the first large sale.</dd>
       </div>
       <div>
         <dt>The premium turns</dt>
@@ -195,10 +204,10 @@
 <section class="wide part" id="tests">
   <h2>It tests itself all the time</h2>
   <div class="body">
-    <p class="big">A distance that paid last week may lose this week. So six copies of the bot trade with play money on the live market, each at another distance, and the real one uses the distance that pays.</p>
+    <p class="big">A distance that paid last week may lose this week. So seven copies of the bot trade with play money on the live market, each at another distance, and the real one uses the distance that pays.</p>
     <figure>
       <div id="ladder" class="ladder"></div>
-      <figcaption>Average result per day in the replay for each of the six distances, in dollars per $1,000. A swing is how much HXMR's premium usually moves in one minute.</figcaption>
+      <figcaption>Average result per day in the replay for each of the seven distances, in dollars per $1,000. A swing is how much HXMR's premium usually moves in one minute.</figcaption>
     </figure>
     <p>When no distance pays, the bot rests and only the copies go on. You see all of them on your dashboard.</p>
   </div>
@@ -243,7 +252,6 @@
     <li><a href="/guide">Guide</a></li>
     <li><a href="/install.md">For AI agents</a></li>
     <li><a href="https://app.wagyu.xyz/trade?market=XMR/USDC">HXMR on Wagyu</a></li>
-    <li><a href="https://app.hyperliquid.xyz/trade/HXMR/USDC">HXMR on Hyperliquid</a></li>
   </ul>
 </footer>
 
