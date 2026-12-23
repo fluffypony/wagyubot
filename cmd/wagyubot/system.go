@@ -357,6 +357,10 @@ func (c *cli) setupCmd(f *flag.FlagSet) func(context.Context, []string) error {
 
 		c.say("Setting up WagyuBot %s.", version)
 		c.line()
+		// This needs no bot, so a bot that does not start cannot keep it from being done.
+		if disconnect {
+			c.disconnectAgents(ctx)
+		}
 		installed, err := c.setupService(ctx, exe, x.NoService)
 		if err != nil {
 			return err
@@ -370,7 +374,6 @@ func (c *cli) setupCmd(f *flag.FlagSet) func(context.Context, []string) error {
 		var names []string
 		switch {
 		case disconnect:
-			c.disconnectAgents(ctx)
 			if s.Agent.Wakes != "" {
 				c.say("%s", c.warn("The bot is still set to start "+s.Agent.Wakes+" by itself, which needs the skill. To end that, run: wagyubot agent off"))
 			}
@@ -391,7 +394,7 @@ func (c *cli) setupCmd(f *flag.FlagSet) func(context.Context, []string) error {
 		}
 		c.numbered("Run wagyubot to open the dashboard. The bot trades with play money until you decide otherwise.",
 			agent, "Watch it for some days before you think about real money.")
-		if !installed && !x.NoService {
+		if !installed {
 			c.line()
 			c.say("%s", c.warn("The bot does not start by itself after a restart of this computer. Then run: wagyubot service start"))
 		}

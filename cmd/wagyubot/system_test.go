@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -191,7 +192,9 @@ func TestOptOut(t *testing.T) {
 	if ok, _ := service.Installed(); ok {
 		t.Fatal("the service is still there\n", out)
 	}
-	if _, ok := service.Running(w.dir); !ok || !strings.Contains(out, "removed") || !strings.Contains(out, "--no-service=false") {
+	said := strings.Join(strings.Fields(out), " ")
+	if _, ok := service.Running(w.dir); !ok || !strings.Contains(said, "removed") || !strings.Contains(said, "--no-service=false") ||
+		!strings.Contains(said, "does not start by itself after a restart") {
 		t.Fatal("the bot is down, or it does not say what happened\n", out)
 	}
 	if out := w.must(done, "service", "status"); !strings.Contains(out, "as you chose") {
@@ -211,11 +214,12 @@ func TestOptOut(t *testing.T) {
 	home := os.Getenv("HOME")
 	codex := filepath.Join(home, ".codex", "config.toml")
 	skillFile := filepath.Join(home, ".agents", "skills", "wagyubot-supervise", "SKILL.md")
-	for path, text := range map[string]string{
+	agent := map[string]string{
 		codex:     "model = \"x\"\n\n[mcp_servers.wagyubot]\ncommand = \"/somewhere/wagyubot\"\nargs = [\"mcp\"]\n",
 		skillFile: "---\nmetadata:\n  generator: wagyubot\n---\n",
 		filepath.Join(os.Getenv("PATH")[:strings.Index(os.Getenv("PATH"), ":")], "codex"): "#!/bin/sh\n",
-	} {
+	}
+	for path, text := range agent {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -230,6 +234,26 @@ func TestOptOut(t *testing.T) {
 	}
 	if _, err := os.Stat(skillFile); !os.IsNotExist(err) || !strings.Contains(out, "Codex: removed") {
 		t.Fatal("the skill stayed, or it does not say what happened\n", out)
+	}
+
+	// A bot that cannot start does not keep the agents from being left.
+	w.must(done, "service", "stop")
+	for path, text := range agent {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(w.port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	out = w.must(failed, "setup", "--no-agents")
+	if left, err = os.ReadFile(codex); err != nil || strings.Contains(string(left), "wagyubot") {
+		t.Fatalf("%v: %s\n%s", err, left, out)
 	}
 }
 
