@@ -41,9 +41,12 @@ func deleteLater(path string) error {
 	return cmd.Start()
 }
 
-// forgetPath takes the program's folder out of the user's PATH, where the installer
-// put it.
+// forgetPath takes the installer's folder out of the user's PATH. Any other folder was
+// put there by somebody else, and may hold more programs.
 func forgetPath(dir string) error {
+	if !strings.EqualFold(dir, filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "wagyubot")) {
+		return nil
+	}
 	k, err := registry.OpenKey(registry.CURRENT_USER, "Environment", registry.QUERY_VALUE|registry.SET_VALUE)
 	if err != nil {
 		return err
