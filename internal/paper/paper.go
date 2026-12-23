@@ -14,6 +14,7 @@
 package paper
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -54,6 +55,7 @@ type Account struct {
 	Drawn bool
 
 	books   map[string]*core.Book
+	taken   map[string]map[float64]float64 // by coin and price: what crossed took of a level
 	orders  []*order
 	funding float64 // current hourly rate of the XMR perp
 	oracle  float64
@@ -68,7 +70,8 @@ type Account struct {
 
 // New returns an account with some USDC.
 func New(usdc float64, fees core.Fees, latency int64) *Account {
-	return &Account{Bal: core.Balance{USDC: usdc}, Fees: fees, Latency: latency, Seen: latency, books: map[string]*core.Book{}}
+	return &Account{Bal: core.Balance{USDC: usdc}, Fees: fees, Latency: latency, Seen: latency,
+		books: map[string]*core.Book{}, taken: map[string]map[float64]float64{}}
 }
 
 // Saved is what must survive a restart. Open orders do not.
@@ -274,18 +277,40 @@ func (a *Account) shrink(coin string) {
 	}
 }
 
-// crossed fills orders that somebody would have met on the way to a better price.
+// crossed fills orders that somebody would have met on the way to a better price, our
+// best price first. The books go on showing what we took, because our orders are not
+// real, so we remember it for as long as they do.
 func (a *Account) crossed(coin string) []core.Event {
-	var out []core.Event
 	if a.Drawn {
 		return nil
 	}
 	b := a.books[coin]
-	for _, o := range slices.Clone(a.orders) {
-		if o.Coin != coin || !o.ready || b.Time < o.from || o.until != 0 && b.Time >= o.until {
-			continue
+	taken := map[float64]float64{}
+	for px, sz := range a.taken[coin] {
+		if shown := math.Max(b.SizeAt(core.Buy, px), b.SizeAt(core.Sell, px)); shown > 0 {
+			taken[px] = math.Min(sz, shown)
 		}
-		if _, sz := b.Take(o.Side, o.Sz, o.Px); sz > 0 {
+	}
+	a.taken[coin] = taken
+	var active []*order
+	for _, o := range a.orders {
+		if o.Coin == coin && o.ready && b.Time >= o.from && (o.until == 0 || b.Time < o.until) {
+			active = append(active, o)
+		}
+	}
+	slices.SortStableFunc(active, func(x, y *order) int { return cmp.Compare(y.Side.F()*y.Px, x.Side.F()*x.Px) })
+	var out []core.Event
+	for _, o := range active {
+		sz := 0.0
+		for _, l := range b.Side(-o.Side) {
+			if o.Side.F()*(l.Px-o.Px) > 1e-9 {
+				break
+			}
+			q := math.Min(l.Sz-taken[l.Px], o.Sz-sz)
+			taken[l.Px] += q
+			sz += q
+		}
+		if sz > 1e-12 {
 			out = append(out, a.hit(o, sz, b.Time+a.Seen)...)
 		}
 	}

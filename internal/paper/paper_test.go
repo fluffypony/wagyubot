@@ -236,6 +236,34 @@ func TestCrossedOrderIsFilled(t *testing.T) {
 	}
 }
 
+// One offer cannot fill two of our orders, nor the same order twice because the book
+// still shows it.
+func TestACrossingOfferCountsOnce(t *testing.T) {
+	a := setup()
+	a.Submit(2000, []core.Action{place("near", core.Buy, 100, 1), place("far", core.Buy, 99.9, 1)})
+	a.Handle(2900, core.TickEvent{})
+	at := int64(3000)
+	offer := func(sz float64) (got float64) {
+		at += 500
+		b := core.Book{Time: at, Bids: []core.Level{{Px: 98, Sz: 5}}, Asks: []core.Level{{Px: 99, Sz: sz}, {Px: 103, Sz: 9}}}
+		if sz == 0 {
+			b.Asks = b.Asks[1:]
+		}
+		_, got = fills(a.Handle(at+500, core.BookEvent{Coin: core.HXMR, Book: b}))
+		return got
+	}
+	for i, x := range []struct{ shown, want float64 }{
+		{0.3, 0.3}, {0.3, 0}, {0.5, 0.2}, {0.4, 0}, {0.6, 0.2}, {0, 0}, {0.3, 0.3}, {0.9, 0.6}, {1.5, 0.4},
+	} {
+		if got := offer(x.shown); math.Abs(got-x.want) > 1e-9 {
+			t.Fatalf("step %d, %.1f shown: bought %.2f, want %.2f", i, x.shown, got, x.want)
+		}
+	}
+	if n := len(a.Open()); n != 0 {
+		t.Fatalf("%d orders left after both were filled", n)
+	}
+}
+
 func TestPerpNeedsMargin(t *testing.T) {
 	a := New(100, core.BaseFees, lat)
 	a.Handle(1400, core.BookEvent{Coin: core.XMR, Book: core.Book{Time: 1000, Bids: []core.Level{{Px: 100, Sz: 50}}, Asks: []core.Level{{Px: 101, Sz: 50}}}})
