@@ -1,0 +1,10 @@
+// Sends www.wagyubot.com to wagyubot.com.
+// Deploy: npx wrangler deploy --config site/www/wrangler.jsonc
+{
+  "name": "wagyubot-www",
+  "main": "index.js",
+  "compatibility_date": "2026-12-23",
+  "routes": [{ "pattern": "www.wagyubot.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}

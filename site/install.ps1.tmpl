@@ -1,0 +1,83 @@
+# Installs WagyuBot __VERSION__ for you alone. It needs no administrator rights.
+#
+#   irm https://wagyubot.com/install.ps1 | iex
+#
+# It puts one program in %LOCALAPPDATA%\Programs\wagyubot, adds that folder to your
+# PATH, and runs "wagyubot setup". Run it again to upgrade.
+#
+#   $env:WAGYUBOT_NO_PATH = '1'  leaves your PATH alone.
+#   $env:WAGYUBOT_SITE           downloads from another place. The sums stay the same.
+
+# All of it is in a function: under "iex" a plain "exit" would close your window, and
+# a download that was cut off must run nothing.
+function Install-WagyuBot {
+    $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'
+    $version = '__VERSION__'
+    $site = 'https://wagyubot.com'
+    if ($env:WAGYUBOT_SITE) { $site = $env:WAGYUBOT_SITE }
+    # Old versions of PowerShell do not offer TLS 1.2 by themselves.
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
+
+    # The registry knows the real processor, also in an emulated PowerShell.
+    $machine = $env:PROCESSOR_ARCHITECTURE
+    $system = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -ErrorAction SilentlyContinue
+    if ($system) { $machine = $system.PROCESSOR_ARCHITECTURE }
+    switch ($machine) {
+        'AMD64' { $arch = 'amd64'; $want = '__SHA256_WINDOWS_AMD64__' }
+        'ARM64' { $arch = 'arm64'; $want = '__SHA256_WINDOWS_ARM64__' }
+        default { throw "WagyuBot needs a 64-bit Intel, AMD or ARM processor. This one is $machine." }
+    }
+    if (-not $env:LOCALAPPDATA) { throw 'LOCALAPPDATA is not set, so there is no folder to install to.' }
+
+    $dir = Join-Path $env:LOCALAPPDATA 'Programs\wagyubot'
+    $exe = Join-Path $dir 'wagyubot.exe'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $tmp = Join-Path $dir ('.download-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $tmp | Out-Null
+    try {
+        $name = "wagyubot-$version-windows-$arch.zip"
+        $zip = Join-Path $tmp $name
+        Write-Host "Downloading WagyuBot $version for windows-$arch."
+        try { Invoke-WebRequest -UseBasicParsing -Uri "$site/releases/$name" -OutFile $zip }
+        catch { throw "Cannot download $site/releases/$name. Check the connection and run this again. $($_.Exception.Message)" }
+        if ((Get-FileHash -Algorithm SHA256 -Path $zip).Hash -ne $want) {
+            throw 'The download is not the file that was released, so nothing was installed. Run this again.'
+        }
+        Expand-Archive -Path $zip -DestinationPath $tmp -Force
+
+        # A running program cannot be replaced, but it can be renamed.
+        if (Test-Path $exe) {
+            Remove-Item "$exe.old" -Force -ErrorAction SilentlyContinue
+            Move-Item -Path $exe -Destination "$exe.old" -Force
+        }
+        Move-Item -Path (Join-Path $tmp 'wagyubot.exe') -Destination $exe -Force
+        Remove-Item "$exe.old" -Force -ErrorAction SilentlyContinue
+    }
+    finally {
+        Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    }
+    Write-Host "Installed $exe."
+
+    if ($env:WAGYUBOT_NO_PATH -eq '1') {
+        Write-Host "Your PATH is as it was. Run WagyuBot as $exe."
+    }
+    elseif (Test-Path 'HKCU:\Environment') {
+        # Read without expanding, so that entries such as %USERPROFILE% stay.
+        $old = (Get-Item 'HKCU:\Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+        if (($old -split ';') -notcontains $dir) {
+            $new = (@($old.TrimEnd(';'), $dir) | Where-Object { $_ }) -join ';'
+            New-ItemProperty -Path 'HKCU:\Environment' -Name 'Path' -Value $new -PropertyType ExpandString -Force | Out-Null
+            # Setting any variable tells other programs that the environment changed.
+            [Environment]::SetEnvironmentVariable('WAGYUBOT_PATH_CHANGED', $null, 'User')
+            Write-Host "Added $dir to your PATH."
+        }
+        if (($env:Path -split ';') -notcontains $dir) { $env:Path = "$env:Path;$dir" }
+    }
+
+    & $exe setup
+    if ($LASTEXITCODE -ne 0) { throw "WagyuBot is installed, but its setup did not finish. Run: $exe setup" }
+    if (-not [Console]::IsOutputRedirected) { Write-Host "Run 'wagyubot' to open it." }
+}
+
+Install-WagyuBot

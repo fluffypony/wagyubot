@@ -1,0 +1,13 @@
+// The website is files only, so it costs nothing to serve and has nothing to break.
+// Deploy: npx wrangler deploy --config site/wrangler.jsonc --assets <folder from build.mjs>
+{
+  "name": "wagyubot",
+  "compatibility_date": "2026-12-23",
+  "routes": [{ "pattern": "wagyubot.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}

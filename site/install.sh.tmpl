@@ -1,0 +1,148 @@
+#!/bin/sh
+# Installs WagyuBot __VERSION__ for you alone. It needs no administrator rights.
+#
+#   curl -fsSL https://wagyubot.com/install.sh | sh
+#
+# It puts one program in ~/.local/bin, adds that folder to your PATH if it is not
+# there, and runs "wagyubot setup". Run it again to upgrade.
+#
+#   WAGYUBOT_NO_PATH=1  leaves your shell's start files alone.
+#   WAGYUBOT_SITE       downloads from another place. The sums below stay the same.
+
+set -eu
+
+say() { printf '%s\n' "$*"; }
+
+fail() {
+	printf '%s\n' "$*" >&2
+	exit 1
+}
+
+has() { command -v "$1" >/dev/null 2>&1; }
+
+# download <address> <file>
+download() {
+	if has curl; then
+		case $1 in
+		https://*) curl --proto '=https' --tlsv1.2 -fsSL -o "$2" "$1" ;;
+		*) curl -fsSL -o "$2" "$1" ;;
+		esac
+	else
+		wget -q -O "$2" "$1"
+	fi
+}
+
+checksum() {
+	if has sha256sum; then
+		sha256sum "$1"
+	elif has shasum; then
+		shasum -a 256 "$1"
+	else
+		openssl dgst -sha256 -r "$1"
+	fi
+}
+
+add_to_path() {
+	case ":$PATH:" in
+	*":$bin:"*) return 0 ;;
+	esac
+	# shellcheck disable=SC2016 # the line is for the shell that reads it later
+	line='export PATH="$HOME/.local/bin:$PATH" # added by WagyuBot'
+	if [ "${WAGYUBOT_NO_PATH:-}" = 1 ]; then
+		say "$bin is not on your PATH. Run WagyuBot as $bin/wagyubot."
+		return 0
+	fi
+	shell=${SHELL:-}
+	case ${shell##*/} in
+	zsh) start=${ZDOTDIR:-$HOME}/.zshrc ;;
+	bash)
+		start=$HOME/.bashrc
+		# A terminal on a Mac reads the login files, not .bashrc.
+		if [ "$os" = darwin ]; then
+			start=$HOME/.bash_profile
+			if [ ! -f "$start" ] && [ -f "$HOME/.profile" ]; then start=$HOME/.profile; fi
+		fi
+		;;
+	fish)
+		start=${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/wagyubot.fish
+		# shellcheck disable=SC2016
+		line='fish_add_path -g "$HOME/.local/bin" # added by WagyuBot'
+		;;
+	*) start=$HOME/.profile ;;
+	esac
+	if ! grep -qF "$line" "$start" 2>/dev/null; then
+		# A last line without an end would run into ours.
+		if [ -s "$start" ] && [ -n "$(tail -c 1 "$start")" ]; then line="
+$line"; fi
+		if mkdir -p "$(dirname "$start")" 2>/dev/null && { printf '%s\n' "$line" >>"$start"; } 2>/dev/null; then
+			say "Added $bin to your PATH in $start."
+		else
+			say "Cannot write to $start. Add $bin to your PATH yourself."
+			return 0
+		fi
+	fi
+	say "New terminals find the command wagyubot. In this one, use $bin/wagyubot."
+}
+
+# All of it is in functions, so that a download that was cut off runs nothing.
+main() {
+	version='__VERSION__'
+	site=${WAGYUBOT_SITE:-https://wagyubot.com}
+
+	[ -n "${HOME:-}" ] || fail "HOME is not set, so there is no folder to install to. Set it and run this again."
+	case $(uname -s) in
+	Darwin) os=darwin ;;
+	Linux) os=linux ;;
+	MINGW* | MSYS* | CYGWIN*) fail "On Windows, run this in PowerShell: irm $site/install.ps1 | iex" ;;
+	*) fail "WagyuBot runs on macOS, Linux and Windows, not on $(uname -s)." ;;
+	esac
+	case $(uname -m) in
+	x86_64 | amd64) arch=amd64 ;;
+	arm64 | aarch64) arch=arm64 ;;
+	*) fail "WagyuBot needs a 64-bit Intel, AMD or ARM processor. This one is $(uname -m)." ;;
+	esac
+	# Under Rosetta a Mac with Apple silicon says that it is an Intel Mac.
+	if [ "$os" = darwin ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then arch=arm64; fi
+
+	case $os-$arch in
+	darwin-arm64) want='__SHA256_DARWIN_ARM64__' ;;
+	darwin-amd64) want='__SHA256_DARWIN_AMD64__' ;;
+	linux-arm64) want='__SHA256_LINUX_ARM64__' ;;
+	linux-amd64) want='__SHA256_LINUX_AMD64__' ;;
+	esac
+
+	has curl || has wget || fail "This needs curl or wget to download. Install one of them and run it again."
+	has tar || fail "This needs tar to unpack. Install it and run this again."
+	has gzip || fail "This needs gzip to unpack. Install it and run this again."
+	has sha256sum || has shasum || has openssl || fail "This needs sha256sum, shasum or openssl to check the download. Install one of them and run it again."
+
+	bin=$HOME/.local/bin
+	mkdir -p "$bin" || fail "Cannot make $bin."
+	# In the same folder, so that the program takes its place in one step.
+	tmp=$(mktemp -d "$bin/.wagyubot.XXXXXX") || fail "Cannot write to $bin."
+	trap 'rm -rf "$tmp"' EXIT
+	trap 'exit 1' INT TERM HUP
+
+	name=wagyubot-$version-$os-$arch.tar.gz
+	say "Downloading WagyuBot $version for $os-$arch."
+	download "$site/releases/$name" "$tmp/$name" || fail "Cannot download $site/releases/$name. Check the connection and run this again."
+	got=$(checksum "$tmp/$name")
+	[ "${got%% *}" = "$want" ] || fail "The download is not the file that was released, so nothing was installed. Run this again."
+	tar -xzf "$tmp/$name" -C "$tmp" wagyubot || fail "Cannot unpack the download."
+	chmod 755 "$tmp/wagyubot"
+	mv -f "$tmp/wagyubot" "$bin/wagyubot" || fail "Cannot put the program in $bin."
+	rm -rf "$tmp"
+	say "Installed $bin/wagyubot."
+	add_to_path
+
+	# Without the input: under "curl | sh" that is this script.
+	"$bin/wagyubot" setup </dev/null || fail "WagyuBot is installed, but its setup did not finish. Run: $bin/wagyubot setup"
+	if [ -t 1 ]; then
+		case ":$PATH:" in
+		*":$bin:"*) say "Run 'wagyubot' to open it." ;;
+		*) say "Run '$bin/wagyubot' to open it." ;;
+		esac
+	fi
+}
+
+main "$@"

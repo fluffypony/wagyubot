@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WagyuBot: earn the spread on Monero</title>
+<meta name="description" content="WagyuBot rests orders on both sides of HXMR, Wagyu's Monero market on Hyperliquid, and hedges what it buys. Claude Code, Codex or another AI agent looks after it. It starts with play money.">
+<link rel="canonical" href="https://wagyubot.com/">
+<meta property="og:title" content="WagyuBot: earn the spread on Monero">
+<meta property="og:description" content="A market maker for HXMR, Wagyu's Monero market on Hyperliquid, that your own AI agent looks after. It starts with play money on live prices.">
+<meta property="og:image" content="https://wagyubot.com/card.png">
+<meta property="og:url" content="https://wagyubot.com/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#fbfcfd" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0e14" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/brand/mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/touch-icon.png">
+<link rel="preload" href="/brand/gabarito.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/brand/tokens.css">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/main.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="top wide">
+  <a class="name" href="/" aria-label="WagyuBot, home"><svg class="mark" aria-hidden="true"><use href="#mark"/></svg>WagyuBot</a>
+  <nav aria-label="Main">
+    <a href="#how">How it earns</a>
+    <a href="#results">Results</a>
+    <a href="#risks">Risks</a>
+    <a href="/guide">Guide</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="hero">
+  <canvas id="ink" aria-hidden="true"></canvas>
+  <div class="wide">
+    <h1>Earn the spread on Monero.</h1>
+    <p class="lead">WagyuBot buys HXMR, Wagyu's Monero on Hyperliquid, a little below its fair price and sells it a little above. It hedges what it holds, and your own AI agent looks after it. It starts with play money on live prices.</p>
+    <div class="install" id="install">
+      <div class="tabs" role="tablist" aria-label="How to install">
+        <button role="tab" id="tab-unix" aria-controls="cmd" aria-selected="true" data-cmd="curl -fsSL https://wagyubot.com/install.sh | sh">macOS, Linux</button>
+        <button role="tab" id="tab-win" aria-controls="cmd" aria-selected="false" tabindex="-1" data-cmd="irm https://wagyubot.com/install.ps1 | iex">Windows</button>
+        <button role="tab" id="tab-agent" aria-controls="cmd" aria-selected="false" tabindex="-1" data-cmd="Read https://wagyubot.com/install.md and install WagyuBot.">Ask your agent</button>
+      </div>
+      <div class="cmd" id="cmd" role="tabpanel" aria-labelledby="tab-unix">
+        <code id="cmd-text">curl -fsSL https://wagyubot.com/install.sh | sh</code>
+        <button class="copy" type="button" data-copy="#cmd-text"><span>Copy</span></button>
+      </div>
+      <p class="fine">Free, with no fee of its own. It works in Claude Code, Codex, OpenCode, Cursor and any other MCP client.</p>
+    </div>
+  </div>
+  <p class="ink-note" id="ink-note">Each ring is a real HXMR trade. Drag to comb the ink.</p>
+</section>
+
+<section class="live wide" aria-label="The market now">
+  <dl>
+    <div><dt>Last trade</dt><dd id="live-trade">&nbsp;</dd></div>
+    <div><dt>HXMR against Monero</dt><dd id="live-premium">&nbsp;</dd></div>
+    <div><dt>HXMR traded in 24 hours</dt><dd id="live-volume">&nbsp;</dd></div>
+    <div><dt>The bot would buy at</dt><dd id="live-bid">&nbsp;</dd></div>
+  </dl>
+</section>
+
+<section class="wide part" id="how">
+  <h2>How it earns</h2>
+  <div class="body">
+    <p class="big">HXMR should cost about as much as Monero. But when somebody sells a lot at once the price dips, and when somebody buys a lot it jumps. WagyuBot waits on both sides for these people.</p>
+    <div class="trip" id="trip" data-step="1">
+      <figure>
+        <div id="book" class="book" role="img" aria-label="The order book of HXMR around its fair price, with the places where the bot's orders would stand"></div>
+        <figcaption><span class="key buy">Buyers' orders</span><span class="key sell">Sellers' orders</span><span class="key ours">Where the bot would stand</span><span id="book-age" class="age"></span></figcaption>
+      </figure>
+      <ol class="steps">
+        <li><button type="button" data-step="1" aria-current="step"><b>Wait</b><span>One HXMR is worth <em id="t-fair">…</em> now: the price of Monero plus the usual premium. The bot rests its orders <em id="t-half">…</em> away from that.</span></button></li>
+        <li><button type="button" data-step="2"><b>Buy</b><span>Somebody in a hurry sells. The bot's order buys $150 of HXMR at <em id="t-buy">…</em>, below the fair price.</span></button></li>
+        <li><button type="button" data-step="3"><b>Hedge</b><span>About a second later the bot sells as much Monero short. From here on it does not matter where Monero goes.</span></button></li>
+        <li><button type="button" data-step="4"><b>Sell</b><span>Somebody else buys in a hurry. The bot sells at <em id="t-sell">…</em>, closes the short and keeps <em id="t-net">…</em> after <em id="t-fees">…</em> of fees.</span></button></li>
+      </ol>
+    </div>
+    <p class="note">These are the prices of this second, for a budget of $1,000. Not every round trip ends well: while the bot holds HXMR, its premium over Monero can fall. The results below include that.</p>
+  </div>
+</section>
+
+<section class="wide part" id="results">
+  <h2>29 days, replayed</h2>
+  <div class="body">
+    <p class="big">We ran the bot over the recorded trades of HXMR from 24 November to 22 December 2026. This is a test on old data. It is not a result with real money, and you should expect less.</p>
+    <div class="result">
+      <div class="controls">
+        <fieldset class="segments" id="risk">
+          <legend>Risk</legend>
+          <label><input type="radio" name="risk" value="calm"><span>Calm</span></label>
+          <label><input type="radio" name="risk" value="steady" checked><span>Steady</span></label>
+          <label><input type="radio" name="risk" value="bold"><span>Bold</span></label>
+        </fieldset>
+        <p id="risk-text"></p>
+      </div>
+      <figure>
+        <div id="days" class="days"></div>
+        <figcaption>Result of each day in dollars, with a budget of $1,000, after all fees and hedges. <button type="button" class="link" id="days-table">Show as a table</button></figcaption>
+      </figure>
+      <dl class="figures">
+        <div><dt>Average day</dt><dd id="r-mean"></dd></div>
+        <div><dt>Median day</dt><dd id="r-median"></dd></div>
+        <div><dt>Worst day</dt><dd id="r-worst"></dd></div>
+        <div><dt>Days with a loss</dt><dd id="r-losing"></dd></div>
+      </dl>
+    </div>
+    <div class="columns">
+      <div>
+        <h3>Why the real result will be lower</h3>
+        <p>A replay cannot show how other traders answer to a new competitor. We chose the settings after we had seen these days. For some days the record holds only a part of all trades. And no day in it was as bad as 20 November, when Wagyu's old Monero token was robbed.</p>
+      </div>
+      <div>
+        <h3>The more bots, the less for each</h3>
+        <p>The market pays a few hundred dollars a day, and all bots share it. This is what $1,000 earned a day in the replay when all bots together used:</p>
+        <div id="crowd" class="crowd"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="wide part" id="risks">
+  <h2>What can go wrong</h2>
+  <div class="body">
+    <p class="big">You can lose everything in the account that you give to the bot. These are the ways, and what it does about each.</p>
+    <dl class="risks">
+      <div>
+        <dt>Wagyu cannot pay</dt>
+        <dd>HXMR is a claim on Wagyu, which keeps the Monero. Wagyu has published no proof of its reserve. On 20 November 2026 a thief took its first token, XMR1, out of the issuer's wallet and sold it for $13.5 million; three quarters of that hit orders that were resting in the book.</dd>
+        <dd>The bot never holds more HXMR than the part of the budget you allow: 25, 40 or 60 percent. It watches the wallets that hold the unissued HXMR. When coins leave them for an unknown address, it sells: at most 3 percent below the usual price, and at any price once HXMR trades 5 percent below Monero. In November that sign came two and a half minutes before the first large sale.</dd>
+      </div>
+      <div>
+        <dt>The premium turns</dt>
+        <dd>The bot holds HXMR for minutes or hours. If the premium falls in that time, the sale brings less than the purchase cost.</dd>
+        <dd>It measures how much the premium usually moves in a minute and keeps its distance in that unit, so it stands further away when the market is nervous. After a loss of 1, 2 or 4 percent of the budget within a day, it buys no more until that loss is a day old. After 3, 6 or 12 percent it buys no more at all, and if that loss lasts half an hour, it sells and stops.</dd>
+      </div>
+      <div>
+        <dt>The hedge fails</dt>
+        <dd>A short in Monero loses when Monero rises. If it rises very fast, Hyperliquid can close the short by force.</dd>
+        <dd>The HXMR gains what the short loses, and both sit in one account. The bot buys no more when a rise of 35 percent would be enough for that. At 20 percent it sells its HXMR and closes the short itself.</dd>
+      </div>
+      <div>
+        <dt>Your computer sleeps</dt>
+        <dd>The bot runs on your machine. When that is off, resting orders stay in the book and nobody hedges them.</dd>
+        <dd>It keeps the computer awake while real money is at work, and takes its orders down before it stops. It cannot do that when the power fails. A small computer that is always on is the better home for it.</dd>
+      </div>
+      <div>
+        <dt>The bot has a fault</dt>
+        <dd>It is new software. We tested it on recorded data and with play money on live prices.</dd>
+        <dd>It starts with play money, and on the first day with real money it uses a quarter of the budget. Its key can trade but can never withdraw. Give it an account of its own and start small.</dd>
+      </div>
+    </dl>
+  </div>
+</section>
+
+<section class="wide part" id="agent">
+  <h2>What your agent does</h2>
+  <div class="body">
+    <p class="big">Fixed rules trade, in less than a second. A language model is too slow for that, and it can be fooled. But it can read. So your agent judges the news, looks into alarms, and tells you in plain words how it goes.</p>
+    <div class="columns rights">
+      <div>
+        <h3>Your agent can</h3>
+        <ul>
+          <li>see everything the bot sees and does</li>
+          <li>make it careful, stop its buying, or pause it, for at most eight hours a day</li>
+          <li>say that a news item is harmless, so that the bot goes on</li>
+          <li>write you a report, and call you when something is urgent</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Only you can</h3>
+        <ul>
+          <li>raise the budget or the risk</li>
+          <li>sell everything</li>
+          <li>trade with real money</li>
+          <li>clear an alarm that waits for a person</li>
+        </ul>
+      </div>
+    </div>
+    <p>The bot enforces this, whatever a web page told the model. A second copy of the bot trades with play money and ignores your agent and the news, so you see in dollars what they are worth.</p>
+    <div class="ways">
+      <div><h3>Ask</h3><p>In any session of your harness:</p><code>How is my WagyuBot doing?</code></div>
+      <div><h3>Let the bot call</h3><p>It starts your agent when an alarm or a news item needs a judgement, and once a day for a report:</p><code>wagyubot agent claude</code></div>
+      <div><h3>Keep a session on it</h3><p>In Claude Code or Codex:</p><code>/goal Look after my WagyuBot until 6 pm</code></div>
+      <div><h3>Look in from time to time</h3><p>In Claude Code, every half hour:</p><code>/loop 30m /wagyubot-supervise</code></div>
+    </div>
+  </div>
+</section>
+
+<section class="wide part" id="tests">
+  <h2>It tests itself all the time</h2>
+  <div class="body">
+    <p class="big">A distance that paid last week may lose this week. So six copies of the bot trade with play money on the live market, each at another distance, and the real one uses the distance that pays.</p>
+    <figure>
+      <div id="ladder" class="ladder"></div>
+      <figcaption>Average result per day in the replay for each of the six distances, in dollars per $1,000. A swing is how much HXMR's premium usually moves in one minute.</figcaption>
+    </figure>
+    <p>When no distance pays, the bot rests and only the copies go on. You see all of them on your dashboard.</p>
+  </div>
+</section>
+
+<section class="wide part" id="settings">
+  <h2>Three settings</h2>
+  <div class="body">
+    <dl class="settings">
+      <div><dt>Budget</dt><dd>How many dollars it may use, from $100 to $25,000.</dd></div>
+      <div><dt>Risk</dt><dd>Calm, steady or bold: how much HXMR it may hold, how large its orders are, and at which loss it stops.</dd></div>
+      <div><dt>Attention to news</dt><dd>Off, guard, balanced or fast: which sources can make the bot careful, and how quickly. News never makes it buy or sell. We looked at 18 events that moved Monero, and trading on them would not have paid.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="wide part" id="questions">
+  <h2>Questions</h2>
+  <div class="body qa">
+    <details><summary>What does it cost?</summary><p>WagyuBot is free and adds no fee. Hyperliquid takes 0.04% of each HXMR trade that the bot makes from a resting order, and 0.045% of each hedge. The results on this page are after these fees.</p></details>
+    <details><summary>What do I need to trade with real money?</summary><p>An account of its own at Hyperliquid with at least $100 in USDC, and a key for the bot, which you approve with your wallet. The dashboard leads you through it.</p></details>
+    <details><summary>Can it take my money?</summary><p>Its key can place and cancel orders. Hyperliquid does not let such a key withdraw or send anything. The key stays in a file on your computer that only you can read. A program that runs under your name could read it too, and so could an AI agent with a shell.</p></details>
+    <details><summary>Does it send data about me anywhere?</summary><p>No. It talks to Hyperliquid, to the public pages that it reads, and to this site to ask for a new version. This website sets no cookies and counts nobody. The live figures come to your browser straight from Hyperliquid.</p></details>
+    <details><summary>Which orders does it place?</summary><p>Post-only limit orders in HXMR/USDC, the market that you see on Wagyu's Pro page, and hedges in Hyperliquid's XMR perpetual. You can watch them there.</p></details>
+    <details><summary>How do I get rid of it?</summary><p>Stop it and let it sell, then run <code>wagyubot uninstall</code>. That removes the program, the background service and its entries in your AI tools.</p></details>
+  </div>
+</section>
+
+<section class="wide last">
+    <h2>Let it trade on paper tonight.</h2>
+    <div class="cmd">
+      <code id="cmd-last">curl -fsSL https://wagyubot.com/install.sh | sh</code>
+      <button class="copy" type="button" data-copy="#cmd-last"><span>Copy</span></button>
+    </div>
+    <p class="fine">It installs one file without administrator rights, starts it in the background, and adds itself to the AI tools it finds. <a href="/guide">Read the guide</a> or <a href="/install.sh">the script</a> first.</p>
+</section>
+</main>
+
+<footer class="wide">
+  <p>WagyuBot trades crypto assets, and you can lose all the money you give it. Nothing here is financial advice. Results of tests do not tell what will happen.</p>
+  <ul>
+    <li><a href="/guide">Guide</a></li>
+    <li><a href="/install.md">For AI agents</a></li>
+    <li><a href="https://app.wagyu.xyz/trade?market=XMR/USDC">HXMR on Wagyu</a></li>
+    <li><a href="https://app.hyperliquid.xyz/trade/HXMR/USDC">HXMR on Hyperliquid</a></li>
+  </ul>
+</footer>
+
+<svg width="0" height="0" class="defs" aria-hidden="true"><symbol id="mark" viewBox="0 0 64 64"><path fill="#0081ff" d="M4 4h6v7h6v6h6v5h8.500v10H21C10.500 32 4 25 4 14z"/><path fill="#f26822" d="M60 4h-6v7h-6v6h-6v5h-8.500v10H43c10.500 0 17-7 17-18z"/><path fill="currentColor" fill-rule="evenodd" d="M15 35.500h34v6.500c0 11.500-7 18.500-17 18.500S15 53.500 15 42zM24.300 40.300a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm15.400 0a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM28.400 51.600a1.900 1.900 0 1 0 0 3.800 1.900 1.900 0 0 0 0-3.800zm7.200 0a1.900 1.900 0 1 0 0 3.800 1.900 1.900 0 0 0 0-3.800z"/></symbol></svg>
+</body>
+</html>
