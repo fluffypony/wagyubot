@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -11,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fluffypony/wagyubot/internal/mcp"
 	"github.com/fluffypony/wagyubot/internal/service"
 	"github.com/fluffypony/wagyubot/internal/store"
 )
@@ -291,6 +295,24 @@ func TestUninstallAfterAFailedCancel(t *testing.T) {
 	}
 	if !service.Serves(w.dir) {
 		t.Fatal("the service was removed")
+	}
+}
+
+// An agent's open session still has the bot's tools after an uninstall. Where the program
+// stays, they must not bring the bot back.
+func TestNoAgentUndoesAnUninstall(t *testing.T) {
+	w := newWorld(t)
+	w.manager()
+	w.must(done, "start")
+	if out := w.must(failed, "uninstall"); !strings.Contains(out, "Not removed: the program") {
+		t.Fatal(out)
+	}
+	c := &cli{dir: w.dir, port: w.port, out: io.Discard, errs: io.Discard}
+	if _, _, err := c.up(context.Background(), false); !errors.Is(err, mcp.ErrEnded) {
+		t.Fatal(err)
+	}
+	if pid, ok := service.Running(w.dir); ok {
+		t.Fatal("the bot runs again as", pid)
 	}
 }
 

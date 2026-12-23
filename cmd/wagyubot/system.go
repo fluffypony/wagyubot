@@ -238,6 +238,16 @@ func (c *cli) halt(ctx context.Context) (left, err error) {
 	return nil, nil
 }
 
+// end stops the bot because the user wants it gone, so that no agent starts it again.
+func (c *cli) end(ctx context.Context) (left, err error) {
+	c.ended(true) // before it ends, or an agent that looks now would start it again
+	left, err = c.halt(ctx)
+	if _, still := service.Running(c.dir); still {
+		c.ended(false)
+	}
+	return left, err
+}
+
 // haltToStart stops a bot that is started again right after. The new start takes
 // down what could not be taken down, so that is only said and nothing ends here.
 func (c *cli) haltToStart(ctx context.Context) error {
@@ -273,11 +283,7 @@ func (c *cli) serviceCmd(*flag.FlagSet) func(context.Context, []string) error {
 		what := args[0]
 		if what == "stop" {
 			_, was := service.Running(c.dir)
-			c.ended(true) // before it ends, or an agent that looks now would start it again
-			left, err := c.halt(ctx)
-			if _, still := service.Running(c.dir); still {
-				c.ended(false)
-			}
+			left, err := c.end(ctx)
 			if err := errors.Join(err, left); err != nil {
 				return err
 			}
@@ -709,7 +715,7 @@ func (c *cli) uninstallCmd(f *flag.FlagSet) func(context.Context, []string) erro
 		if err != nil {
 			return err
 		}
-		out, err := c.halt(ctx)
+		out, err := c.end(ctx)
 		if err != nil {
 			c.say("%s", c.warn(sentence(err.Error())))
 			if _, ok := service.Running(c.dir); ok {
