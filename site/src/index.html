@@ -107,8 +107,12 @@
         <div><dt>Average day</dt><dd id="r-mean"></dd></div>
         <div><dt>Median day</dt><dd id="r-median"></dd></div>
         <div><dt>Worst day</dt><dd id="r-worst"></dd></div>
-        <div><dt>Days with a loss</dt><dd id="r-losing"></dd></div>
+        <div><dt>Largest fall</dt><dd id="r-fall"></dd></div>
       </dl>
+    </div>
+    <div class="event">
+      <h3>The fall on 26 November</h3>
+      <p>After about $700,000 of HXMR was sold off in two waves during the afternoon of 26 November, the order book became empty. Within five minutes, the price of HXMR fell from about $430 to $250 while Monero didn't, and after ten more minutes it had recovered. The bot was holding as much HXMR as it could, and at the lowest point the steady account was $121 below its high point, with a budget of $1,000. For the calm setting, it was $76 and for the bold one, $184. The bot stopped buying until the price recovered, and at the end of the day, the steady account was up $18.50 for that day. Had the price of HXMR not recovered, it would have taken a loss as the bot sells if a loss like that lasts for half an hour.</p>
     </div>
     <div class="real">
       <h3>What real accounts earned</h3>
@@ -122,7 +126,7 @@
     <div class="columns">
       <div>
         <h3>Why the real result will be lower</h3>
-        <p>Over time, the returns are decreasing: in the first half of the backtest, the steady setting earned $26.78 per day, while in the second half it earned $9.97. In addition, the backtest does not capture the reaction of other traders to a new player, and we picked the parameters knowing this historical data. Also, the data for some of the days is incomplete. Finally, none of these days was as rough as 20 November, when Wagyu's previous Monero token was stolen.</p>
+        <p>The returns are decreasing: the steady setting made $26.78 a day during the first two weeks of our backtest but only $8.93 a day in the final two weeks. Our backtest also sees the trades without the order book, and thus assumes that our orders get priority. On 1 December, the one day when we have the full order book, this hardly mattered, but if there had been $2,000 of other people's orders ahead of each of ours, we would have made $8.23 per day instead of $17.53 in those 29 days. The backtest also doesn't take into account how other traders might respond to a new entrant, and we chose our parameters knowing this data (which is missing some information on some days). Finally, the backtest starts four days after Wagyu's earlier Monero token was stolen, meaning that there is no day like that in it.</p>
       </div>
       <div>
         <h3>More bots earn less each</h3>

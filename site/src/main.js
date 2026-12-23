@@ -104,7 +104,7 @@ function columns(box, items, { ticks = [], gap = 3, label, format = dollars, low
       });
       hit.addEventListener("pointerleave", () => (tip.hidden = true));
       s.append(hit, svg("path", { d, class: "bar" + (x.v < 0 ? " loss" : "") + (x.quiet ? " quiet" : ""), "pointer-events": "none" }));
-      if (label) label(s, x, cx, from, h);
+      if (label) label(s, x, cx, from, h, w);
     }
     s.append(svg("line", { x1: left, x2: w, y1: y(0), y2: y(0), class: "axis" }));
   });
@@ -132,20 +132,20 @@ let risk = "steady";
 const day = (s) => new Date(`2026-${s}T00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const drawDays = columns($("#days"), () => results.days.map((d, i) => ({ d, v: results.risk[risk][i], tip: `${day(d)}: ${dollars(results.risk[risk][i])}` })), {
   ticks: (max) => (max > 60 ? [30, 60] : max > 40 ? [20, 40] : [10, 20, 30]),
-  label: (s, x, cx, _, h) => {
+  label: (s, x, cx, _, h, w) => {
     const i = results.days.indexOf(x.d);
     const last = i === results.days.length - 1;
-    if (i % 7 === 0) s.append(svg("text", { x: last ? cx + 12 : cx, y: h - 4, "text-anchor": last ? "end" : "middle" }, day(x.d)));
+    if (i % 7 === 0) s.append(svg("text", { x: last ? w : cx, y: h - 4, "text-anchor": last ? "end" : "middle" }, day(x.d)));
   },
 });
 function showRisk() {
   const v = [...results.risk[risk]].sort((a, b) => a - b);
   const r = RISK[risk];
-  $("#risk-text").textContent = `Holds up to $${r.hold} of HXMR. Buys no more after a loss of $${r.day} within a day, and sells and stops after a loss of $${r.all}.`;
+  $("#risk-text").textContent = `Holds up to $${r.hold} of HXMR. Buys no more after a loss of $${r.day} within a day or $${r.all} in total, and sells and stops if the second lasts for half an hour.`;
   $("#r-mean").textContent = dollars(v.reduce((a, b) => a + b) / v.length);
   $("#r-median").textContent = dollars(v[v.length >> 1]);
   $("#r-worst").textContent = dollars(v[0]);
-  $("#r-losing").textContent = `${v.filter((x) => x < 0).length} of ${v.length}`;
+  $("#r-fall").textContent = dollars(results.fall[risk], 0);
   drawDays();
 }
 /** Lets a button show the numbers behind a figure. */
