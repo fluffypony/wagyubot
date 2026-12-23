@@ -13,14 +13,26 @@ const PARTS = [
 
 export function balance() {
   return (state) => {
+    const { known, cap, hxmrUsd } = state.money;
+    if (!known) return unread();
     bars(state.money);
     holdings(state.money, state.mode, state.market.xmr);
     meters(state.money);
     // What it holds now can be more than it may buy: after a lower budget, or a stop.
-    const { cap, hxmrUsd } = state.money;
     const over = hxmrUsd >= cap + 1 ? " That is what it holds now, more than it may buy." : "";
     text($("worst"), `If HXMR became worthless, you would lose up to ${round(Math.max(cap, hxmrUsd))}.${over}`);
   };
+}
+
+// Before the bot has read the prices and the account, zeros would be wrong.
+function unread() {
+  for (const id of ["parts", "meters"]) if (changed(id, null)) $(id).replaceChildren(h("p", { class: "quiet" }, "Not known yet."));
+  hold(["USDC", "HXMR", "Hedge"].map((name) => [name, "\u2013"]));
+  text($("worst"), "");
+}
+
+function hold(rows) {
+  if (changed("holdings", rows)) $("holdings").replaceChildren(...rows.map(([name, value]) => h("div", null, h("dt", null, name), h("dd", null, value))));
 }
 
 function bars(m) {
@@ -61,8 +73,7 @@ function holdings(m, mode, xmr) {
   // Behind a hedge too small to trade stands all the margin, and the figure says nothing.
   if (Math.abs(m.perp) * xmr >= 10 && m.room > 0) rows.push(["Hedge closes by force if Monero", `${m.perp < 0 ? "rises" : "falls"} ${Math.round(m.room * 100)}%`]);
   if (mode === "live" && m.account) rows.push(["Account", `${m.account.slice(0, 6)}\u2026${m.account.slice(-4)}`]);
-  if (!changed("holdings", rows)) return;
-  $("holdings").replaceChildren(...rows.map(([name, value]) => h("div", null, h("dt", null, name), h("dd", null, value))));
+  hold(rows);
 }
 
 // What really happens at each limit is in internal/risk; say exactly that.

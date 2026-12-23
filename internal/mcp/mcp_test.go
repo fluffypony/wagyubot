@@ -206,8 +206,23 @@ func TestStartsTheBot(t *testing.T) {
 	o.Port, o.Start = 1, func(context.Context) error { return errors.New("no service manager") }
 	r.c = connect(t, o, "x")
 	r.refused("status", nil, "no service manager")
+	o.Start = func(context.Context) error { return ErrEnded }
+	r.c = connect(t, o, "x")
+	if text, failed := r.call("status", nil); !failed || !strings.Contains(text, "Leave it like that") || strings.Contains(text, "Start it with") {
+		t.Error(failed, text)
+	}
 	r.c = connect(t, Options{Dir: t.TempDir(), Port: 1}, "x")
 	r.refused("status", nil, "WagyuBot is not running")
+}
+
+func TestStatusOfAStart(t *testing.T) {
+	s := &bot.State{Phase: bot.Starting, Headline: "Getting ready.", Mode: bot.Live, Unsure: true, Money: bot.Money{Budget: 250, Cap: 100}, Controls: engine.Controls{Budget: 1000, Risk: "calm", News: "off"}}
+	for about, want := range map[string]string{"": "which ones rest there", "orders": "no prices yet", "profit": "not known"} {
+		text, err := (&server{}).status(ctx, call{s: s}, statusIn{About: about})
+		if err != nil || !strings.Contains(text, want) || strings.Contains(text, "$0") || strings.Contains(text, "Jan 1") {
+			t.Errorf("%q: %v\n%s", about, err, text)
+		}
+	}
 }
 
 func TestStatus(t *testing.T) {

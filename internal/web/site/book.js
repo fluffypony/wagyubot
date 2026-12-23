@@ -159,7 +159,8 @@ export function book() {
   function say(state) {
     const has = (s) => state.orders.some((o) => o.side === s);
     let words = "1 bps is a hundredth of a percent. ";
-    if (!state.orders.length) words = `The bot has no orders in the market right now. ${words}`;
+    if (state.unsure) words = `Hyperliquid has not confirmed yet which of the bot's orders are in the market. ${words}`;
+    else if (!state.orders.length) words = `The bot has no orders in the market right now. ${words}`;
     else if (!has("sell")) words = `No sell order yet: the bot has no HXMR to sell. ${words}`;
     else if (!has("buy")) words = `No buy order: the bot holds as much HXMR as it may, or something holds it back. ${words}`;
     note.textContent = words + "Earnings are estimates for a fill that is hedged and sold at the fair price, after fees.";
@@ -188,7 +189,7 @@ export function book() {
     say(state);
     // At most once a second, and not while somebody reads a value off it.
     if (Date.now() - drawn < 900 || reading) return;
-    if (!changed("book", [state.phase, m.fair.toFixed(2), m.bids, m.asks, orders.map((o) => [o.side, o.px, o.sz])])) return;
+    if (!changed("book", [state.phase, state.unsure, m.fair.toFixed(2), m.bids, m.asks, orders.map((o) => [o.side, o.px, o.sz])])) return;
     drawn = Date.now();
     last = state;
     draw(state);
@@ -197,7 +198,7 @@ export function book() {
 
 function describe(state, away) {
   const orders = state.orders.map((o) => `${o.side} ${round(o.usd)} at ${bps(Math.abs(away(o.px)))} ${away(o.px) < 0 ? "below" : "above"}`);
-  return `Order book around the fair price of ${money(state.market.fair)}. ` + (orders.length ? `Your orders: ${orders.join("; ")}.` : "You have no orders.") + " The table below has all numbers.";
+  return `Order book around the fair price of ${money(state.market.fair)}. ` + (orders.length ? `Your orders: ${orders.join("; ")}.` : state.unsure ? "Your orders are not known right now." : "You have no orders.") + " The table below has all numbers.";
 }
 
 // A scale that grows at once and shrinks only after a while, so that it does not jump.

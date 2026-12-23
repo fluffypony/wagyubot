@@ -31,18 +31,20 @@ export function hero(live) {
       said = situation;
       text($("announce"), `${word}. ${state.headline}`);
     }
-    figure($("profit"), m.profit);
-    text($("profit-label"), `${m.profit <= -0.005 ? "Loss" : "Profit"} since ${date(state.since)}, after all fees`);
-    figure($("day"), m.day);
-    figure($("week"), m.week);
-    text($("equity"), money(m.equity));
+    figure($("profit"), m, m.profit);
+    text($("profit-label"), m.known ? `${m.profit <= -0.005 ? "Loss" : "Profit"} since ${date(state.since)}, after all fees` : "Profit: not known until the bot has read the prices and the account");
+    figure($("day"), m, m.day);
+    figure($("week"), m, m.week);
+    text($("equity"), m.known ? money(m.equity) : NONE);
     note(state, live);
   };
 }
 
-function figure(el, value) {
-  text(el, signed(value));
-  el.classList.toggle("loss", tone(value) === "loss");
+const NONE = "\u2013"; // where a zero would be wrong
+
+function figure(el, m, value) {
+  text(el, m.known ? signed(value) : NONE);
+  el.classList.toggle("loss", m.known && tone(value) === "loss");
 }
 
 // What a reader should know beside the figures: play money, or a first day.

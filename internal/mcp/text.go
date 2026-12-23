@@ -4,6 +4,7 @@ package mcp
 // dashboard uses.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -121,6 +122,9 @@ func mode(st *bot.State) string {
 	return "Paper money (play money on live data)"
 }
 
+// unknown stands where the figures of the account would be 0.
+const unknown = "Profit and holdings: not known until the bot has read the prices and the account."
+
 func overview(b *strings.Builder, st *bot.State) {
 	m := st.Money
 	// The headline may end with which money it is, which the line says first.
@@ -129,17 +133,23 @@ func overview(b *strings.Builder, st *bot.State) {
 	for _, n := range st.Needs {
 		line(b, "Needs the user: %s", n.Text)
 	}
-	line(b, "Profit after fees: %s since %s; last 24 h %s, last 7 d %s. Equity %s.", gain(m.Profit), when(st.Since), gain(m.Day), gain(m.Week), usd(m.Equity))
-	line(b, "Holds: %s USDC, %.3g HXMR (%s), hedge %.3g XMR. Exposed to the Monero price: %s.", usd(m.USDC), m.HXMR, usd(m.HXMRUSD), m.Perp, usd(m.Bare))
-	line(b, "Loss limits: %s of %s today, %s of %s in total. Most HXMR it may hold: %s.", usd(m.DayLoss), usd(m.DayLossMax), usd(m.TotalLoss), usd(m.TotalLossMax), usd(m.Cap))
+	if m.Known {
+		line(b, "Profit after fees: %s since %s; last 24 h %s, last 7 d %s. Equity %s.", gain(m.Profit), when(st.Since), gain(m.Day), gain(m.Week), usd(m.Equity))
+		line(b, "Holds: %s USDC, %.3g HXMR (%s), hedge %.3g XMR. Exposed to the Monero price: %s.", usd(m.USDC), m.HXMR, usd(m.HXMRUSD), m.Perp, usd(m.Bare))
+		line(b, "Loss limits: %s of %s today, %s of %s in total. Most HXMR it may hold: %s.", usd(m.DayLoss), usd(m.DayLossMax), usd(m.TotalLoss), usd(m.TotalLossMax), usd(m.Cap))
+	} else {
+		line(b, "%s", unknown)
+	}
+	var o []string
+	for _, q := range st.Orders {
+		o = append(o, fmt.Sprintf("%s %s at %.0f bps from fair", q.Side, usd(q.USD), q.Away))
+	}
 	switch {
-	case len(st.Orders) == 0:
+	case st.Unsure:
+		line(b, "Orders: Hyperliquid has not confirmed yet which ones rest there. Known: %s.", cmp.Or(strings.Join(o, "; "), "none"))
+	case len(o) == 0:
 		line(b, "Orders: none.")
 	default:
-		var o []string
-		for _, q := range st.Orders {
-			o = append(o, fmt.Sprintf("%s %s at %.0f bps from fair", q.Side, usd(q.USD), q.Away))
-		}
 		line(b, "Orders: %s.", strings.Join(o, "; "))
 	}
 	limits(b, st)
@@ -183,8 +193,15 @@ func limits(b *strings.Builder, st *bot.State) {
 
 func orders(b *strings.Builder, st *bot.State) {
 	m := st.Market
+	if m.Fair == 0 {
+		line(b, "The bot has no prices yet. %s", st.Headline)
+		return
+	}
 	line(b, "Fair price %.2f. Premium over Monero %.0f bps, usually %.0f.", m.Fair, m.Premium, m.Usual)
-	if len(st.Orders) == 0 {
+	switch {
+	case st.Unsure:
+		line(b, "Hyperliquid has not confirmed yet which orders rest there. %s", st.Headline)
+	case len(st.Orders) == 0:
 		line(b, "No orders. %s", st.Headline)
 	}
 	for _, q := range st.Orders {
@@ -195,11 +212,17 @@ func orders(b *strings.Builder, st *bot.State) {
 		line(b, "%s %.4g HXMR at %.2f (%s), %.0f bps from fair, earns %s if it fills and the premium returns%s", q.Side, q.Sz, q.Px, usd(q.USD), q.Away, gain(q.Earns), kind)
 	}
 	line(b, "Best prices of others: bid %.2f, ask %.2f.", m.Bid, m.Ask)
-	line(b, "Order changes that the exchange still allows: %d.", st.Money.Actions)
+	if st.Money.Known {
+		line(b, "Order changes that the exchange still allows: %d.", st.Money.Actions)
+	}
 }
 
 func profit(b *strings.Builder, st *bot.State) {
 	m, p := st.Money, st.Money.Parts
+	if !m.Known {
+		line(b, "%s", unknown)
+		return
+	}
 	line(b, "Profit after fees since %s: %s. Last 24 h %s, last 7 d %s.", when(st.Since), gain(m.Profit), gain(m.Day), gain(m.Week))
 	line(b, "Where it came from (the parts add up to the profit):")
 	line(b, "- bought below and sold above the fair price: %s", gain(p.Capture))
@@ -214,7 +237,7 @@ func profit(b *strings.Builder, st *bot.State) {
 }
 
 func ladder(b *strings.Builder, st *bot.State) {
-	line(b, "Seven paper accounts trade at seven distances from the fair price; the bot uses the one that pays best.")
+	line(b, "Seven paper accounts trade at seven distances from the fair price. The bot moves towards the one that pays best, one step at a time and only when it is clearly better.")
 	for i, r := range st.Ladder.Rungs {
 		used := ""
 		if i == st.Ladder.At && !st.Ladder.Rest {
@@ -307,10 +330,13 @@ func (s *server) history(ctx context.Context, x call, in historyIn) (string, err
 	var b strings.Builder
 	line(&b, "%s, the last %d hours.", mode(st), hours)
 	if i := slices.IndexFunc(points, func(p store.Point) bool { return p.Time >= since }); i >= 0 {
-		first := points[i]
-		change := st.Money.Profit - first.Profit
-		line(&b, "Profit after fees since %s: %s (now %s since the start).", when(first.Time), gain(change), gain(st.Money.Profit))
-		last := points[len(points)-1]
+		first, last := points[i], points[len(points)-1]
+		profit := last.Profit
+		if st.Money.Known {
+			profit = st.Money.Profit
+		}
+		change := profit - first.Profit
+		line(&b, "Profit after fees since %s: %s (now %s since the start).", when(first.Time), gain(change), gain(profit))
 		if worth := (last.Profit - last.Alone) - (first.Profit - first.Alone); math.Abs(worth) >= 0.005 {
 			line(&b, "Agent and news were worth %s in that time.", gain(worth))
 		}
