@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -165,37 +166,60 @@ func (c *cli) mcpCmd(*flag.FlagSet) func(context.Context, []string) error {
 	}
 }
 
-// halt stops the bot of this folder, service or not, and tells the user when its
-// orders could not be taken down.
-func (c *cli) halt(ctx context.Context) error {
-	begin := time.Now().UnixMilli()
+// halt stops the bot of this folder, service or not. err means that it could not be
+// stopped. left means that it has ended, and says why its orders may still be out.
+func (c *cli) halt(ctx context.Context) (left, err error) {
+	// The newest entry before the stop. Its number, not the time: the journal is on
+	// the exchange's clock.
+	last, unread := c.journal(ctx, 0, store.Info, 1)
 	if service.Serves(c.dir) {
 		if err := service.Stop(); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if err := service.Halt(c.dir); err != nil {
-		return err
+		return nil, err
 	}
+	var after int64
+	if len(last) > 0 {
+		after = last[0].ID
+	}
+	var urgent []store.Entry
+	if unread == nil {
+		urgent, unread = c.journal(ctx, after, store.Urgent, 1)
+	}
+	switch {
+	case unread != nil:
+		return fmt.Errorf("the journal cannot be read, so it is unknown whether the orders are down: %w", unread), nil
+	case len(urgent) > 0:
+		return errors.New(bot.Plain(urgent[0].Text, 600)), nil
+	}
+	return nil, nil
+}
+
+// haltToStart stops a bot that is started again right after. The new start takes
+// down what could not be taken down, so that is only said and nothing ends here.
+func (c *cli) haltToStart(ctx context.Context) error {
+	left, err := c.halt(ctx)
+	if left != nil {
+		c.say("%s", c.warn(sentence(left.Error())))
+	}
+	return err
+}
+
+// journal reads the newest entries after a number, also when the bot does not run.
+func (c *cli) journal(ctx context.Context, after int64, least store.Level, n int) ([]store.Entry, error) {
 	db := filepath.Join(c.dir, dbName)
-	if _, err := os.Stat(db); err != nil {
-		return nil
+	if _, err := os.Stat(db); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
 	}
 	s, err := store.Open(db)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer s.Close()
-	urgent, err := s.Journal(ctx, 0, store.Urgent, 5)
-	if err != nil {
-		return err
-	}
-	for _, e := range urgent {
-		if e.Time >= begin {
-			return errors.New(bot.Plain(e.Text, 600))
-		}
-	}
-	return nil
+	// Ctrl+C must not turn a stop into one that nobody can check.
+	return s.Journal(context.WithoutCancel(ctx), after, least, n)
 }
 
 const dbName = "wagyubot.db"
@@ -206,21 +230,25 @@ func (c *cli) serviceCmd(*flag.FlagSet) func(context.Context, []string) error {
 			return usage("say start, stop, restart or status")
 		}
 		what := args[0]
-		if what == "stop" || what == "restart" {
+		if what == "stop" {
 			_, was := service.Running(c.dir)
-			if err := c.halt(ctx); err != nil {
+			left, err := c.halt(ctx)
+			if err := errors.Join(err, left); err != nil {
 				return err
 			}
-			if what == "stop" {
-				if !was {
-					c.say("WagyuBot was not running.")
-					return nil
-				}
-				c.say("WagyuBot has ended and its orders are down. To start it again, run: wagyubot service start")
-				if service.Serves(c.dir) {
-					c.say("It also starts again when you log in. To stop that, run: wagyubot uninstall")
-				}
+			if !was {
+				c.say("WagyuBot was not running.")
 				return nil
+			}
+			c.say("WagyuBot has ended and its orders are down. To start it again, run: wagyubot service start")
+			if service.Serves(c.dir) {
+				c.say("It also starts again when you log in. To stop that, run: wagyubot uninstall")
+			}
+			return nil
+		}
+		if what == "restart" {
+			if err := c.haltToStart(ctx); err != nil {
+				return err
 			}
 		}
 		if what == "status" {
@@ -238,6 +266,8 @@ func (c *cli) serviceCmd(*flag.FlagSet) func(context.Context, []string) error {
 				}
 			case ok:
 				c.row("Service", kind+", for another folder: "+service.Dir())
+			case c.choices().NoService:
+				c.row("Service", "none, as you chose. To install it, run: wagyubot setup --no-service=false")
 			default:
 				c.row("Service", "none. To install it, run: wagyubot setup")
 			}
@@ -278,19 +308,36 @@ func (c *cli) choices() (x choices) {
 
 func (c *cli) setupCmd(f *flag.FlagSet) func(context.Context, []string) error {
 	noAgents, noService := f.Bool("no-agents", false, ""), f.Bool("no-service", false, "")
-	return func(ctx context.Context, args []string) error {
+	return func(ctx context.Context, args []string) (err error) {
 		if err := none(args); err != nil {
 			return err
 		}
 		x := c.choices()
+		// What was registered is taken out when the user says so, not on every later
+		// run: they may have added the bot to an agent themselves since.
+		disconnect := false
 		f.Visit(func(set *flag.Flag) {
 			switch set.Name {
 			case "no-agents":
-				x.NoAgents = *noAgents
+				x.NoAgents, disconnect = *noAgents, *noAgents
 			case "no-service":
 				x.NoService = *noService
 			}
 		})
+		// There is one service for each user, and setup never takes it from another folder.
+		if other := service.Dir(); !x.NoService && other != "" && !service.Serves(c.dir) {
+			return fmt.Errorf("the background service runs the bot in %s, so nothing was changed. To set up that bot, run this with WAGYUBOT_DIR=%s. "+
+				"To give the service to %s, first run wagyubot setup --no-service with WAGYUBOT_DIR=%s", other, other, c.dir, other)
+		}
+		// Nor does a shell without WAGYUBOT_PORT move the bot to another port.
+		if p := service.Port(); p != "" && os.Getenv("WAGYUBOT_PORT") == "" && service.Serves(c.dir) {
+			if c.port, err = strconv.Atoi(p); err != nil {
+				return fmt.Errorf("the background service has a port that is none: %q", p)
+			}
+			if err := os.Setenv("WAGYUBOT_PORT", p); err != nil {
+				return err
+			}
+		}
 		exe, err := program()
 		if err != nil {
 			return err
@@ -312,15 +359,22 @@ func (c *cli) setupCmd(f *flag.FlagSet) func(context.Context, []string) error {
 		if err != nil {
 			return err
 		}
-		if _, _, err := c.answering(ctx); err != nil {
+		_, s, err := c.answering(ctx)
+		if err != nil {
 			return err
 		}
 		c.row("Data", c.dir)
 
 		var names []string
-		if x.NoAgents {
+		switch {
+		case disconnect:
+			c.disconnectAgents(ctx)
+			if s.Agent.Wakes != "" {
+				c.say("%s", c.warn("The bot is still set to start "+s.Agent.Wakes+" by itself, which needs the skill. To end that, run: wagyubot agent off"))
+			}
+		case x.NoAgents:
 			c.row("Agents", "left as they are (--no-agents)")
-		} else {
+		default:
 			names = c.connectAgents(ctx, exe)
 		}
 
@@ -347,16 +401,13 @@ func (c *cli) setupCmd(f *flag.FlagSet) func(context.Context, []string) error {
 func (c *cli) setupService(ctx context.Context, exe string, without bool) (installed bool, err error) {
 	_, running := service.Running(c.dir)
 	said := false
-	if !without {
-		if other := service.Dir(); other != "" && !service.Serves(c.dir) {
-			c.row("", c.warn("The service ran the bot in "+other+". It now runs this one."))
-		}
+	switch {
+	case !without:
 		// A bot that somebody started by hand would keep the service waiting.
 		if running {
-			if err := c.halt(ctx); err != nil {
+			if err := c.haltToStart(ctx); err != nil {
 				return false, err
 			}
-			running = false
 		}
 		switch err := service.Install(exe, c.dir); {
 		case err == nil:
@@ -373,6 +424,16 @@ func (c *cli) setupService(ctx context.Context, exe string, without bool) (insta
 		}
 		said = true
 		_, running = service.Running(c.dir)
+	case service.Serves(c.dir):
+		if err := c.haltToStart(ctx); err != nil {
+			return false, err
+		}
+		if err := service.Remove(); err != nil {
+			// The bot must not stay down over this.
+			return false, errors.Join(fmt.Errorf("the service could not be removed: %w", err), c.launch())
+		}
+		c.row("Service", "removed. To have it again, run: wagyubot setup --no-service=false")
+		running = false
 	}
 	// Without a service of ours: restart what is old, and start what is missing.
 	if running {
@@ -380,9 +441,10 @@ func (c *cli) setupService(ctx context.Context, exe string, without bool) (insta
 			if !said {
 				c.row("Bot", "runs already")
 			}
-			return service.Serves(c.dir), nil
+			// Where the install failed, nothing starts the bot after a restart.
+			return !said && service.Serves(c.dir), nil
 		}
-		if err := c.halt(ctx); err != nil {
+		if err := c.haltToStart(ctx); err != nil {
 			return false, err
 		}
 	}
@@ -392,7 +454,7 @@ func (c *cli) setupService(ctx context.Context, exe string, without bool) (insta
 	if without {
 		c.row("Bot", "runs as a background process (--no-service)")
 	}
-	return service.Serves(c.dir), nil
+	return !said && service.Serves(c.dir), nil
 }
 
 // connectAgents gives every agent on this computer the bot's tools and the skill.
@@ -434,6 +496,43 @@ func (c *cli) connectAgents(ctx context.Context, exe string) (names []string) {
 	return names
 }
 
+// disconnectAgents takes the bot out of the agents where it is registered, and the
+// skill with it.
+func (c *cli) disconnectAgents(ctx context.Context) {
+	label := "Agents"
+	for _, h := range harness.Found() {
+		registered, unread := harness.Registered(h)
+		if !registered && unread == nil {
+			continue
+		}
+		did := "removed"
+		if err := harness.Disconnect(ctx, h); err != nil {
+			did = c.warn("not removed: " + bot.Plain(err.Error(), 300))
+		} else if unread != nil {
+			continue // its settings never named the bot
+		}
+		c.row(label, h.Name+": "+did)
+		label = ""
+	}
+	if label != "" {
+		c.row(label, "none has the bot (--no-agents)")
+	}
+	home, err := os.UserHomeDir()
+	if err == nil {
+		// Every install writes this copy.
+		file := filepath.Join(home, ".agents", "skills", skill.Name, "SKILL.md")
+		_, before := os.Stat(file)
+		if err = skill.Remove(home); err == nil && before == nil {
+			if _, after := os.Stat(file); errors.Is(after, fs.ErrNotExist) {
+				c.row("Skill", "removed")
+			}
+		}
+	}
+	if err != nil {
+		c.row("Skill", c.warn("not removed: "+err.Error()))
+	}
+}
+
 func (c *cli) upgradeCmd(*flag.FlagSet) func(context.Context, []string) error {
 	return func(ctx context.Context, args []string) error {
 		if err := none(args); err != nil {
@@ -455,16 +554,26 @@ func (c *cli) upgradeCmd(*flag.FlagSet) func(context.Context, []string) error {
 			return err
 		}
 		c.say("Installed version %s. Restarting the bot.", v)
-		// The new program knows best how to set itself up, and setup remembers what
-		// the user chose.
-		out, err := exec.CommandContext(ctx, exe, "setup").CombinedOutput()
-		if err != nil {
-			c.line(strings.TrimSpace(string(out)))
-			return fmt.Errorf("version %s is installed, but its setup failed: %w. Run: wagyubot setup", v, err)
-		}
-		c.say("WagyuBot %s runs.", v)
-		return nil
+		return c.setUpAgain(exe, v)
 	}
+}
+
+// setUpAgain lets the new program set itself up, which it knows best, and shows what
+// it says. setup remembers what the user chose. The folder and the port are those of
+// the service, whatever this shell has.
+func (c *cli) setUpAgain(exe, v string) error {
+	// No context: Ctrl+C reaches setup by itself, and killing it between the stop and
+	// the start would leave the bot down.
+	cmd := exec.Command(exe, "setup")
+	if dir := service.Dir(); dir != "" {
+		cmd.Env = append(os.Environ(), "WAGYUBOT_DIR="+dir, "WAGYUBOT_PORT="+service.Port())
+	}
+	cmd.Stdout, cmd.Stderr = c.out, c.errs
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("version %s is installed, but its setup failed: %w. Run: wagyubot setup", v, err)
+	}
+	c.say("WagyuBot %s runs.", v)
+	return nil
 }
 
 // held says why it may be wrong to leave a live account alone, or "".
@@ -523,14 +632,23 @@ func (c *cli) uninstallCmd(f *flag.FlagSet) func(context.Context, []string) erro
 		if err != nil {
 			return err
 		}
-		if err := c.halt(ctx); err != nil {
+		out, err := c.halt(ctx)
+		if err != nil {
 			c.say("%s", c.warn(sentence(err.Error())))
 			if _, ok := service.Running(c.dir); ok {
 				return errors.New("the bot still runs, so nothing was removed")
 			}
 		}
+		if out != nil {
+			// Once the program is gone, nothing takes the orders down.
+			if !*sure {
+				return ask(sentence(out.Error()) + " Nothing was removed. Run wagyubot service start, which takes the orders down, " +
+					"and uninstall again. Or add --yes to uninstall and look after the account yourself at Hyperliquid")
+			}
+			c.say("%s", c.warn(sentence(out.Error())))
+		}
 		if err := service.Remove(); err != nil {
-			return err
+			return fmt.Errorf("the service could not be removed, so nothing was: %w. The bot is stopped; to start it, run: wagyubot service start", err)
 		}
 		var left []string
 		for _, h := range harness.Found() {

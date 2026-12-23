@@ -98,7 +98,8 @@ func init() {
 
 		{name: "System"},
 		{"setup", "[--no-agents] [--no-service]", "Install the background service and connect your AI agents.",
-			"It is safe to run again. It remembers the two flags; --no-agents=false takes one back.", (*cli).setupCmd},
+			"--no-service removes the service and runs the bot without one. --no-agents takes the bot out of your AI agents.\n" +
+				"It is safe to run again. It remembers both flags; --no-service=false and --no-agents=false take them back.", (*cli).setupCmd},
 		{"service", "start|stop|restart|status", "The bot in the background.", "", (*cli).serviceCmd},
 		{"doctor", "[--json]", "Check what usually goes wrong, and say how to fix it.", "", (*cli).doctorCmd},
 		{"upgrade", "", "Install the newest version.", "", (*cli).upgradeCmd},

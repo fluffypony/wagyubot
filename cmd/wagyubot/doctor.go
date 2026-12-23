@@ -137,7 +137,7 @@ func (c *cli) examine(ctx context.Context) []check {
 	case c.choices().NoService:
 		add("Service", warn, "Not installed, as you chose. The bot does not start by itself after a restart.", "To install it, run: wagyubot setup --no-service=false")
 	case ok:
-		add("Service", warn, "The service runs the bot of another folder: "+service.Dir(), "Run: wagyubot setup")
+		add("Service", warn, "The service runs the bot of another folder: "+service.Dir(), "To look at that bot, run this with WAGYUBOT_DIR="+service.Dir())
 	case !service.Possible():
 		add("Service", warn, "This computer has no systemd for your user, so the bot does not start by itself after a restart.", "After a restart, run: wagyubot service start")
 	default:

@@ -34,6 +34,10 @@ const asProgram = "WAGYUBOT_TEST_PROGRAM"
 const withAgent = "WAGYUBOT_TEST_AGENT"
 
 func TestMain(m *testing.M) {
+	if db := os.Getenv(alarmIn); db != "" {
+		alarm(db)
+		return
+	}
 	if api := os.Getenv(asProgram); api != "" {
 		ws := "ws" + strings.TrimPrefix(api, "http") + "/ws"
 		tune = func(o *bot.Options) {
