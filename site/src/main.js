@@ -1,3 +1,4 @@
+import "/copy.js";
 import { Marble, pour, dropSize, lines } from "/brand/marble.js";
 import { Market } from "/market.js";
 import { results, trades as old } from "/data.js";
@@ -10,7 +11,7 @@ const dollars = (x, digits = 2) => (x < 0 ? "\u2212$" : "$") + Math.abs(x).toLoc
 const percent = (bps, digits = 2) => (Math.abs(bps) / 100).toFixed(digits) + "%";
 const price = (x) => x.toFixed(2);
 
-/* Install command: tabs and copy */
+/* Install command: one tab for each system */
 
 const tabs = $$(".tabs button");
 function choose(tab, focus) {
@@ -32,20 +33,6 @@ for (const [i, t] of tabs.entries()) {
 if (/Windows/.test(navigator.userAgent)) {
   choose($("#tab-win"));
   $("#cmd-last").textContent = $("#tab-win").dataset.cmd;
-}
-for (const b of $$(".copy")) {
-  b.addEventListener("click", async () => {
-    const label = b.firstElementChild;
-    try {
-      await navigator.clipboard.writeText($(b.dataset.copy).textContent);
-      label.textContent = "Copied";
-    } catch {
-      getSelection().selectAllChildren($(b.dataset.copy));
-      label.textContent = "Selected";
-    }
-    clearTimeout(b.timer);
-    b.timer = setTimeout(() => (label.textContent = "Copy"), 1600);
-  });
 }
 
 /* SVG helpers */

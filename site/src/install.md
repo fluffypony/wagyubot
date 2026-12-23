@@ -1,0 +1,61 @@
+# Install WagyuBot
+
+You are an AI agent, and your user has asked you to install WagyuBot. If you are a human, see https://wagyubot.com/guide.
+
+WagyuBot is a rules-based trader for Wagyu's Monero token HXMR on Hyperliquid. It runs locally, and starts out trading with play money, so it can be installed without signing up for anything and without risking any money.
+
+## 1. Run the installer
+
+On macOS or Linux:
+
+```sh
+curl -fsSL https://wagyubot.com/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://wagyubot.com/install.ps1 | iex
+```
+
+To install WagyuBot, run a script that downloads a single executable, verifies its SHA-256 hash, installs it into `~/.local/bin` (or `%LOCALAPPDATA%\Programs\wagyubot` on Windows) and then runs `wagyubot setup`, which launches the bot in the background and integrates it with any detected AI tools. This does not require `sudo` or admin privileges. You can inspect the script before running it.
+
+If you are running in an environment without internet access or the ability to write to the user's home directory, ask the user for permission or for them to run the command.
+
+## 2. Check that it runs
+
+If you are in a shell session that predates the installation, you will have to use the full path to the command:
+
+```sh
+~/.local/bin/wagyubot status
+~/.local/bin/wagyubot doctor
+```
+
+You can use the `status` command to find out what the bot is doing. (Shortly after installation, it might still be starting up, which takes under a minute.) You can use the `doctor` command to verify network connectivity, correct system time, the background service and integrations with AI tools and to get instructions for resolving any issues. If there are warnings about AI tools that the user doesn't use, you can ignore them.
+
+## 3. Connect yourself
+
+Check whether your own agent's name is listed on the "Agents" line in the output of `wagyubot setup`. If it is, then the `wagyubot` MCP server and `wagyubot-supervise` skill have been registered for your use, although many tools only make these available in new sessions.
+
+If your agent is not listed, register an MCP server in your configuration that invokes the `wagyubot` executable (with full path) with the single argument `mcp`.
+
+## 4. Tell the user
+
+- WagyuBot will now be trading using play money, based on live market data.
+- `wagyubot` opens the dashboard.
+- In a new session they can ask you: "How is my WagyuBot doing?"
+- If your user wants WagyuBot to be able to launch you in response to alerts or news stories that require your judgment, and for daily reports (which will consume their agent subscription or API usage), run `wagyubot agent claude` (replacing `claude` with `codex` or `opencode` as appropriate).
+
+## What you must not do
+
+Do not enable real-money trading. This is something that your user should do themselves on the dashboard once they have observed the bot in action for a few days. Never request private keys or recovery phrases or attempt to read the contents of `~/.wagyubot`.
+
+Do not modify WagyuBot's trading budget, risk parameters or news settings without being asked to do so by your user.
+
+## Remove it
+
+```sh
+~/.local/bin/wagyubot uninstall
+```
+
+This will uninstall the executable, the background service and integrations with AI tools, but will retain the bot's data in `~/.wagyubot`.

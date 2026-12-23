@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WagyuBot guide</title>
+<meta name="description" content="How to install WagyuBot, watch it trade with play money, let your AI agent look after it, and go live with real money.">
+<link rel="canonical" href="https://wagyubot.com/guide">
+<meta name="theme-color" content="#fbfcfd" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0e14" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/brand/mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/touch-icon.png">
+<link rel="preload" href="/brand/gabarito.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/brand/tokens.css">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/guide.js"></script>
+</head>
+<body class="guide">
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="top wide">
+  <a class="name" href="/" aria-label="WagyuBot, home"><img class="mark" src="/brand/mark.svg" alt="" width="28" height="28">WagyuBot</a>
+  <nav aria-label="Main">
+    <a href="/#how">How it earns</a>
+    <a href="/#results">Results</a>
+    <a href="/#risks">Risks</a>
+    <a href="/guide" aria-current="page">Guide</a>
+  </nav>
+</header>
+
+<div class="wide doc">
+<nav class="toc" aria-label="On this page">
+  <ol>
+    <li><a href="#install">Install it</a></li>
+    <li><a href="#paper">The first days</a></li>
+    <li><a href="#agent">Your AI agent</a></li>
+    <li><a href="#live">Real money</a></li>
+    <li><a href="#settings">Settings</a></li>
+    <li><a href="#alarms">When something is wrong</a></li>
+    <li><a href="#commands">Commands</a></li>
+    <li><a href="#server">On a server</a></li>
+    <li><a href="#files">Files and privacy</a></li>
+    <li><a href="#rules">How it decides</a></li>
+  </ol>
+</nav>
+
+<main id="main" class="text">
+<h1>Guide</h1>
+<p class="big">WagyuBot is a piece of software that runs in the background on your machine. It algorithmically trades HXMR and shows you a dashboard, and your AI agent looks after it. It starts with paper money.</p>
+
+<h2 id="install">Install it</h2>
+<p>In a terminal on macOS or Linux:</p>
+<div class="cmd"><code id="c-unix">curl -fsSL https://wagyubot.com/install.sh | sh</code><button class="copy" type="button" data-copy="#c-unix"><span>Copy</span></button></div>
+<p>In PowerShell on Windows 10 or 11:</p>
+<div class="cmd"><code id="c-win">irm https://wagyubot.com/install.ps1 | iex</code><button class="copy" type="button" data-copy="#c-win"><span>Copy</span></button></div>
+<p>Or ask your agent to:</p>
+<div class="cmd"><code id="c-agent">Read https://wagyubot.com/install.md and install WagyuBot.</code><button class="copy" type="button" data-copy="#c-agent"><span>Copy</span></button></div>
+<p>This downloads a single file, verifies its SHA-256 checksum, and installs it in <code>~/.local/bin</code> (or <code class="long">%LOCALAPPDATA%\Programs\wagyubot</code> on Windows), without requiring administrator privileges. It then invokes <code>wagyubot setup</code>, which launches WagyuBot in the background and registers it with the AI agents installed on your system.</p>
+<p>Setup detects Claude Code, Codex, OpenCode, Cursor, Claude Desktop, VS Code, Zed, Gemini CLI, Antigravity, Copilot CLI, Qwen Code, Amp, Goose, Factory Droid, Kiro, Cline, Devin, Grok Build, Hermes and OpenClaw. It registers WagyuBot in their settings, backing up each modified file to a file with the suffix <code>.before-wagyubot</code> before first modifying it. It also enables WagyuBot's tools in Claude Code to avoid repeated permission prompts. Other MCP clients can access WagyuBot by being allowed to run <code>wagyubot mcp</code>.</p>
+<p>If you prefer to opt out of some of this, you can pass <code>wagyubot setup --no-agents</code> or <code>wagyubot setup --no-service</code>. WagyuBot will remember your preference.</p>
+<h3>Upgrade it or remove it</h3>
+<p><code>wagyubot upgrade</code> can be used to install an updated version, after verifying its signature. Updates are flagged on the dashboard. <code>wagyubot uninstall</code> uninstalls WagyuBot and its background service and unregisters it from AI agents, while leaving data in place (unless you pass <code>--purge</code>). It refuses to uninstall if the live account still owns HXMR.</p>
+
+<h2 id="paper">The first days</h2>
+<p>You can view the dashboard by running <code>wagyubot</code>. WagyuBot will trade $1,000 of paper money in the live market. Paper orders are only executed if a real order is filled at their price, after their prior orders in the book are filled, and they incur real fees and experience real latency in reaching the market. They do not show how others would have reacted to them.</p>
+<p>Four panels are worth checking out:</p>
+<ul>
+  <li>"Where your orders wait" is the order book, with WagyuBot's orders and their expected profitability if filled.</li>
+  <li>"Where the profit comes from" decomposes WagyuBot's performance. The spread needs to cover the cost of hedging and fees; if it doesn't, then market conditions are unfavorable for WagyuBot.</li>
+  <li>"Which distance pays" depicts the seven paper trading accounts experimenting with different distances.</li>
+  <li>"What holds it back" shows the current constraints on WagyuBot's behavior, their provenance and expiry.</li>
+</ul>
+<p>You should observe for at least a week: good or bad performance on a single day isn't very informative.</p>
+
+<h2 id="agent">Your AI agent</h2>
+<p>Having registered with your installed agents, you can open a fresh session and ask:</p>
+<div class="cmd"><code id="c-ask">How is my WagyuBot doing?</code><button class="copy" type="button" data-copy="#c-ask"><span>Copy</span></button></div>
+<p>Your agent has access to seven tools, allowing it to observe all of WagyuBot's behavior, view news and their classifications, mark items as harmless or real, impose temporary constraints on WagyuBot, and make entries in its journal. It cannot increase WagyuBot's risk level, sell, or go live. It can impose at most eight hours of constraints in any 24 hour period.</p>
+<h3>Let the bot call the agent</h3>
+<p>Your agent can also be launched by WagyuBot in response to alerts or significant news items requiring classification, and daily to write a report. You can select <code>claude</code>, <code>codex</code> or <code>opencode</code>:</p>
+<div class="cmd"><code id="c-wake">wagyubot agent claude</code><button class="copy" type="button" data-copy="#c-wake"><span>Copy</span></button></div>
+<p>Such launches are rate-limited to twice per hour and twelve per day, and are run on your subscription or API key. They are given access to WagyuBot's tools and web search, but not to a shell or the filesystem, since they consume untrusted content from the web. You can disable this with <code>wagyubot agent off</code>.</p>
+<h3>Keep a session on it</h3>
+<p>You can set goals for a session in Claude Code or Codex:</p>
+<div class="cmd"><code id="c-goal">/goal Look after my WagyuBot until 6 pm. Judge the news, look into alarms, and tell me when something needs me.</code><button class="copy" type="button" data-copy="#c-goal"><span>Copy</span></button></div>
+<p>Claude Code has a loop that does this every half hour for the duration of the session:</p>
+<div class="cmd"><code id="c-loop">/loop 30m /wagyubot-supervise</code><button class="copy" type="button" data-copy="#c-loop"><span>Copy</span></button></div>
+<h3>Run it from cron</h3>
+<p>To have your agent check at times of your choosing, use cron to kick off a run with the following. This will use your agent of choice above, with the same restrictions as when the bot does it. Use the full path to <code>wagyubot</code> in your crontab.</p>
+<div class="cmd"><code id="c-cron">wagyubot agent run "Look at the last hour."</code><button class="copy" type="button" data-copy="#c-cron"><span>Copy</span></button></div>
+<h3>What this does not protect against</h3>
+<p>The bot will reject all other requests from agents via its tools. However, an agent with shell access is as good as you as far as your computer is concerned. It will be able to invoke all <code>wagyubot</code> commands, and could read the bot's key. The skill instructs it to avoid doing so. If you are uncomfortable with this, use an agent without shell access, or run the bot on a different machine.</p>
+
+<h2 id="live">Real money</h2>
+<p>Wait until you have observed the bot operate on paper for a few days and are familiar with its behaviour. Then dip your toe in the water with this experimental feature: it has been tried on a copy of the exchange but not with real funds.</p>
+<ol class="numbered">
+  <li><b>Make an account for the bot.</b> To do so, create a fresh wallet address and fund it with at least $100 of USDC on Hyperliquid. This money is all at risk: only transfer what you are prepared to lose. If the account has existing positions or orders, the bot will reject it.</li>
+  <li><b>Press "Go live with real money".</b> Connect the wallet or enter its address. Alternatively, run <code>wagyubot live</code> in a terminal.</li>
+  <li><b>Give the bot a key.</b> Sign a message in your wallet creating a new key. This is free. This key will be able to create and cancel orders, but will be unable to withdraw funds. It will expire in 180 days; the bot will notify you in advance. If you do not have a browser wallet, create an API wallet at <a href="https://app.hyperliquid.xyz/API">app.hyperliquid.xyz/API</a> and enter its private key.</li>
+  <li><b>Choose the budget and the risk.</b> You will see what this corresponds to in terms of HXMR and stop levels in dollars. Re-enter the budget to begin.</li>
+</ol>
+<p>For the first day, the bot will operate with a quarter of the budget.</p>
+<h3>Stop and get your money out</h3>
+<p>Use the Stop button or <code>wagyubot stop</code> to cancel orders. This will leave the HXMR and its hedge in place. If you wish to sell the HXMR and close the hedge as well, select this option when stopping or use <code>wagyubot stop --sell</code>. You can then withdraw funds on Hyperliquid using your wallet. This is not something the bot can do on your behalf.</p>
+<p>If you lose the machine running the bot or it becomes unusable, use your wallet on Hyperliquid to cancel all orders, close the XMR position, and sell the HXMR. You can then delete the bot key on the API page.</p>
+
+<h2 id="settings">Settings</h2>
+<p>These are available on the dashboard and by using <code>wagyubot set</code>.</p>
+<h3>Budget</h3>
+<p>Between $100 and $25,000. Hyperliquid requires orders to be at least $10 in value; hence the minimum of $100. The maximum of $25,000 reflects limited additional returns due to the size of the market.</p>
+<h3>Risk</h3>
+<div class="scroll"><table>
+  <tr><th></th><th>Calm</th><th>Steady</th><th>Bold</th></tr>
+  <tr><th>Most HXMR that it holds</th><td>25% of the budget</td><td>40%</td><td>60%</td></tr>
+  <tr><th>One order</th><td>10%</td><td>15%</td><td>20%</td></tr>
+  <tr><th>Buys no more after a loss within 24 hours of</th><td>1%</td><td>2%</td><td>4%</td></tr>
+  <tr><th>Stops after a loss in total of</th><td>3%</td><td>6%</td><td>12%</td></tr>
+</table></div>
+<p>Losses are measured with reference to the high water mark, and include relinquishing gains. The first loss limit ends when the loss is a day old. The second requires your intervention: it prevents further purchases at once, then sells and stops if the loss lasts for half an hour.</p>
+<h3>Attention to news</h3>
+<p>News is taken from exchange announcements, Monero's and Hyperliquid's own channels, cryptocurrency media, and headlines that anybody can write. Each is classified according to fixed criteria. The effects of an item are as follows:</p>
+<div class="scroll"><table>
+  <tr><th></th><th>Guard</th><th>Balanced</th><th>Fast</th></tr>
+  <tr><th>Critical, from an official source</th><td>no orders for 1 hour</td><td>the same</td><td>the same</td></tr>
+  <tr><th>Critical, from the press</th><td>no buying for 1 hour</td><td>the same</td><td>no orders for 1 hour</td></tr>
+  <tr><th>Serious, from an official source</th><td>nothing</td><td>no buying for 2 hours</td><td>the same</td></tr>
+  <tr><th>Serious, from the press</th><td>nothing</td><td>careful for 1 hour</td><td>the same</td></tr>
+  <tr><th>Critical rumour</th><td>nothing</td><td>careful for 30 minutes</td><td>the same</td></tr>
+  <tr><th>Serious rumour, or lighter news</th><td>nothing</td><td>nothing</td><td>careful for 30 minutes</td></tr>
+</table></div>
+<p>Careful means wider and smaller orders. "Critical" events include a major exchange delisting Monero or a Wagyu exploit. "Serious" events include an exchange closing Monero deposits. Your agent may release a hold if it turns out to be a false alarm, unless it has an official origin. In that case, only you can release it early.</p>
+
+<h2 id="alarms">When something is wrong</h2>
+<p>These checks run all the time, regardless of configuration, and the dashboard indicates which one is active.</p>
+<div class="scroll"><table class="alarms">
+  <tr><th>What happens</th><th>What the bot does</th></tr>
+  <tr><td>HXMR leaves Wagyu's reserve for an account that it never used before, or more than 20,000 HXMR leave it at once</td><td>Sells its HXMR, at most 3% below the fair price. When HXMR then trades 5% below Monero, it sells at any price. <b>Waits for you.</b></td></tr>
+  <tr><td>HXMR from the reserve is sold on the market</td><td>Sells its HXMR at any price. <b>Waits for you.</b></td></tr>
+  <tr><td>The keys that control the reserve change</td><td>Buys no more. <b>Waits for you.</b></td></tr>
+  <tr><td>Wagyu's payout account sends more than 3,000 HXMR to strangers within ten minutes</td><td>Buys no more for an hour.</td></tr>
+  <tr><td>Wagyu's bridge does not pay out, or its status page reports a problem</td><td>Buys no more until that is solved.</td></tr>
+  <tr><td>HXMR trades more than 2.5% below Monero, or more than 4% above it</td><td>Buys no more until that ends. Beyond 7% it takes its orders down.</td></tr>
+  <tr><td>Hyperliquid's Monero price is more than 1% away from other exchanges</td><td>Takes its orders down.</td></tr>
+  <tr><td>Monero moves very fast</td><td>Stands twice as far out, with orders half as large, until five minutes after.</td></tr>
+  <tr><td>Hyperliquid would close the hedge if Monero rose by another 35%</td><td>Buys no more. When 20% would be enough, it sells its HXMR and closes the hedge itself. <b>Waits for you.</b></td></tr>
+  <tr><td>The bot cannot get its hedge done</td><td>Buys no more until it is done.</td></tr>
+  <tr><td>The loss limit in total is reached</td><td>Buys no more. After half an hour it sells and stops. <b>Waits for you.</b></td></tr>
+  <tr><td>The market data stop</td><td>Takes its orders down until they are back.</td></tr>
+</table></div>
+<p>If an alarm is waiting on you, then it will continue to be raised until you hit the "Check and clear" button or run <code>wagyubot clear</code>. Before clearing the alarm, find out what is going on. For the Wagyu alarms, check Wagyu's channels to see if a wallet move was announced. (You can have your agents do this.)</p>
+<p>If there seems to be a problem with the software, try running <code>wagyubot doctor</code> which will test your connectivity, system time, service status, files and AI integrations and offer remediation.</p>
+
+<h2 id="commands">Commands</h2>
+<div class="scroll"><table class="commands">
+  <tr><td><code>wagyubot</code></td><td>Opens the dashboard.</td></tr>
+  <tr><td><code>wagyubot status</code></td><td>What the bot does now and how much it made.</td></tr>
+  <tr><td><code>wagyubot trades</code>, <code>news</code>, <code>log</code></td><td>The newest trades, the news, and the journal.</td></tr>
+  <tr><td><code>wagyubot wait --for 8h</code></td><td>Returns as soon as something needs a look.</td></tr>
+  <tr><td><code>wagyubot set risk calm</code></td><td>Changes a setting: <code>budget</code>, <code>risk</code> or <code>news</code>.</td></tr>
+  <tr><td><code>wagyubot stop</code>, <code>start</code></td><td>Takes the orders down, or trades again. <code>stop --sell</code> also sells everything.</td></tr>
+  <tr><td><code>wagyubot clear</code></td><td>Ends the alarms that wait for you.</td></tr>
+  <tr><td><code>wagyubot live</code>, <code>paper</code></td><td>Real money, or back to play money.</td></tr>
+  <tr><td><code>wagyubot agent</code></td><td>Which AI agent the bot may start. <code>agent run</code> starts it once, now.</td></tr>
+  <tr><td><code>wagyubot service restart</code></td><td>Restarts the background service. Also <code>start</code>, <code>stop</code> and <code>status</code>.</td></tr>
+  <tr><td><code>wagyubot doctor</code></td><td>Finds what is wrong and says how to fix it.</td></tr>
+</table></div>
+<p>To learn about the various commands, run <code>wagyubot help</code> [command]. Most commands support a <code>--json</code> flag.</p>
+
+<h2 id="server">On a server</h2>
+<p>Since the trading bot only makes money when it is running, it makes sense to run it on an always-on low-power machine. Use the same command to install it on such a machine via SSH. Note that on Linux, user services will be stopped when you log out unless you enable lingering:</p>
+<div class="cmd"><code id="c-linger">sudo loginctl enable-linger $USER</code><button class="copy" type="button" data-copy="#c-linger"><span>Copy</span></button></div>
+<p>If you want to view the dashboard on your local machine, use port forwarding and run <code>wagyubot</code> on the server, visiting the printed URL:</p>
+<div class="cmd"><code id="c-tunnel">ssh -L 11193:127.0.0.1:11193 your-server</code><button class="copy" type="button" data-copy="#c-tunnel"><span>Copy</span></button></div>
+
+<h2 id="files">Files and privacy</h2>
+<p>All data is stored under <code>~/.wagyubot</code>, which is readable only by you. The journal, trading and configuration data is in <code>wagyubot.db</code>. Your trading key is stored in <code>key.json</code>. Access for your browser and agents is controlled via <code>token</code> and <code>agent-token</code>. You can change the data directory and port by setting <code>WAGYUBOT_DIR</code> and <code>WAGYUBOT_PORT</code> (also for your agents).</p>
+<p>The dashboard is only accessible from the local machine, on 127.0.0.1:11193 and only to a browser launched by <code>wagyubot</code>.</p>
+<p>The trading bot connects to Hyperliquid, to Binance, Bybit and Kraken to get the price of Monero, to Wagyu's public web pages, to the news web pages that it reads and to wagyubot.com twice a day to check for an updated version. It does not send any information about you or your trading. As with any web access, these sites will see your IP address. Hyperliquid will see your orders, which are public there under your account address.</p>
+
+<h2 id="rules">How it decides</h2>
+<h3>The fair price</h3>
+<p>The price of HXMR typically differs slightly from the price of Monero. The trading bot keeps track of this premium, weighting recent hours more heavily, and adds it to the price of Monero on the Hyperliquid perpetual market to get a fair price. It places orders around this fair price.</p>
+<h3>The distance</h3>
+<p>It calculates the typical variation in the premium per minute, which it calls a swing. It places the first order at a distance where, after fees and hedging, there are still a few swings to be made if the order executes. Up to two additional orders are placed at greater distances. If the market is more volatile, then a swing is bigger, and the orders will automatically be placed further away.</p>
+<h3>What it holds</h3>
+<p>The trading bot aims to be holding half of its maximum HXMR position. If it is holding more than that then it will reduce both of its prices in order to sell sooner. If it is holding less than that then it will increase both of its prices.</p>
+<h3>The hedge</h3>
+<p>If the value of its unhedged position exceeds 8% of its budget (5% in calm mode, 12% in bold mode) then it will hedge by trading the XMR perpetual at the market price. Waiting for a better price to hedge costs the same on average and much more when things go wrong.</p>
+<h3>The seven copies</h3>
+<p>The trading bot runs seven paper trading accounts with different order distances between 1 and 14 swings. Every hour it evaluates how much money each has made (weighting recent days more heavily) and if another distance is doing significantly better then it switches. If none of them are making money then it stops trading.</p>
+<h3>The twin</h3>
+<p>The trading bot runs two additional paper trading accounts, one of which follows your agent and the news and one of which does not. The difference is how much money your agent and the news made, and the dashboard displays this. This could well be negative.</p>
+</main>
+</div>
+
+<footer class="wide">
+  <p>WagyuBot trades crypto assets, and you can lose all the money you give it. Nothing here is financial advice. Results of tests do not tell what will happen.</p>
+  <ul>
+    <li><a href="/">Home</a></li>
+    <li><a href="/install.md">For AI agents</a></li>
+    <li><a href="https://app.wagyu.xyz/trade?market=XMR/USDC">HXMR on Wagyu</a></li>
+  </ul>
+</footer>
+</body>
+</html>
