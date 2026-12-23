@@ -89,7 +89,7 @@ type Money struct {
 
 // Parts explains the profit.
 type Parts struct {
-	Capture float64 `json:"capture"` // bought below and sold above the fair value
+	Capture float64 `json:"capture"` // what the fills gained against the market price of that moment
 	Premium float64 `json:"premium"` // HXMR held while its premium over Monero moved
 	Price   float64 `json:"price"`   // Monero price moves on what was not hedged
 	Hedge   float64 `json:"hedge"`   // price paid for hedges
@@ -101,7 +101,7 @@ type Parts struct {
 type Market struct {
 	Ready   bool    `json:"ready"`
 	XMR     float64 `json:"xmr"`  // Monero on the perp market
-	Fair    float64 `json:"fair"` // what one HXMR is worth here now
+	Fair    float64 `json:"fair"` // what one HXMR should cost: Monero and the usual premium
 	Bid     float64 `json:"bid"`
 	Ask     float64 `json:"ask"`
 	Premium float64 `json:"premium"` // of HXMR over Monero now
@@ -133,7 +133,7 @@ type Quote struct {
 	Px    float64 `json:"px"`
 	Sz    float64 `json:"sz"`
 	USD   float64 `json:"usd"`
-	Away  float64 `json:"away"`  // distance from the fair value now
+	Away  float64 `json:"away"`  // distance from the fair price in bps
 	Earns float64 `json:"earns"` // USD when it fills and the premium goes back to usual, after the fees of the fill and its hedge
 	Exit  bool    `json:"exit,omitempty"`
 }
@@ -161,7 +161,7 @@ type Ladder struct {
 // Rung is one paper account of the edge ladder.
 type Rung struct {
 	Edge  float64 `json:"edge"` // in swings
-	Away  float64 `json:"away"` // the same now, with the fees, in bps from the usual price
+	Away  float64 `json:"away"` // the same now, with the fees, in bps from the fair price
 	Pays  float64 `json:"pays"` // best estimate, bps of the budget a day
 	Days  float64 `json:"days"` // of trading behind the estimate, without the history from before release
 	Fills int     `json:"fills"`
@@ -250,7 +250,7 @@ func (b *Bot) build(now int64) *State {
 		Account: b.mem.Account, Equity: equity, Start: t.Score.USD, Profit: profit,
 		Day: profit - b.dayAgo, Week: profit - b.weekAgo,
 		Parts: Parts{Capture: l.Capture, Premium: l.Premium, Price: l.Price, Hedge: l.Hedge, Funding: l.Funding, Fees: l.Fees},
-		USDC:  bal.USDC, HXMR: bal.HXMR, HXMRUSD: bal.HXMR * fair, Perp: bal.Perp, Bare: bal.Delta() * price,
+		USDC:  bal.USDC, HXMR: bal.HXMR, HXMRUSD: bal.HXMR * m.Worth(), Perp: bal.Perp, Bare: bal.Delta() * price,
 		Budget: t.Params.Budget, Cap: t.Params.Cap * t.Params.Budget,
 		DayLoss: lostToday, DayLossMax: loss.Day * t.Params.Budget, TotalLoss: lost, TotalLossMax: loss.Total * t.Params.Budget,
 		Volume: l.Volume, Fills: l.Fills, Hedges: l.Hedges, Actions: t.Venue.Quota(), Fees: t.Venue.Rates(),
@@ -270,14 +270,13 @@ func (b *Bot) build(now int64) *State {
 	}
 
 	s.Orders = []Quote{}
-	usual := price * (1 + m.Slow/1e4)
 	cost := t.Venue.Rates().SpotMaker + strategy.HedgeCost(t.Venue.Rates())
 	for _, o := range t.Venue.Open() {
 		if o.Coin != core.HXMR || o.Tif != core.PostOnly || fair == 0 {
 			continue
 		}
 		s.Orders = append(s.Orders, Quote{Side: o.Side.String(), Px: o.Px, Sz: o.Sz, USD: o.Px * o.Sz, Away: core.Bps(math.Abs(o.Px/fair - 1)),
-			Earns: o.Sz * (o.Side.F()*(usual-o.Px) - cost*o.Px), Exit: o.Slot == "x"})
+			Earns: o.Sz * (o.Side.F()*(fair-o.Px) - cost*o.Px), Exit: o.Slot == "x"})
 	}
 	slices.SortFunc(s.Orders, func(a, b Quote) int { return cmp.Compare(b.Px, a.Px) })
 

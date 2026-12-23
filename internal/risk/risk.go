@@ -224,10 +224,10 @@ func (g *Guard) transfer(now int64, e core.IssuerEvent) {
 	}
 	switch {
 	case !known:
-		g.Latch(now, "issuer", fmt.Sprintf("%.0f HXMR left Wagyu's reserve for an account it never used before (%s). XMR1 was stolen this way. The bot sells its HXMR, but not more than 3%% below the usual price.", e.HXMR, short(e.To)),
+		g.Latch(now, "issuer", fmt.Sprintf("%.0f HXMR left Wagyu's reserve for an account it never used before (%s). XMR1 was stolen this way. The bot sells its HXMR, but not more than 3%% below the fair price.", e.HXMR, short(e.To)),
 			strategy.Limits{Exit: strategy.Urgent})
 	case e.HXMR > g.Issuer.MaxSend:
-		g.Latch(now, "issuer", fmt.Sprintf("%.0f HXMR left Wagyu's reserve in one transfer, more than ever before. The bot sells its HXMR, but not more than 3%% below the usual price.", e.HXMR),
+		g.Latch(now, "issuer", fmt.Sprintf("%.0f HXMR left Wagyu's reserve in one transfer, more than ever before. The bot sells its HXMR, but not more than 3%% below the fair price.", e.HXMR),
 			strategy.Limits{Exit: strategy.Urgent})
 	}
 }

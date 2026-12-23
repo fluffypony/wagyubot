@@ -74,7 +74,7 @@ func TestWantNeverBreaksTheRules(t *testing.T) {
 				asks += o.Sz
 			}
 		}
-		held := bal.HXMR * math.Max(m.Fair(), m.Price())
+		held := bal.HXMR * math.Max(m.Worth(), m.Price())
 		if limit := p.Cap * p.Budget * (1 - lim.Shrink); bids > 0 && held+bids > limit+1e-6 {
 			t.Fatalf("holds %.2f and bids for %.2f, cap %.2f", held, bids, limit)
 		}
@@ -197,7 +197,7 @@ func TestSell(t *testing.T) {
 	}
 	m.Spot.Bids[0].Px = 330 // the book has emptied
 	if o := Sell(m, bal, grids, Urgent, 60_000); o != nil {
-		t.Fatalf("sells far below the usual price: %+v", o)
+		t.Fatalf("sells far below the fair price: %+v", o)
 	}
 	if Sell(m, bal, grids, Flee, 0) == nil {
 		t.Fatal("must sell now")

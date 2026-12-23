@@ -112,7 +112,7 @@ func TestExposureStaysSmall(t *testing.T) {
 	over, side := 0, false // seconds outside the band, and on which side
 	w.run(6*3600, func() {
 		bal := tr.Venue.Balance()
-		if held := bal.HXMR * w.e.Market.Fair(); held > p.Cap*p.Budget*1.1 {
+		if held := bal.HXMR * w.e.Market.Worth(); held > p.Cap*p.Budget*1.1 {
 			t.Fatalf("holds %.0f USD of HXMR, the cap is %.0f", held, p.Cap*p.Budget)
 		}
 		if math.Abs(bal.Delta())*w.perp > p.Band*p.Budget*1.2 && side == (bal.Delta() > 0) {

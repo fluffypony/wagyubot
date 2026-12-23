@@ -473,7 +473,7 @@ func (b *Bot) everyMinute(now int64) {
 		profit := b.e.Main.Score.Profit(b.e.Main.Equity(m))
 		worth := b.paper.Score.Profit(b.paper.Equity(m)) - b.alone.Score.Profit(b.alone.Equity(m))
 		b.store.AddPoint(store.Point{Time: now / minute * minute, Mode: b.mem.Mode, Profit: profit, Alone: profit - worth,
-			XMR: m.Price(), Premium: m.Fast, Held: b.e.Main.Venue.Balance().HXMR * m.Fair()})
+			XMR: m.Price(), Premium: m.Fast, Held: b.e.Main.Venue.Balance().HXMR * m.Worth()})
 	}
 	b.dayAgo, _, _ = b.store.ProfitAt(b.mem.Mode, now-day)
 	b.weekAgo, _, _ = b.store.ProfitAt(b.mem.Mode, now-7*day)
@@ -520,11 +520,11 @@ func (b *Bot) filled(t *engine.Trader, f core.Fill) {
 	if t != b.e.Main {
 		return
 	}
-	fair := b.e.Market.Fair()
+	worth := b.e.Market.Worth()
 	if f.Coin == core.XMR {
-		fair = b.e.Market.Price()
+		worth = b.e.Market.Price()
 	}
-	b.store.AddFill(store.Fill{Mode: b.mem.Mode, Fill: f, Gain: f.Side.F() * f.Sz * (fair - f.Px)})
+	b.store.AddFill(store.Fill{Mode: b.mem.Mode, Fill: f, Gain: f.Side.F() * f.Sz * (worth - f.Px)})
 }
 
 // save writes the memory down.
@@ -600,7 +600,7 @@ func (b *Bot) watch(now int64) {
 			case !l.Rest && b.mem.Ladder.Rest:
 				b.note(store.Notice, "bot", "ladder", "Trading pays again, so the bot is back.")
 			default:
-				b.note(store.Info, "bot", "ladder", fmt.Sprintf("Orders now stand %g swings from the usual price. On paper that pays %.0f bps of the budget a day.", l.Edge(), l.Rungs[l.At].Pay()))
+				b.note(store.Info, "bot", "ladder", fmt.Sprintf("Orders now stand %g swings from the fair price. On paper that pays %.0f bps of the budget a day.", l.Edge(), l.Rungs[l.At].Pay()))
 			}
 		}
 		b.mem.Ladder = *l

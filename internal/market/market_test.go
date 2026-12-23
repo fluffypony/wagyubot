@@ -46,7 +46,8 @@ func TestPremium(t *testing.T) {
 	run(m, 1001, 60, flat(350), flat(50))
 	near(t, "fast after one half-life", m.Fast, 40, 0.5)
 	near(t, "slow hardly moves in a minute", m.Slow, 30, 0.05)
-	near(t, "fair", m.Fair(), 350*(1+m.Fast/1e4), 1e-9)
+	near(t, "worth", m.Worth(), 350*(1+m.Fast/1e4), 1e-9)
+	near(t, "fair", m.Fair(), 350*(1+m.Slow/1e4), 1e-9)
 }
 
 func TestSeedFromCandles(t *testing.T) {

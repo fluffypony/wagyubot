@@ -126,7 +126,7 @@ func main() {
 		k := 1e4 / *budget / days
 		b := t.Venue.Balance()
 		fmt.Printf("%-12s %9.1f %8.1f %6d %6d | %8.2f %8.2f %8.2f %8.2f %8.2f %8.2f | %7.0f %6.0f %5.2f\n", t.Name, (eq-*budget)*k, l.Volume / *budget / days, l.Fills, l.Hedges,
-			l.Capture, l.Premium, l.Price, l.Hedge, l.Fees, l.Funding, float64(10000+int64(l.Volume)-t.Venue.Quota())/days, b.HXMR*e.Market.Fair(), t.Tolerance())
+			l.Capture, l.Premium, l.Price, l.Hedge, l.Fees, l.Funding, float64(10000+int64(l.Volume)-t.Venue.Quota())/days, b.HXMR*e.Market.Worth(), t.Tolerance())
 	}
 }
 

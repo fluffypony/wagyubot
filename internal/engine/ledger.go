@@ -7,7 +7,7 @@ import (
 // Ledger splits every change in equity by its cause. The parts always add up to the
 // whole, so the bot can say why it made or lost money.
 type Ledger struct {
-	Capture float64 `json:"capture"` // HXMR fills against the fair value at that moment
+	Capture float64 `json:"capture"` // HXMR fills against the market price at that moment
 	Premium float64 `json:"premium"` // HXMR held while its premium moved
 	Price   float64 `json:"price"`   // Monero exposure while its price moved
 	Hedge   float64 `json:"hedge"`   // perp fills against the perp mid
@@ -18,9 +18,9 @@ type Ledger struct {
 	Fills  int     `json:"fills"`  // HXMR fills
 	Hedges int     `json:"hedges"`
 
-	// Fair and Perp are the last prices, so that a restart books what happened in between.
-	Fair float64 `json:"lastFair"`
-	Perp float64 `json:"lastPerp"`
+	// Worth and Perp are the last prices, so that a restart books what happened in between.
+	Worth float64 `json:"lastWorth"`
+	Perp  float64 `json:"lastPerp"`
 }
 
 // Total is the profit or loss since the start.
@@ -29,16 +29,16 @@ func (l *Ledger) Total() float64 {
 }
 
 // Mark books what the last price move did to the holdings.
-func (l *Ledger) Mark(b core.Balance, fair, perp float64) {
-	if fair <= 0 || perp <= 0 {
+func (l *Ledger) Mark(b core.Balance, worth, perp float64) {
+	if worth <= 0 || perp <= 0 {
 		return
 	}
 	if l.Perp > 0 {
-		k0, k1 := l.Fair/l.Perp, fair/perp
+		k0, k1 := l.Worth/l.Perp, worth/perp
 		l.Price += (b.HXMR*k0 + b.Perp) * (perp - l.Perp)
 		l.Premium += b.HXMR * perp * (k1 - k0)
 	}
-	l.Fair, l.Perp = fair, perp
+	l.Worth, l.Perp = worth, perp
 }
 
 // Fill books an execution. The balance has already changed.
@@ -47,8 +47,8 @@ func (l *Ledger) Fill(f core.Fill) {
 	switch f.Coin {
 	case core.HXMR:
 		l.Fills++
-		l.Capture += f.Side.F() * f.Sz * (l.Fair - f.Px)
-		l.Fees -= f.FeeUSD + f.FeeBase*(l.Fair-f.Px)
+		l.Capture += f.Side.F() * f.Sz * (l.Worth - f.Px)
+		l.Fees -= f.FeeUSD + f.FeeBase*(l.Worth-f.Px)
 	case core.XMR:
 		l.Hedges++
 		l.Hedge += f.Side.F() * f.Sz * (l.Perp - f.Px)

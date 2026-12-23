@@ -38,7 +38,7 @@ type Exit int
 const (
 	Stay    Exit = iota
 	Orderly      // rest an offer and lower it until it sells
-	Urgent       // sell now, but not more than 3% below the usual price
+	Urgent       // sell now, but not more than 3% below the fair price
 	Flee         // sell now at almost any price
 )
 
@@ -91,7 +91,7 @@ func Want(m *market.Market, bal core.Balance, fees core.Fees, g Grids, p Params,
 	clip := p.Clip * p.Budget * (1 - lim.Shrink)
 	// HXMR that falls below Monero still counts in full, so that a crash does not make
 	// room for more of it.
-	have := bal.HXMR * math.Max(m.Fair(), perp)
+	have := bal.HXMR * math.Max(m.Worth(), perp)
 
 	swing := math.Max(m.Swing(), minSwing)
 	q := Quotes{Swing: swing, Limit: limit}
@@ -194,14 +194,14 @@ func Sell(m *market.Market, bal core.Balance, g Grids, exit Exit, age int64) *co
 		o.Px = g.Spot.RoundPx(bid*math.Max(0.5, 0.97-0.03*float64(age/5_000)), true)
 		return o
 	case Urgent:
-		o.Px = g.Spot.RoundPx(m.Price()*(1+m.Slow/1e4)*0.97, true)
+		o.Px = g.Spot.RoundPx(m.Fair()*0.97, true)
 		if bid < o.Px {
 			return nil // nobody pays that now
 		}
 		return o
 	}
-	// Start 10 bps above fair and come down 10 bps a minute until somebody buys.
-	px := m.Fair() * (1 + (10-10*float64(age)/60_000)/1e4)
+	// Start 10 bps above the market and come down 10 bps a minute until somebody buys.
+	px := m.Worth() * (1 + (10-10*float64(age)/60_000)/1e4)
 	if px <= bid {
 		o.Px = g.Spot.RoundPx(bid*0.999, true)
 		return o

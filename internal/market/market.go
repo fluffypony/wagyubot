@@ -107,8 +107,12 @@ func (m *Market) Apply(now int64, ev core.Event) {
 // Price is the Monero price we measure everything against.
 func (m *Market) Price() float64 { return m.Perp.Mid() }
 
-// Fair is the current value of one HXMR in this market.
-func (m *Market) Fair() float64 { return m.Price() * (1 + m.Fast/1e4) }
+// Worth is what one HXMR brings in this market now.
+func (m *Market) Worth() float64 { return m.Price() * (1 + m.Fast/1e4) }
+
+// Fair is what one HXMR should cost: Monero and the premium that HXMR usually has.
+// Our orders stand on both sides of it.
+func (m *Market) Fair() float64 { return m.Price() * (1 + m.Slow/1e4) }
 
 // Problem says why the data cannot be used, or "".
 func (m *Market) Problem() string {

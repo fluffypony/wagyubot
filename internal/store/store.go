@@ -39,7 +39,7 @@ type Fill struct {
 	Mode string `json:"mode"` // paper or live
 	core.Fill
 	// Gain is what the fill was worth at that moment, in USD: its price against the
-	// fair one, before fees.
+	// market's, before fees.
 	Gain float64 `json:"gain"`
 }
 

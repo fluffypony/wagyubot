@@ -106,7 +106,7 @@ func (t *Trader) Resize(m *market.Market, budget float64) {
 	if !ok || budget == t.Params.Budget {
 		return
 	}
-	t.Ledger.Mark(t.balance, m.Fair(), m.Price())
+	t.Ledger.Mark(t.balance, m.Worth(), m.Price())
 	before := t.Equity(m)
 	v.Scale(budget / t.Params.Budget)
 	t.balance = t.Venue.Balance()
@@ -118,7 +118,7 @@ func (t *Trader) Resize(m *market.Market, budget float64) {
 
 // Equity is what the account is worth now.
 func (t *Trader) Equity(m *market.Market) float64 {
-	return t.Venue.Balance().Equity(m.Fair(), m.Price())
+	return t.Venue.Balance().Equity(m.Worth(), m.Price())
 }
 
 // Handle shows an event to the account and books the results. It returns our fills.
@@ -126,8 +126,8 @@ func (t *Trader) Handle(now int64, m *market.Market, ev core.Event) []core.Fill 
 	if m.Price() == 0 {
 		return nil // nothing can be valued yet
 	}
-	t.Ledger.Mark(t.balance, m.Fair(), m.Price())
-	before, earned := t.balance.Equity(m.Fair(), m.Price()), t.Ledger.Total()
+	t.Ledger.Mark(t.balance, m.Worth(), m.Price())
+	before, earned := t.balance.Equity(m.Worth(), m.Price()), t.Ledger.Total()
 	var fills []core.Fill
 	for _, r := range t.Venue.Handle(now, ev) {
 		if f, ok := r.(core.FillEvent); ok {
