@@ -153,7 +153,7 @@ func TestWakeCodex(t *testing.T) {
 	}
 	args := strings.Join(last().Args, " ")
 	for _, want := range []string{"exec --sandbox read-only --skip-git-repo-check --ephemeral --disable shell_tool --disable unified_exec --disable view_image -c",
-		`-c approval_policy="never"`, `-c mcp_servers.wagyubot.command="` + w.bot + `"`, `mcp_servers.wagyubot.default_tools_approval_mode="approve"`,
+		`-c approval_policy="never" -c web_search="live"`, `-c mcp_servers.wagyubot.command="` + w.bot + `"`, `mcp_servers.wagyubot.default_tools_approval_mode="approve"`,
 		`mcp_servers.wagyubot.env.WAGYUBOT_DIR="` + dir + `"`, "mcp_servers.other.enabled=false", "mcp_servers.z-2.enabled=false",
 		"$wagyubot-supervise Write the daily report."} {
 		if !strings.Contains(args, want) {
@@ -168,7 +168,7 @@ func TestWakeCodex(t *testing.T) {
 	}
 	// A server whose name the command line cannot say keeps the whole file out.
 	w.write(config, "[mcp_servers.\"my.server\"]\ncommand = \"x\"\n")
-	t.Setenv("FAKE_HELP", "      --no-subagents\n          Disable subagent tools")
+	t.Setenv("FAKE_HELP", "      --no-subagents\n          Disable subagent tools\n      --web-search <MODE>\n")
 	if err := Wake(ctx, h, w.bot, dir, "x"); err != nil {
 		t.Fatal(err)
 	}
@@ -177,6 +177,9 @@ func TestWakeCodex(t *testing.T) {
 	}
 	if !slices.Contains(last().Args, "--no-subagents") {
 		t.Error("may start more agents:", last().Args)
+	}
+	if after(last().Args, "--web-search") != "live" || slices.Contains(last().Args, `web_search="live"`) {
+		t.Error("an old setting for the search:", last().Args)
 	}
 }
 

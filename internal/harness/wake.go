@@ -141,9 +141,10 @@ func wakeClaude(bin, dir, reason string) ([]string, error) {
 		"--no-session-persistence"}, nil
 }
 
-// codexOff are Codex's features that give a model something to act with.
+// codexOff are Codex's features that give a model something to act with, or something
+// of the user's to tell.
 var codexOff = []string{"shell_tool", "unified_exec", "apps", "plugins", "multi_agent", "multi_agent_v2", "computer_use",
-	"browser_use", "image_generation", "goals", "view_image"}
+	"browser_use", "image_generation", "goals", "view_image", "memories"}
 
 var bareKey = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
@@ -184,7 +185,12 @@ func wakeCodex(ctx context.Context, h Harness, bin, dir, reason string) ([]strin
 	set := func(key, value string) { args = append(args, "-c", key+"="+value) }
 	// No one is there to be asked, so what needs a yes is refused.
 	set("approval_policy", quote("never"))
-	set("web_search", quote("live"))
+	// Codex has a flag for the search since version 0.180 and warns about the setting.
+	if strings.Contains(help, "--web-search") {
+		args = append(args, "--web-search", "live")
+	} else {
+		set("web_search", quote("live"))
+	}
 	set(server+"command", quote(bin))
 	set(server+"args", list(serverArgs))
 	set(server+"enabled", "true")
