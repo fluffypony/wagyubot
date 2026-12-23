@@ -413,7 +413,8 @@ type Order struct {
 	Sz         float64 `json:"sz"` // what is still open
 	Tif        string  `json:"tif"`
 	ReduceOnly bool    `json:"reduceOnly,omitempty"`
-	Busy       bool    `json:"busy,omitempty"` // a change is on its way to the exchange
+	Busy       bool    `json:"busy,omitempty"`    // a change is on its way to the exchange
+	Refused    bool    `json:"refused,omitempty"` // it does not rest: it only keeps its job until the next try
 }
 
 // Action asks a venue to change orders. Exactly one field is used.

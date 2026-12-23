@@ -482,7 +482,13 @@ func (b *Bot) everySecond(now int64) {
 
 // stuck says what is wrong with the key, and what that means for the orders.
 func (b *Bot) stuck() string {
-	if n := len(b.acc.Open()); n > 0 {
+	n := 0
+	for _, o := range b.acc.Open() {
+		if !o.Refused {
+			n++
+		}
+	}
+	if n > 0 {
 		return fmt.Sprintf("%s Until then nobody can take down the orders that rest there (%d) or hedge what they buy. You can cancel them yourself at Hyperliquid.", b.trouble, n)
 	}
 	return b.trouble

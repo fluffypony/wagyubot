@@ -203,10 +203,8 @@ func (t *Trader) Decide(now int64, m *market.Market, lim strategy.Limits) {
 	t.Quotes = strategy.Want(m, bal, t.Venue.Rates(), t.grids, t.Params, lim)
 	want := t.Quotes.Orders
 
-	quotesOpen := false
-	for _, o := range open {
-		quotesOpen = quotesOpen || o.Slot != "h" && o.Slot != "x"
-	}
+	resting := slices.DeleteFunc(slices.Clone(open), func(o core.Order) bool { return o.Refused })
+	quotesOpen := slices.ContainsFunc(resting, func(o core.Order) bool { return o.Slot != "h" && o.Slot != "x" })
 	if lim.Exit == strategy.Stay {
 		t.exitSince = 0
 	} else {
@@ -225,7 +223,7 @@ func (t *Trader) Decide(now int64, m *market.Market, lim strategy.Limits) {
 
 	for i := range want {
 		w := &want[i]
-		if !t.fit(w, open, bal) {
+		if !t.fit(w, resting, bal) {
 			continue
 		}
 		urgent := 0.0

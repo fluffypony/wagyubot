@@ -197,6 +197,47 @@ func TestLiveRestart(t *testing.T) {
 	}
 }
 
+// noted is an exchange that says nothing either, and remembers what it was asked.
+type noted struct {
+	silent
+	acts []core.Action
+}
+
+func (n *noted) Act(acts []core.Action) { n.acts = acts }
+
+// An offer that the exchange refused keeps its job for up to a minute, but it holds no
+// HXMR. The bot must not wait for it when it has to sell.
+func TestASaleDoesNotWaitForARefusedOffer(t *testing.T) {
+	now := int64(1_800_000_000_000)
+	m := market.New()
+	m.Recall(market.Memory{Variance: 9, Samples: 100})
+	for _, coin := range []string{core.XMR, core.HXMR} {
+		m.Apply(now, core.BookEvent{Coin: coin, Book: core.Book{Time: now, Bids: []core.Level{{Px: 399.9, Sz: 1000}}, Asks: []core.Level{{Px: 400.1, Sz: 1000}}}})
+	}
+	out := &noted{}
+	a := New(out, Memory{})
+	tr := engine.NewTrader("live", 1, engine.Steady, a, strategy.Grids{Spot: hl.Market{Coin: core.HXMR, SzDecimals: 5, Spot: true}, Perp: hl.Market{Coin: core.XMR, SzDecimals: 3}})
+	tr.Handle(now, m, core.TickEvent{})
+	tr.Handle(now, m, core.AccountEvent{Time: now, Quota: 10_000, Balance: core.Balance{USDC: 1000, HXMR: 1, Perp: -1, PerpEntry: 400}})
+	tr.Decide(now, m, strategy.Limits{})
+	var no []core.OrderAnswer
+	for _, act := range out.acts {
+		no = append(no, core.OrderAnswer{Cloid: act.Place.Cloid, Status: "rejected: trading is halted"})
+	}
+	if len(no) < 2 {
+		t.Fatalf("%+v", out.acts)
+	}
+	tr.Handle(now, m, core.AnswerEvent{Orders: no})
+	out.acts = nil
+	tr.Decide(now+1, m, strategy.Limits{Exit: strategy.Orderly})
+	if len(out.acts) != 1 || out.acts[0].Place == nil || out.acts[0].Place.Slot != "x" || out.acts[0].Place.Sz != 1 {
+		t.Fatalf("%+v", out.acts)
+	}
+	if open := a.Open(); len(open) != len(no)+1 || !open[0].Refused || !open[0].Busy || open[len(no)].Refused {
+		t.Fatalf("%+v", open)
+	}
+}
+
 // silent is an exchange that takes everything and says nothing.
 type silent struct{ since, paid int64 }
 

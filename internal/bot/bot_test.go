@@ -951,6 +951,38 @@ func TestHXMRWithoutAPrice(t *testing.T) {
 	r.refused(r.b.GoLive(ctx, 100), "no price yet")
 }
 
+// Only orders that rest are shown as such. One that the exchange refused keeps its place
+// for a while so that the bot does not send it again at once.
+func TestRefusedOrdersDoNotRest(t *testing.T) {
+	x := exchange(t)
+	x.SetStill(true)
+	x.AddUser(wallet, "0xnobody", 1000)
+	r := run(t, x, t.TempDir())
+	r.live(1000)
+	x.SetChaos(fakehl.Chaos{Halt: true})
+	r.must(r.b.Stop(ctx, false))
+	r.until("the stop", func(s *State) bool { return s.Phase == Stopped && r.resting() == 0 })
+	r.must(r.b.Start(ctx))
+	last := time.Now()
+	r.until("three seconds without an order", func(s *State) bool {
+		if len(s.Orders) > 0 || s.Unsure || s.Phase != Trading {
+			last = time.Now()
+		}
+		return time.Since(last) > 3*time.Second
+	})
+	r.must(r.b.do(ctx, func() error {
+		if len(r.b.acc.Open()) == 0 {
+			t.Error("nothing was refused, so this test shows nothing")
+		}
+		r.b.trouble = "The key is dead."
+		if got := r.b.stuck(); got != r.b.trouble {
+			t.Error(got)
+		}
+		r.b.trouble = ""
+		return nil
+	}))
+}
+
 // When the key is dead the bot can close nothing, so it must say what it would leave.
 func TestPaperWithADeadKey(t *testing.T) {
 	defer func(d time.Duration) { downIn = d }(downIn)

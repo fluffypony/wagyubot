@@ -274,7 +274,7 @@ func (b *Bot) build(now int64) *State {
 	s.Orders = []Quote{}
 	cost := t.Venue.Rates().SpotMaker + strategy.HedgeCost(t.Venue.Rates())
 	for _, o := range t.Venue.Open() {
-		if o.Coin != core.HXMR || o.Tif != core.PostOnly || fair == 0 {
+		if o.Coin != core.HXMR || o.Tif != core.PostOnly || o.Refused || fair == 0 {
 			continue
 		}
 		s.Orders = append(s.Orders, Quote{Side: o.Side.String(), Px: o.Px, Sz: o.Sz, USD: o.Px * o.Sz, Away: core.Bps(math.Abs(o.Px/fair - 1)),

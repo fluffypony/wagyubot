@@ -400,7 +400,7 @@ func (a *Account) Open() []core.Order {
 	out := make([]core.Order, len(a.orders))
 	for i, o := range a.orders {
 		out[i] = o.Order
-		out[i].Busy = o.busy()
+		out[i].Busy, out[i].Refused = o.busy(), o.over && o.oid == 0
 	}
 	return out
 }

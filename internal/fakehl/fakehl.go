@@ -30,6 +30,7 @@ type Chaos struct {
 	Break  float64       // chance of HTTP 500 with nothing executed
 	Delay  time.Duration // longest delay before and after an action
 	Cut    float64       // chance per step that all WebSockets are cut
+	Halt   bool          // every new or changed order is refused; cancels work
 }
 
 // Order is a resting order.
@@ -727,6 +728,8 @@ func (e *Exchange) place(addr string, a *Account, w orderWire) any {
 		o.Side = core.Buy
 	}
 	switch {
+	case e.chaos.Halt:
+		return bad("Trading is halted.")
 	case o.Cloid != "" && find(a, o.Cloid) != nil:
 		return bad("Duplicate client order ID.")
 	case !core.SamePx(m.RoundPx(o.Px, true), o.Px):
