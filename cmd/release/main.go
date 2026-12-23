@@ -1,4 +1,274 @@
 // Release builds WagyuBot for every platform, packs and signs it.
+//
+//	release keygen                           make a signing key
+//	release -version 1.2.3 [-date …] <dir>   build a release into dir
+//
+// WAGYUBOT_RELEASE_KEY names the file with the signing key. The folder that comes
+// out holds the archives, latest.json with its signature, and the two installers.
+// "node site/build.mjs <dir> <new folder>" puts them where the website has them.
 package main
 
-func main() {}
+import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/flate"
+	"compress/gzip"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/fluffypony/wagyubot/internal/release"
+)
+
+const keyEnv = "WAGYUBOT_RELEASE_KEY"
+
+// The website cannot hold a larger file.
+const largest = 25 << 20
+
+var targets = []struct{ os, arch string }{
+	{"darwin", "arm64"}, {"darwin", "amd64"},
+	{"linux", "arm64"}, {"linux", "amd64"},
+	{"windows", "amd64"}, {"windows", "arm64"},
+}
+
+// packed is the time on every file in an archive, so that the same source gives the
+// same bytes.
+var packed = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// builtKey is the key that released programs trust. A test changes it.
+var builtKey = release.Key
+
+func main() {
+	if err := run(os.Args[1:], os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string, out io.Writer) error {
+	f := flag.NewFlagSet("release", flag.ContinueOnError)
+	version := f.String("version", "", "the version, such as 1.2.3")
+	date := f.String("date", time.Now().UTC().Format(time.DateOnly), "the date of the release")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	if f.Arg(0) == "keygen" && f.NArg() == 1 {
+		return keygen(out)
+	}
+	if f.NArg() != 1 || !release.Valid(*version) {
+		return errors.New("usage: release keygen\n       release -version 1.2.3 <output folder>")
+	}
+	key, err := signingKey()
+	if err != nil {
+		return err
+	}
+	public := base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey))
+	if builtKey != "" && builtKey != public {
+		return errors.New("this key is not the one in internal/release.Key: programs would refuse the release")
+	}
+	if builtKey == "" {
+		fmt.Fprintln(out, "internal/release.Key is empty. The programs of this build trust the key that signs it.")
+	}
+	root, err := moduleRoot()
+	if err != nil {
+		return err
+	}
+	dir, err := filepath.Abs(f.Arg(0))
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	work, err := os.MkdirTemp("", "wagyubot-release-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+
+	m := release.Manifest{Version: *version, Date: *date, Files: map[string]release.File{}}
+	for _, t := range targets {
+		program := filepath.Join(work, t.os+"-"+t.arch)
+		if err := build(root, program, t.os, t.arch, *version, public); err != nil {
+			return err
+		}
+		data, err := os.ReadFile(program)
+		if err != nil {
+			return err
+		}
+		name := release.ArchiveName(*version, t.os, t.arch)
+		archive, err := pack(t.os, data)
+		if err != nil {
+			return err
+		}
+		if len(archive) > largest {
+			return fmt.Errorf("%s is %d bytes, and the website takes at most %d", name, len(archive), largest)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), archive, 0o644); err != nil {
+			return err
+		}
+		sum := sha256.Sum256(archive)
+		m.Files[t.os+"-"+t.arch] = release.File{Name: name, Size: int64(len(archive)), SHA256: hex.EncodeToString(sum[:])}
+		fmt.Fprintf(out, "%-42s %5.1f MB\n", name, float64(len(archive))/1e6)
+	}
+
+	list, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	list = append(list, '\n')
+	if err := os.WriteFile(filepath.Join(dir, "latest.json"), list, 0o644); err != nil {
+		return err
+	}
+	sig := base64.StdEncoding.EncodeToString(ed25519.Sign(key, list)) + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "latest.json.sig"), []byte(sig), 0o644); err != nil {
+		return err
+	}
+	for _, name := range []string{"install.sh", "install.ps1"} {
+		if err := fill(filepath.Join(root, "site", name+".tmpl"), filepath.Join(dir, name), m); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(out, "Version %s is in %s\n", *version, dir)
+	return nil
+}
+
+func keygen(out io.Writer) error {
+	path := os.Getenv(keyEnv)
+	if path == "" {
+		return fmt.Errorf("set %s to the file that will hold the key", keyEnv)
+	}
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+	// Never over an old key: without it, installed programs can no longer upgrade.
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(hex.EncodeToString(private.Seed()) + "\n")
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(out, "Put this public key in internal/release.Key:")
+	fmt.Fprintln(out, base64.StdEncoding.EncodeToString(public))
+	return nil
+}
+
+func signingKey() (ed25519.PrivateKey, error) {
+	path := os.Getenv(keyEnv)
+	if path == "" {
+		return nil, fmt.Errorf("set %s to the file with the signing key", keyEnv)
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("others can read %s; run: chmod 600 %s", path, path)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	seed, err := hex.DecodeString(strings.TrimSpace(string(raw)))
+	if err != nil || len(seed) != ed25519.SeedSize {
+		return nil, fmt.Errorf("%s does not hold a key: it must be %d bytes in hex", path, ed25519.SeedSize)
+	}
+	return ed25519.NewKeyFromSeed(seed), nil
+}
+
+func moduleRoot() (string, error) {
+	out, err := exec.Command("go", "env", "GOMOD").Output()
+	mod := strings.TrimSpace(string(out))
+	if err != nil || filepath.Base(mod) != "go.mod" {
+		return "", errors.New("run this in the source folder of WagyuBot, with go on the PATH")
+	}
+	return filepath.Dir(mod), nil
+}
+
+func build(root, to, goos, goarch, version, public string) error {
+	flags := "-s -w -X main.version=" + version + " -X github.com/fluffypony/wagyubot/internal/release.key=" + public
+	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", flags, "-o", to, "./cmd/wagyubot")
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+goos, "GOARCH="+goarch)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("cannot build for %s-%s: %w\n%s", goos, goarch, err, out)
+	}
+	return nil
+}
+
+// pack puts the program alone into a tar.gz, or a zip for Windows.
+func pack(goos string, program []byte) ([]byte, error) {
+	var out bytes.Buffer
+	name := release.ProgramName(goos)
+	if goos == "windows" {
+		z := zip.NewWriter(&out)
+		z.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) { return flate.NewWriter(w, flate.BestCompression) })
+		h := &zip.FileHeader{Name: name, Method: zip.Deflate, Modified: packed}
+		h.SetMode(0o755)
+		w, err := z.CreateHeader(h)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := w.Write(program); err != nil {
+			return nil, err
+		}
+		err = z.Close()
+		return out.Bytes(), err
+	}
+	gz, err := gzip.NewWriterLevel(&out, gzip.BestCompression)
+	if err != nil {
+		return nil, err
+	}
+	t := tar.NewWriter(gz)
+	h := &tar.Header{Name: name, Mode: 0o755, Size: int64(len(program)), ModTime: packed, Typeflag: tar.TypeReg, Format: tar.FormatUSTAR}
+	if err := t.WriteHeader(h); err != nil {
+		return nil, err
+	}
+	if _, err := t.Write(program); err != nil {
+		return nil, err
+	}
+	if err := errors.Join(t.Close(), gz.Close()); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+var blank = regexp.MustCompile(`__[A-Z0-9_]+__`)
+
+// fill writes an installer with the version and the sums of this release in it.
+func fill(template, to string, m release.Manifest) error {
+	raw, err := os.ReadFile(template)
+	if err != nil {
+		return err
+	}
+	pairs := []string{"__VERSION__", m.Version}
+	for platform, f := range m.Files {
+		pairs = append(pairs, "__SHA256_"+strings.ToUpper(strings.ReplaceAll(platform, "-", "_"))+"__", f.SHA256)
+	}
+	text := strings.NewReplacer(pairs...).Replace(string(raw))
+	if left := blank.FindString(text); left != "" {
+		return fmt.Errorf("%s asks for %s, which this release does not have", template, left)
+	}
+	return os.WriteFile(to, []byte(text), 0o755)
+}
