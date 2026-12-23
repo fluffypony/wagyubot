@@ -109,6 +109,7 @@ type memory struct {
 }
 
 type twin struct {
+	Budget  float64      `json:"budget"` // that the account has the size of
 	Account paper.Saved  `json:"account"`
 	Books   engine.Saved `json:"books"`
 }
@@ -398,8 +399,11 @@ func (b *Bot) assemble() {
 
 // twin starts a paper account, with its old books if there are any.
 func (b *Bot) twin(name string, id byte, p strategy.Params) *engine.Trader {
-	v := paper.New(p.Budget, b.mem.Fees, 500)
 	old, ok := b.mem.Twins[name]
+	if ok {
+		p.Budget = old.Budget
+	}
+	v := paper.New(p.Budget, b.mem.Fees, 500)
 	if ok {
 		v.Load(old.Account)
 	}
@@ -520,8 +524,6 @@ func (b *Bot) everyMinute(now int64) {
 	b.save()
 }
 
-// first is how much of the budget a live account uses on its first day.
-func first(budget float64) float64 { return math.Max(budget/4, math.Min(budget, engine.MinBudget)) }
 // record adds this minute to the history. The paper account goes on beside a live one,
 // so its history does too.
 func (b *Bot) record(now int64) {
@@ -548,12 +550,17 @@ func (b *Bot) compare(now int64) {
 	b.weekAgo = b.store.ProfitAt(b.mem.Mode, b.mem.Since, now-7*day)
 }
 
+// first is how much of the budget a live account uses on its first day.
+func first(budget float64) float64 { return math.Max(budget/4, math.Min(budget, engine.MinBudget)) }
 
 // budget keeps the accounts at the size that the user set, or less when the live
 // account is smaller than that.
 func (b *Bot) budget(now int64) {
 	want := b.mem.Controls.Budget
-	if b.acc != nil && b.acc.Ready() {
+	if b.acc != nil {
+		if !b.acc.Ready() {
+			return
+		}
 		if have := b.e.Main.Equity(b.e.Market); have < 0.98*want {
 			want = math.Max(have, engine.MinBudget)
 		}
@@ -594,7 +601,7 @@ func (b *Bot) save() {
 	m.Ladder = *b.e.Ladder
 	for _, t := range b.e.Traders {
 		if v, ok := t.Venue.(*paper.Account); ok {
-			m.Twins[t.Name] = twin{v.Save(), t.Save()}
+			m.Twins[t.Name] = twin{t.Params.Budget, v.Save(), t.Save()}
 		}
 	}
 	if b.acc != nil && b.acc.Ready() {
