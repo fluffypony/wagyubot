@@ -31,8 +31,7 @@ func TestServerRecoversOurAddress(t *testing.T) {
 	for name, call := range map[string]func() error{
 		"place":          func() error { _, err := x.Place(ctx, []Order{o, noCloid}); return err },
 		"modify":         func() error { _, err := x.Modify(ctx, []Order{o}); return err },
-		"cancel":         func() error { return x.Cancel(ctx, refs) },
-		"cancel oid":     func() error { return x.CancelOids(ctx, eth.Asset, []int64{1, 1 << 41}) },
+		"cancel":         func() error { _, err := x.Cancel(ctx, refs); return err },
 		"schedule":       func() error { return x.ScheduleCancel(ctx, time.Now().Add(time.Minute)) },
 		"unschedule":     func() error { return x.ScheduleCancel(ctx, time.Time{}) },
 		"leverage":       func() error { return x.SetLeverage(ctx, eth, 3) },

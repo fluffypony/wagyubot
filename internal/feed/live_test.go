@@ -74,7 +74,7 @@ func TestLiveFeeds(t *testing.T) {
 	defer cancel()
 	raw := make(chan Raw, 4096)
 	sink := func(r Raw) { raw <- r }
-	go Hyperliquid(ctx, "wss://api.hyperliquid.xyz/ws", "", sink)
+	go Hyperliquid(ctx, "wss://api.hyperliquid.xyz/ws", "", nil, sink)
 	Venues(ctx, sink)
 	go Poll(ctx, "w.terms", "https://api.wagyu.xyz/v2/bridges/terms", 5*time.Second, sink)
 	p, seen := NewParser(), map[string]int{}

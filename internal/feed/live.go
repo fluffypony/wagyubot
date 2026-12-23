@@ -144,15 +144,18 @@ func sub(kv ...string) any {
 	return map[string]any{"method": "subscribe", "subscription": m}
 }
 
-// Hyperliquid streams both books, trades and funding, and, when user is set, the
-// account's own orders, fills and balances.
-func Hyperliquid(ctx context.Context, wsURL, user string, out Sink) {
+// Hyperliquid streams both books, trades and funding, the transfers of the watched
+// accounts and, when user is set, that account's own orders, fills and funding.
+func Hyperliquid(ctx context.Context, wsURL, user string, watched []string, out Sink) {
 	s := socket{name: "hyperliquid", url: wsURL, ping: map[string]string{"method": "ping"}, quiet: 15 * time.Second, split: splitHL}
 	for _, c := range []string{core.HXMR, core.XMR} {
 		s.hello = append(s.hello, sub("type", "l2", "c", c), sub("type", "bbo", "coin", c), sub("type", "trades", "coin", c), sub("type", "activeAssetCtx", "coin", c))
 	}
+	for _, a := range watched {
+		s.hello = append(s.hello, sub("type", "userNonFundingLedgerUpdates", "user", a))
+	}
 	if user != "" {
-		s.hello = append(s.hello, sub("type", "orderUpdates", "user", user), sub("type", "userFills", "user", user))
+		s.hello = append(s.hello, sub("type", "orderUpdates", "user", user), sub("type", "userFills", "user", user), sub("type", "userFundings", "user", user))
 	}
 	s.run(ctx, out)
 }

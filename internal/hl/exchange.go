@@ -88,6 +88,11 @@ func (x *Exchange) send(ctx context.Context, action any) ([]json.RawMessage, err
 	return x.c.Send(ctx, signed)
 }
 
+// Refused is the exchange's clear no to a whole action: none of it was executed.
+type Refused struct{ Why string }
+
+func (r *Refused) Error() string { return "hyperliquid: " + r.Why }
+
 // Send posts a signed action.
 func (c *Client) Send(ctx context.Context, signed any) ([]json.RawMessage, error) {
 	var out struct {
@@ -102,7 +107,7 @@ func (c *Client) Send(ctx context.Context, signed any) ([]json.RawMessage, error
 		if json.Unmarshal(out.Response, &msg) != nil {
 			msg = string(out.Response)
 		}
-		return nil, errors.New("hyperliquid: " + msg)
+		return nil, &Refused{msg}
 	}
 	var r struct {
 		Data struct{ Statuses []json.RawMessage }
@@ -192,32 +197,18 @@ func cancelByCloid(refs []CancelRef) cancelAction {
 	return a
 }
 
-// Cancel cancels by client order ID. An order that is already gone is not an error.
-func (x *Exchange) Cancel(ctx context.Context, refs []CancelRef) error {
-	return cancelErr(x.send(ctx, cancelByCloid(refs)))
-}
-
-// CancelOids cancels by exchange order ID.
-func (x *Exchange) CancelOids(ctx context.Context, asset int, oids []int64) error {
-	a := cancelOidAction{Type: "cancel", Fast: true}
-	for _, o := range oids {
-		a.Cancels = append(a.Cancels, cancelOidWire{asset, o})
-	}
-	return cancelErr(x.send(ctx, a))
-}
-
-func cancelErr(raw []json.RawMessage, err error) error {
+// Cancel cancels by client order ID. It returns one error per order, nil for success.
+func (x *Exchange) Cancel(ctx context.Context, refs []CancelRef) ([]error, error) {
+	raw, err := x.send(ctx, cancelByCloid(refs))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var errs []error
-	for _, r := range raw {
-		var s struct{ Error string }
-		if json.Unmarshal(r, &s) == nil && s.Error != "" && !strings.Contains(s.Error, "never placed, already canceled, or filled") {
-			errs = append(errs, errors.New(s.Error))
-		}
+	res, err := orderResults(len(refs), raw)
+	out := make([]error, len(res))
+	for i, r := range res {
+		out[i] = r.Err
 	}
-	return errors.Join(errs...)
+	return out, err
 }
 
 // PresignCancel signs a cancel that stays usable until about two days after

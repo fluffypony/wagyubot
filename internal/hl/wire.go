@@ -45,17 +45,6 @@ type cancelAction struct {
 	Fast    bool         `json:"f,omitempty" msgpack:"f,omitempty"` // jump the queue; false must be left out
 }
 
-type cancelOidWire struct {
-	Asset int   `json:"a" msgpack:"a"`
-	Oid   int64 `json:"o" msgpack:"o"`
-}
-
-type cancelOidAction struct {
-	Type    string          `json:"type" msgpack:"type"`
-	Cancels []cancelOidWire `json:"cancels" msgpack:"cancels"`
-	Fast    bool            `json:"f,omitempty" msgpack:"f,omitempty"`
-}
-
 type modifyWire struct {
 	Oid   string    `json:"oid" msgpack:"oid"` // the client order ID of the resting order
 	Order orderWire `json:"order" msgpack:"order"`

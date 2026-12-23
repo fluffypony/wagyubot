@@ -117,7 +117,7 @@ func (c *Client) SpotMarket(ctx context.Context, tokenID string) (Market, error)
 		}
 		for _, u := range meta.Universe {
 			if u.Tokens == [2]int{t.Index, 0} {
-				return Market{Coin: u.Name, Asset: 10000 + u.Index, SzDecimals: t.SzDecimals, Spot: true, Name: t.Name + "/USDC"}, nil
+				return Market{Coin: u.Name, Asset: 10000 + u.Index, Token: t.Index, SzDecimals: t.SzDecimals, Spot: true, Name: t.Name + "/USDC"}, nil
 			}
 		}
 	}
@@ -192,8 +192,8 @@ type SpotBalance struct {
 	Hold  Num
 }
 
-// SpotBalances returns all token balances. In unified mode the USDC balance is
-// also the perp collateral.
+// SpotBalances returns all token balances. In unified mode the USDC balance is also
+// the perp collateral, and its total includes the open profit of all perps.
 func (c *Client) SpotBalances(ctx context.Context, user string) ([]SpotBalance, error) {
 	var s struct{ Balances []SpotBalance }
 	err := c.info(ctx, &s, "spotClearinghouseState", "user", user)
@@ -215,6 +215,7 @@ type PerpPosition struct {
 
 // PerpState is the perp side of the account.
 type PerpState struct {
+	Time         int64
 	AccountValue float64
 	Withdrawable float64
 	MaintMargin  float64
@@ -228,11 +229,12 @@ func (c *Client) PerpState(ctx context.Context, user string) (PerpState, error) 
 		CrossMaintenanceMarginUsed Num
 		Withdrawable               Num
 		AssetPositions             []struct{ Position PerpPosition }
+		Time                       int64
 	}
 	if err := c.info(ctx, &s, "clearinghouseState", "user", user); err != nil {
 		return PerpState{}, err
 	}
-	out := PerpState{AccountValue: s.MarginSummary.AccountValue.F(), Withdrawable: s.Withdrawable.F(), MaintMargin: s.CrossMaintenanceMarginUsed.F()}
+	out := PerpState{Time: s.Time, AccountValue: s.MarginSummary.AccountValue.F(), Withdrawable: s.Withdrawable.F(), MaintMargin: s.CrossMaintenanceMarginUsed.F()}
 	for _, p := range s.AssetPositions {
 		out.Positions = append(out.Positions, p.Position)
 	}
@@ -277,6 +279,28 @@ type Fill struct {
 func (c *Client) FillsSince(ctx context.Context, user string, ms int64) (f []Fill, err error) {
 	err = c.info(ctx, &f, "userFillsByTime", "user", user, "startTime", ms)
 	return
+}
+
+// UserFunding is one funding payment to the account; negative means it paid.
+type UserFunding struct {
+	Time int64
+	Coin string
+	USDC Num
+}
+
+// FundingSince returns the account's funding payments from a time in Unix ms.
+func (c *Client) FundingSince(ctx context.Context, user string, ms int64) ([]UserFunding, error) {
+	var rows []struct {
+		Time  int64
+		Delta UserFunding
+	}
+	err := c.info(ctx, &rows, "userFunding", "user", user, "startTime", ms)
+	out := make([]UserFunding, len(rows))
+	for i, r := range rows {
+		out[i] = r.Delta
+		out[i].Time = r.Time
+	}
+	return out, err
 }
 
 // Role says what an address is: "user", "agent", "vault", "subAccount" or "missing".

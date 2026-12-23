@@ -10,6 +10,7 @@ import (
 type Market struct {
 	Coin       string // name in the info and WebSocket APIs: "@1193" or "XMR"
 	Asset      int    // asset ID used in orders
+	Token      int    // index of the base token, spot only
 	SzDecimals int
 	Spot       bool
 	Name       string // display name: "HXMR/USDC"

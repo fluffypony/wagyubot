@@ -113,6 +113,16 @@ func (p *Parser) Parse(r Raw) ([]core.Event, error) {
 		return parseOrders(r.Data)
 	case "hl.userFills":
 		return parseFills(r.Data)
+	case "hl.userFundings":
+		return parseFundings(r.Data)
+	case "own.answer":
+		var e core.AnswerEvent
+		err := json.Unmarshal(r.Data, &e)
+		return one(e, err)
+	case "own.account":
+		var e core.AccountEvent
+		err := json.Unmarshal(r.Data, &e)
+		return one(e, err)
 	case "w.terms":
 		return one(parseTerms(r.Data))
 	case "w.status":
@@ -386,9 +396,14 @@ func parseOrders(data []byte) ([]core.Event, error) {
 	return out, nil
 }
 
+// parseFills skips the history that comes first; the live account asks for what it
+// missed on its own.
 func parseFills(data []byte) ([]core.Event, error) {
-	var m struct{ Fills []hl.Fill }
-	if err := json.Unmarshal(data, &m); err != nil {
+	var m struct {
+		IsSnapshot bool
+		Fills      []hl.Fill
+	}
+	if err := json.Unmarshal(data, &m); err != nil || m.IsSnapshot {
 		return nil, err
 	}
 	out := make([]core.Event, 0, len(m.Fills))
@@ -400,9 +415,26 @@ func parseFills(data []byte) ([]core.Event, error) {
 	return out, nil
 }
 
+func parseFundings(data []byte) ([]core.Event, error) {
+	var m struct {
+		IsSnapshot bool
+		Fundings   []hl.UserFunding
+	}
+	if err := json.Unmarshal(data, &m); err != nil || m.IsSnapshot {
+		return nil, err
+	}
+	var out []core.Event
+	for _, f := range m.Fundings {
+		if f.Coin == core.XMR {
+			out = append(out, core.FundingEvent{Time: f.Time, USD: f.USDC.F()})
+		}
+	}
+	return out, nil
+}
+
 // Fill converts one of our executions as the exchange reports it.
 func Fill(f hl.Fill) core.Fill {
-	out := core.Fill{Time: f.Time, Coin: f.Coin, Side: core.Buy, Px: f.Px.F(), Sz: f.Sz.F(), Maker: !f.Crossed, FeeUSD: f.Fee.F(), Cloid: f.Cloid, ID: f.Tid}
+	out := core.Fill{Time: f.Time, Coin: f.Coin, Side: core.Buy, Px: f.Px.F(), Sz: f.Sz.F(), Maker: !f.Crossed, FeeUSD: f.Fee.F(), Cloid: f.Cloid, Oid: f.Oid, ID: f.Tid}
 	if f.Side == "A" {
 		out.Side = core.Sell
 	}

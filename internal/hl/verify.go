@@ -1,0 +1,38 @@
+package hl
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+// SignerL1 returns the address that signed a trading action, the way the exchange
+// works it out. Only the simulated exchange in the tests needs this.
+func SignerL1(action json.RawMessage, nonce, expires uint64, sig Signature, mainnet bool) (string, error) {
+	var kind struct{ Type string }
+	if err := json.Unmarshal(action, &kind); err != nil {
+		return "", err
+	}
+	var a any
+	switch kind.Type {
+	case "order":
+		a = &orderAction{}
+	case "batchModify":
+		a = &modifyAction{}
+	case "cancelByCloid":
+		a = &cancelAction{}
+	case "updateLeverage":
+		a = &updateLeverageAction{}
+	case "agentSetAbstraction":
+		a = &abstractionAction{}
+	default:
+		return "", fmt.Errorf("unknown action %q", kind.Type)
+	}
+	if err := json.Unmarshal(action, a); err != nil {
+		return "", err
+	}
+	id, err := actionHash(a, "", nonce, expires)
+	if err != nil {
+		return "", err
+	}
+	return recoverAddress(l1Digest(id, mainnet), sig)
+}

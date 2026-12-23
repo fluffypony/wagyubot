@@ -128,12 +128,16 @@ func (k *Key) signL1(action any, vault string, nonce, expiresAfter uint64, mainn
 	if err != nil {
 		return Signature{}, err
 	}
+	return k.sign(l1Digest(id, mainnet)), nil
+}
+
+func l1Digest(actionID []byte, mainnet bool) []byte {
 	source := "b"
 	if mainnet {
 		source = "a"
 	}
-	agent := keccak(keccak([]byte("Agent(string source,bytes32 connectionId)")), keccak([]byte(source)), id)
-	return k.sign(typedDigest("Exchange", 1337, agent)), nil
+	agent := keccak(keccak([]byte("Agent(string source,bytes32 connectionId)")), keccak([]byte(source)), actionID)
+	return typedDigest("Exchange", 1337, agent)
 }
 
 func (k *Key) sign(digest []byte) Signature {

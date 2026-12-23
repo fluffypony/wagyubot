@@ -118,7 +118,10 @@ func TestRecordings(t *testing.T) {
 func TestParseAccountAndIssuer(t *testing.T) {
 	p := NewParser()
 	// Real shapes; amounts and addresses changed.
-	fills := parse(t, p, "hl.userFills", `{"isSnapshot":true,"user":"0xme","fills":[
+	if old := parse(t, p, "hl.userFills", `{"isSnapshot":true,"user":"0xme","fills":[{"coin":"XMR","px":"351","sz":"2","side":"A","time":2,"oid":6,"crossed":true,"fee":"0.3159","tid":10,"feeToken":"USDC"}]}`); len(old) != 0 {
+		t.Fatal("the history that comes first must be skipped")
+	}
+	fills := parse(t, p, "hl.userFills", `{"user":"0xme","fills":[
 		{"coin":"@1193","px":"350","sz":"2","side":"B","time":1,"oid":5,"crossed":false,"fee":"0.0008","tid":9,"cloid":"0xab","feeToken":"HXMR"},
 		{"coin":"XMR","px":"351","sz":"2","side":"A","time":2,"oid":6,"crossed":true,"fee":"0.3159","tid":10,"feeToken":"USDC"},
 		{"coin":"BTC","px":"1","sz":"2","side":"A","time":2,"oid":6,"crossed":true,"fee":"0.1","tid":11,"feeToken":"USDC"}]}`)
