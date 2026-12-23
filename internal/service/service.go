@@ -38,8 +38,9 @@ type manager interface {
 	remove() error
 	start() error
 	stop() error
-	// installed returns the directory that the service runs with, and words for it.
-	installed() (dir, kind string, ok bool)
+	// installed returns the directory and the port that the service runs with, and
+	// words for it. The port is "" where the service was given none.
+	installed() (dir, port, kind string, ok bool)
 }
 
 func system() manager {
@@ -102,15 +103,21 @@ func Restart() error {
 
 // Installed says whether there is a service, and in words what kind.
 func Installed() (bool, string) {
-	_, kind, ok := system().installed()
+	_, _, kind, ok := system().installed()
 	return ok, kind
 }
 
 // Dir is the bot's directory that the installed service runs with, or "". There is
 // one service for each user, and a bot that uses another directory must leave it be.
 func Dir() string {
-	dir, _, _ := system().installed()
+	dir, _, _, _ := system().installed()
 	return dir
+}
+
+// Port is the port that the installed service was given, or "" for the usual one.
+func Port() string {
+	_, port, _, _ := system().installed()
+	return port
 }
 
 // Serves says whether the installed service looks after the bot of dir.
@@ -120,7 +127,16 @@ func Serves(dir string) bool {
 		return false
 	}
 	want, err := filepath.Abs(dir)
-	return err == nil && filepath.Clean(have) == filepath.Clean(want)
+	if err != nil {
+		return false
+	}
+	if filepath.Clean(have) == filepath.Clean(want) {
+		return true
+	}
+	// The same folder by another name, as through a link.
+	a, errA := os.Stat(have)
+	b, errB := os.Stat(want)
+	return errA == nil && errB == nil && os.SameFile(a, b)
 }
 
 // environment is what the bot gets when something else than a person starts it.

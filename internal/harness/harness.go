@@ -152,28 +152,40 @@ func putJSON(text []byte, t table, json5 bool) ([]byte, error) {
 
 // Connected says whether the harness would start this very program.
 func Connected(ctx context.Context, h Harness, bin string) (bool, error) {
+	servers, err := servers(h)
+	return slices.ContainsFunc(servers, func(s map[string]any) bool { return starts(s, bin) }), err
+}
+
+// Registered says whether the harness has a server of the bot's name that Disconnect
+// takes away, whichever program it starts.
+func Registered(h Harness) (bool, error) {
+	servers, err := servers(h)
+	return slices.ContainsFunc(servers, func(s map[string]any) bool { return s != nil && s["url"] == nil }), err
+}
+
+// servers are what the harness's settings files hold under the bot's name.
+func servers(h Harness) ([]map[string]any, error) {
 	a, err := appOf(h)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	files := []string{a.file()}
 	if a.id == "opencode" {
 		files = openCodeFiles()
 	}
+	var out []map[string]any
 	for _, path := range files {
 		s, err := open(path)
 		if err != nil {
-			return false, err
+			return out, err
 		}
 		server, err := read(a, s.text)
 		if err != nil {
-			return false, fmt.Errorf("cannot read %s: %w", short(path), err)
+			return out, fmt.Errorf("cannot read %s: %w", short(path), err)
 		}
-		if starts(server, bin) {
-			return true, nil
-		}
+		out = append(out, server)
 	}
-	return false, nil
+	return out, nil
 }
 
 // read returns the settings of the bot's server in a file, or nil.

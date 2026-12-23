@@ -57,7 +57,7 @@
 <div class="cmd"><code id="c-agent">Read https://wagyubot.com/install.md and install WagyuBot.</code><button class="copy" type="button" data-copy="#c-agent"><span>Copy</span></button></div>
 <p>This downloads a single file, verifies its SHA-256 checksum, and installs it in <code>~/.local/bin</code> (or <code class="long">%LOCALAPPDATA%\Programs\wagyubot</code> on Windows), without requiring administrator privileges. It then invokes <code>wagyubot setup</code>, which launches WagyuBot in the background and registers it with the AI agents installed on your system.</p>
 <p>Setup detects Claude Code, Codex, OpenCode, Cursor, Claude Desktop, VS Code, Zed, Gemini CLI, Antigravity, Copilot CLI, Qwen Code, Amp, Goose, Factory Droid, Kiro, Cline, Devin, Grok Build, Hermes and OpenClaw. It registers WagyuBot in their settings, backing up each modified file to a file with the suffix <code>.before-wagyubot</code> before first modifying it. It also enables WagyuBot's tools in Claude Code to avoid repeated permission prompts. Other MCP clients can access WagyuBot by being allowed to run <code>wagyubot mcp</code>.</p>
-<p>If you prefer to opt out of some of this, you can pass <code>wagyubot setup --no-agents</code> or <code>wagyubot setup --no-service</code>. WagyuBot will remember your preference.</p>
+<p>If you prefer to opt out of some of this, you can pass <code>wagyubot setup --no-agents</code> or <code>wagyubot setup --no-service</code>. Either one also removes what an earlier setup added. WagyuBot will remember your preference until you pass <code>--no-agents=false</code> or <code>--no-service=false</code>.</p>
 <h3>Upgrade it or remove it</h3>
 <p><code>wagyubot upgrade</code> can be used to install an updated version, after verifying its signature. Updates are flagged on the dashboard. <code>wagyubot uninstall</code> uninstalls WagyuBot and its background service and unregisters it from AI agents, while leaving data in place (unless you pass <code>--purge</code>). It refuses to uninstall if the live account still owns HXMR.</p>
 
@@ -99,7 +99,7 @@
   <li><b>Give the bot a key.</b> Sign a message in your wallet creating a new key. This is free. This key will be able to create and cancel orders, but will be unable to withdraw funds. It will expire in 180 days; the bot will notify you in advance. If you do not have a browser wallet, create an API wallet at <a href="https://app.hyperliquid.xyz/API">app.hyperliquid.xyz/API</a> and enter its private key.</li>
   <li><b>Choose the budget and the risk.</b> You will see what this corresponds to in terms of HXMR and stop levels in dollars. Re-enter the budget to begin.</li>
 </ol>
-<p>For the first day, the bot will operate with a quarter of the budget.</p>
+<p>For the first day, the bot will operate with a quarter of the budget, but at least $100.</p>
 <h3>Stop and get your money out</h3>
 <p>Use the Stop button or <code>wagyubot stop</code> to cancel orders. This will leave the HXMR and its hedge in place. If you wish to sell the HXMR and close the hedge as well, select this option when stopping or use <code>wagyubot stop --sell</code>. You can then withdraw funds on Hyperliquid using your wallet. This is not something the bot can do on your behalf.</p>
 <p>If you lose the machine running the bot or it becomes unusable, use your wallet on Hyperliquid to cancel all orders, close the XMR position, and sell the HXMR. You can then delete the bot key on the API page.</p>
@@ -164,7 +164,7 @@
   <tr><td><code>wagyubot service restart</code></td><td>Restarts the background service. Also <code>start</code>, <code>stop</code> and <code>status</code>.</td></tr>
   <tr><td><code>wagyubot doctor</code></td><td>Finds what is wrong and says how to fix it.</td></tr>
 </table></div>
-<p>To learn about the various commands, run <code>wagyubot help</code> [command]. Most commands support a <code>--json</code> flag.</p>
+<p>To learn about the various commands, run <code>wagyubot help</code> [command]. These commands support a <code>--json</code> flag: <code>status</code>, <code>trades</code>, <code>news</code>, <code>log</code>, <code>wait</code>, <code>agent</code>, <code>doctor</code> and <code>version</code>.</p>
 
 <h2 id="server">On a server</h2>
 <p>Since the trading bot only makes money when it is running, it makes sense to run it on an always-on low-power machine. Use the same command to install it on such a machine via SSH. Note that on Linux, user services will be stopped when you log out unless you enable lingering:</p>

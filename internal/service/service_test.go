@@ -105,8 +105,12 @@ func TestLaunchd(t *testing.T) {
 			t.Fatalf("%s", out)
 		}
 	}
-	if !Serves(dir) || Serves(home) {
-		t.Fatal(Dir())
+	if !Serves(dir) || Serves(home) || Port() != "12001" {
+		t.Fatal(Dir(), Port())
+	}
+	link := filepath.Join(home, "link")
+	if err := os.Symlink(dir, link); err != nil || !Serves(link) {
+		t.Fatal("the same folder by another name is not seen", err)
 	}
 	if ok, kind := Installed(); !ok || !strings.Contains(kind, "launchd") {
 		t.Fatal(kind)
@@ -143,8 +147,8 @@ func TestSystemd(t *testing.T) {
 			t.Errorf("the unit lacks %q:\n%s", want, b)
 		}
 	}
-	if !Serves(dir) {
-		t.Fatal(Dir())
+	if !Serves(dir) || Port() != "12001" {
+		t.Fatal(Dir(), Port())
 	}
 	if err := errors.Join(Stop(), Start(), Restart(), Remove()); err != nil {
 		t.Fatal(err)
@@ -198,7 +202,7 @@ func TestRunKey(t *testing.T) {
 		t.Fatalf("got %s, want %s", values["WagyuBot"], want)
 	}
 	b, d, p := parts(want)
-	if b != bin || d != dir || p != "12001" || !Serves(dir) {
+	if b != bin || d != dir || p != "12001" || !Serves(dir) || Port() != "12001" {
 		t.Fatal(b, d, p)
 	}
 	if err := Remove(); err != nil || len(values) != 0 {

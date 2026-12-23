@@ -31,6 +31,13 @@ If you are in a shell session that predates the installation, you will have to u
 ~/.local/bin/wagyubot doctor
 ```
 
+On Windows, in PowerShell:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\wagyubot\wagyubot.exe" status
+& "$env:LOCALAPPDATA\Programs\wagyubot\wagyubot.exe" doctor
+```
+
 You can use the `status` command to find out what the bot is doing. (Shortly after installation, it might still be starting up, which takes under a minute.) You can use the `doctor` command to verify network connectivity, correct system time, the background service and integrations with AI tools and to get instructions for resolving any issues. If there are warnings about AI tools that the user doesn't use, you can ignore them.
 
 ## 3. Connect yourself
@@ -56,6 +63,12 @@ Do not modify WagyuBot's trading budget, risk parameters or news settings withou
 
 ```sh
 ~/.local/bin/wagyubot uninstall
+```
+
+On Windows, in PowerShell:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\wagyubot\wagyubot.exe" uninstall
 ```
 
 This will uninstall the executable, the background service and integrations with AI tools, but will retain the bot's data in `~/.wagyubot`.

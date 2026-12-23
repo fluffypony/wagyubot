@@ -34,6 +34,10 @@ const asProgram = "WAGYUBOT_TEST_PROGRAM"
 const withAgent = "WAGYUBOT_TEST_AGENT"
 
 func TestMain(m *testing.M) {
+	if db := os.Getenv(alarmIn); db != "" {
+		alarm(db)
+		return
+	}
 	if api := os.Getenv(asProgram); api != "" {
 		ws := "ws" + strings.TrimPrefix(api, "http") + "/ws"
 		tune = func(o *bot.Options) {
@@ -518,7 +522,10 @@ func TestUninstall(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{dbName, "token", "holiday.jpg"} {
+	if err := os.Mkdir(filepath.Join(dir, "agent"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{dbName, "token", "agent-mcp.json", "agent/opencode.json", "holiday.jpg"} {
 		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}

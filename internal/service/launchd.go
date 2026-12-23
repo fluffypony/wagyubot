@@ -141,20 +141,25 @@ func (l launchd) remove() error {
 	return nil
 }
 
-var plistDir = regexp.MustCompile(`<key>WAGYUBOT_DIR</key>\s*<string>([^<]*)</string>`)
+var (
+	plistDir  = regexp.MustCompile(`<key>WAGYUBOT_DIR</key>\s*<string>([^<]*)</string>`)
+	plistPort = regexp.MustCompile(`<key>WAGYUBOT_PORT</key>\s*<string>([^<]*)</string>`)
+)
 
-func (l launchd) installed() (string, string, bool) {
+func (l launchd) installed() (string, string, string, bool) {
 	path, err := l.path()
 	if err != nil {
-		return "", "", false
+		return "", "", "", false
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return "", "", false
+		return "", "", "", false
 	}
-	dir := ""
-	if m := plistDir.FindSubmatch(b); m != nil {
-		dir = html.UnescapeString(string(m[1]))
+	value := func(of *regexp.Regexp) string {
+		if m := of.FindSubmatch(b); m != nil {
+			return html.UnescapeString(string(m[1]))
+		}
+		return ""
 	}
-	return dir, "a launchd agent (" + label + ") that starts when you log in", true
+	return value(plistDir), value(plistPort), "a launchd agent (" + label + ") that starts when you log in", true
 }
