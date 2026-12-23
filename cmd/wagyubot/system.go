@@ -808,5 +808,5 @@ func removeProgram(exe string) error {
 	if err := os.Rename(exe, gone); err != nil {
 		return err
 	}
-	return deleteLater(gone)
+	return errors.Join(deleteLater(gone), forgetPath(filepath.Dir(exe)))
 }
