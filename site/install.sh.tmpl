@@ -52,7 +52,8 @@ add_to_path() {
 		say "$bin is not on your PATH. Run WagyuBot as $bin/wagyubot."
 		return 0
 	fi
-	shell=${SHELL:-}
+	# A container often does not say which shell its user has.
+	shell=${SHELL:-$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7)}
 	case ${shell##*/} in
 	zsh) start=${ZDOTDIR:-$HOME}/.zshrc ;;
 	bash)
