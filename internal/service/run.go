@@ -131,7 +131,7 @@ func child(bin, dir string, args ...string) (*exec.Cmd, *os.File, error) {
 }
 
 func detach(bin, dir string, args ...string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := MakeDir(dir); err != nil {
 		return err
 	}
 	cmd, f, err := child(bin, dir, args...)

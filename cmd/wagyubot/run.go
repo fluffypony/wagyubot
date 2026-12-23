@@ -99,7 +99,7 @@ func (c *cli) daemon(parent context.Context) error {
 		}
 	}()
 
-	if err := os.MkdirAll(c.dir, 0o700); err != nil {
+	if err := service.MakeDir(c.dir); err != nil {
 		return err
 	}
 
@@ -341,7 +341,7 @@ func (c *cli) keep(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(*dir, 0o700); err != nil {
+	if err := service.MakeDir(*dir); err != nil {
 		return err
 	}
 	if *apart {

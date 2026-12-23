@@ -68,7 +68,7 @@ func Install(bin, dir string) error {
 			return fmt.Errorf("the path %q has a character that a service cannot hold", s)
 		}
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := MakeDir(dir); err != nil {
 		return err
 	}
 	return system().install(bin, dir)

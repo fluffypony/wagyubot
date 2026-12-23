@@ -394,7 +394,7 @@ func (c *cli) setupCmd(f *flag.FlagSet) func(context.Context, []string) error {
 		if err != nil {
 			return err
 		}
-		if err := os.MkdirAll(c.dir, 0o700); err != nil {
+		if err := service.MakeDir(c.dir); err != nil {
 			return err
 		}
 		b, err := json.Marshal(x)

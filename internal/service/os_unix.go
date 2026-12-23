@@ -10,6 +10,9 @@ import (
 	"syscall"
 )
 
+// MakeDir makes a directory that only this user can look into.
+func MakeDir(dir string) error { return os.MkdirAll(dir, 0o700) }
+
 func tryLock(f *os.File) error { return syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) }
 
 // askStop asks a bot to end, and says whether it could be told.

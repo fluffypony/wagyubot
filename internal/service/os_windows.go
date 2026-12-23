@@ -10,10 +10,41 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
+
+// MakeDir makes a directory that only this user, the administrators and Windows can
+// look into. os.Mkdir ignores its mode on Windows, and outside the user's own folder
+// everybody could read the bot's key.
+func MakeDir(dir string) error {
+	if info, err := os.Stat(dir); err == nil && info.IsDir() {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		return err
+	}
+	me, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return err
+	}
+	rights, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;" + me.User.Sid.String() + ")")
+	if err != nil {
+		return err
+	}
+	name, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return err
+	}
+	attr := &windows.SecurityAttributes{SecurityDescriptor: rights}
+	attr.Length = uint32(unsafe.Sizeof(*attr))
+	if err := windows.CreateDirectory(name, attr); err != nil && !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		return &os.PathError{Op: "mkdir", Path: dir, Err: err}
+	}
+	return nil
+}
 
 // tryLock locks one byte far behind the content, so that others can still read the
 // process number: a lock on Windows keeps others from reading what it covers.
