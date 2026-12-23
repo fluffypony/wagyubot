@@ -56,8 +56,8 @@ func main() {
 			e.Traders = append(e.Traders, t)
 			return t
 		}
-		e.Main = open("ladder", base)
-		e.Ladder = engine.NewLadder(base, open)
+		open("ladder", base).Follows = true
+		e.Ladder = engine.NewLadder(base, func(i int, p strategy.Params) *engine.Trader { return open("rung", p) })
 	}
 	var first, last int64
 	start := time.Now()

@@ -75,6 +75,23 @@ func NewTrader(name string, id byte, p strategy.Params, v Venue, g strategy.Grid
 	return &Trader{Name: name, id: id, Params: p, Venue: v, grids: g, tol: 1, balance: v.Balance()}
 }
 
+// Saved is what must survive a restart besides the account itself.
+type Saved struct {
+	Ledger  Ledger       `json:"ledger"`
+	Score   Score        `json:"score"`
+	Balance core.Balance `json:"balance"`
+}
+
+// Save returns the books of the trader.
+func (t *Trader) Save() Saved { return Saved{t.Ledger, t.Score, t.balance} }
+
+// Load brings back saved books. For a live account the balance is what it was at the
+// time, so that changes since then are explained and not counted as deposits.
+func (t *Trader) Load(s Saved) {
+	t.Ledger, t.Score, t.balance = s.Ledger, s.Score, s.Balance
+	t.funding = t.Venue.FundingPaid()
+}
+
 // StartAt sets where the numbering of orders begins, so that no order ID is ever
 // used twice, also after a restart.
 func (t *Trader) StartAt(seq uint64) { t.seq = seq }

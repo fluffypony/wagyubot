@@ -53,6 +53,20 @@ func New(usdc float64, fees core.Fees, latency int64) *Account {
 	return &Account{Bal: core.Balance{USDC: usdc}, Fees: fees, Latency: latency, Seen: latency, books: map[string]*core.Book{}}
 }
 
+// Saved is what must survive a restart. Open orders do not.
+type Saved struct {
+	Balance core.Balance `json:"balance"`
+	Funding float64      `json:"funding"`
+	Used    int64        `json:"used"`
+	Volume  float64      `json:"volume"`
+}
+
+// Save returns the state of the account.
+func (a *Account) Save() Saved { return Saved{a.Bal, a.Funding, a.used, a.volume} }
+
+// Load brings back a saved account.
+func (a *Account) Load(s Saved) { a.Bal, a.Funding, a.used, a.volume = s.Balance, s.Funding, s.Used, s.Volume }
+
 // Submit takes orders at a local time. Results come back from Handle.
 func (a *Account) Submit(now int64, acts []core.Action) {
 	at := now + a.Latency

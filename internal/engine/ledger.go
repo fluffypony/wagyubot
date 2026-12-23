@@ -18,7 +18,9 @@ type Ledger struct {
 	Fills  int     `json:"fills"`  // HXMR fills
 	Hedges int     `json:"hedges"`
 
-	fair, perp float64
+	// Fair and Perp are the last prices, so that a restart books what happened in between.
+	Fair float64 `json:"lastFair"`
+	Perp float64 `json:"lastPerp"`
 }
 
 // Total is the profit or loss since the start.
@@ -31,12 +33,12 @@ func (l *Ledger) Mark(b core.Balance, fair, perp float64) {
 	if fair <= 0 || perp <= 0 {
 		return
 	}
-	if l.perp > 0 {
-		k0, k1 := l.fair/l.perp, fair/perp
-		l.Price += (b.HXMR*k0 + b.Perp) * (perp - l.perp)
+	if l.Perp > 0 {
+		k0, k1 := l.Fair/l.Perp, fair/perp
+		l.Price += (b.HXMR*k0 + b.Perp) * (perp - l.Perp)
 		l.Premium += b.HXMR * perp * (k1 - k0)
 	}
-	l.fair, l.perp = fair, perp
+	l.Fair, l.Perp = fair, perp
 }
 
 // Fill books an execution. The balance has already changed.
@@ -45,11 +47,11 @@ func (l *Ledger) Fill(f core.Fill) {
 	switch f.Coin {
 	case core.HXMR:
 		l.Fills++
-		l.Capture += f.Side.F() * f.Sz * (l.fair - f.Px)
-		l.Fees -= f.FeeUSD + f.FeeBase*(l.fair-f.Px)
+		l.Capture += f.Side.F() * f.Sz * (l.Fair - f.Px)
+		l.Fees -= f.FeeUSD + f.FeeBase*(l.Fair-f.Px)
 	case core.XMR:
 		l.Hedges++
-		l.Hedge += f.Side.F() * f.Sz * (l.perp - f.Px)
+		l.Hedge += f.Side.F() * f.Sz * (l.Perp - f.Px)
 		l.Fees -= f.FeeUSD
 	}
 }

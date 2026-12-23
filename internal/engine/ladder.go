@@ -19,7 +19,7 @@ type Rung struct {
 	Prior  float64 `json:"prior"`  // bps of budget a day, from the 30 days before release
 	Sum    float64 `json:"sum"`    // bps earned here, recent hours count most
 	Weight float64 `json:"weight"` // days behind Sum
-	Equity float64 `json:"equity"` // at the last full hour
+	Profit float64 `json:"profit"` // USD, at the last full hour
 }
 
 // Pay is the best estimate of what the rung earns, in bps of budget a day.
@@ -44,19 +44,18 @@ type Ladder struct {
 	Rungs []Rung `json:"rungs"`
 	At    int    `json:"at"`
 	Rest  bool   `json:"rest"` // no rung pays
+	Hour  int64  `json:"hour"` // the last hour in the books
 
-	traders []*Trader
-	hour    int64
+	Traders []*Trader `json:"-"` // one per rung
 }
 
 // NewLadder starts one paper account per rung.
-func NewLadder(p strategy.Params, open func(name string, p strategy.Params) *Trader) *Ladder {
+func NewLadder(p strategy.Params, open func(i int, p strategy.Params) *Trader) *Ladder {
 	l := &Ladder{Rungs: append([]Rung(nil), Rungs...)}
 	for i, r := range l.Rungs {
 		q := p
 		q.Edge = r.Edge
-		l.traders = append(l.traders, open("rung", q))
-		l.Rungs[i].Equity = q.Budget
+		l.Traders = append(l.Traders, open(i, q))
 		if math.Abs(r.Edge-p.Edge) < math.Abs(l.Rungs[l.At].Edge-p.Edge) {
 			l.At = i
 		}
@@ -64,26 +63,44 @@ func NewLadder(p strategy.Params, open func(name string, p strategy.Params) *Tra
 	return l
 }
 
+// Recall takes over what an earlier run learned, when it had the same rungs.
+func (l *Ladder) Recall(old Ladder) {
+	if len(old.Rungs) != len(l.Rungs) || old.At < 0 || old.At >= len(l.Rungs) {
+		return
+	}
+	for i, r := range old.Rungs {
+		if r.Edge != l.Rungs[i].Edge {
+			return
+		}
+	}
+	for i, r := range old.Rungs {
+		r.Prior = l.Rungs[i].Prior
+		l.Rungs[i] = r
+	}
+	l.At, l.Rest, l.Hour = old.At, old.Rest, old.Hour
+}
+
 // Step books each full hour and moves at most one rung. It reports whether
 // anything changed.
 func (l *Ladder) Step(now int64, m *market.Market) bool {
 	h := now / 3_600_000
-	if h == l.hour || m.Problem() != "" {
+	if h == l.Hour || m.Problem() != "" {
 		return false
 	}
-	first := l.hour == 0
-	l.hour = h
+	// Hours when the bot was off teach nothing.
+	learn := h == l.Hour+1
+	l.Hour = h
 	fade := math.Exp2(-1.0 / ladderHalf)
 	for i := range l.Rungs {
-		r, t := &l.Rungs[i], l.traders[i]
-		eq := t.Equity(m)
-		if !first {
-			r.Sum = r.Sum*fade + (eq-r.Equity)/t.Params.Budget*1e4
+		r, t := &l.Rungs[i], l.Traders[i]
+		profit := t.Ledger.Total()
+		if learn {
+			r.Sum = r.Sum*fade + (profit-r.Profit)/t.Params.Budget*1e4
 			r.Weight = r.Weight*fade + 1.0/24
 		}
-		r.Equity = eq
+		r.Profit = profit
 	}
-	if first {
+	if !learn {
 		return false
 	}
 	best := 0

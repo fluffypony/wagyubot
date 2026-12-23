@@ -212,16 +212,15 @@ func TestLowQuota(t *testing.T) {
 func TestLadder(t *testing.T) {
 	w := newWorld(8)
 	w.run(1200, nil)
-	l := NewLadder(Steady, func(name string, p strategy.Params) *Trader { return account(name, 9, p) })
+	l := NewLadder(Steady, func(i int, p strategy.Params) *Trader { return account("rung", byte(10+i), p) })
 	if l.Edge() != Steady.Edge {
 		t.Fatalf("starts at %v", l.Edge())
 	}
 	earn := func(hours int, bps func(rung int) float64) {
 		for range hours {
 			w.now += 3_600_000
-			for i, tr := range l.traders {
-				v := tr.Venue.(*paper.Account)
-				v.Bal.USDC += bps(i) / 1e4 * Steady.Budget
+			for i, tr := range l.Traders {
+				tr.Ledger.Capture += bps(i) / 1e4 * Steady.Budget
 			}
 			before := l.At
 			l.Step(w.now, w.e.Market)
