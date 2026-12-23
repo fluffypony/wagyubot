@@ -230,8 +230,12 @@ func TestLiveKeyRevoked(t *testing.T) {
 	r := start(t, 7, eager(), nil)
 	r.run(2*time.Second, nil)
 	r.x.See(user, func(a *fakehl.Account) { clear(a.Agents) })
-	r.run(1500*time.Millisecond, nil)
-	if r.acc.Trouble == "" || r.acc.Ready() {
+	// The account forgets its trouble at each check, to try again, so look all the time.
+	noticed := false
+	for end := time.Now().Add(10 * time.Second); !noticed && time.Now().Before(end); {
+		r.run(100*time.Millisecond, func() { noticed = noticed || r.acc.Trouble != "" && !r.acc.Ready() })
+	}
+	if !noticed {
 		t.Fatal("the bot did not notice that its key is dead")
 	}
 	n := r.acc.quota
