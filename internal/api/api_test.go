@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -146,7 +147,7 @@ func TestWhoMayDoWhat(t *testing.T) {
 		t.Fatal(n, err)
 	}
 	for _, f := range []string{api.PersonToken, api.AgentToken} {
-		if i, err := os.Stat(filepath.Join(dir, f)); err != nil || i.Mode().Perm() != 0o600 {
+		if i, err := os.Stat(filepath.Join(dir, f)); err != nil || i.Mode().Perm() != 0o600 && runtime.GOOS != "windows" {
 			t.Fatal(i, err)
 		}
 	}

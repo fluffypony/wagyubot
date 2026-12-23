@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -529,7 +530,7 @@ func TestLive(t *testing.T) {
 	}
 	r.refused(r.b.Approve(ctx, "0x00"), "waits for a signature")
 	r.approve()
-	if i, err := os.Stat(r.b.keyPath()); err != nil || i.Mode().Perm() != 0o600 {
+	if i, err := os.Stat(r.b.keyPath()); err != nil || i.Mode().Perm() != 0o600 && runtime.GOOS != "windows" {
 		t.Fatal(i, err)
 	}
 	r.refused(r.b.GoLive(ctx, 900), "less than the budget")

@@ -435,7 +435,7 @@ func TestKeepsLaterChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := w.read(a.file())
-	if !strings.Contains(now, "enabled: false") || !strings.Contains(now, w.bot+`2"`) || !strings.Contains(now, "mine:") {
+	if !strings.Contains(now, "enabled: false") || !strings.Contains(now, quote(w.bot+"2")) || !strings.Contains(now, "mine:") {
 		t.Fatal(now)
 	}
 	if ok, _ := Connected(ctx, h, w.bot+"2"); ok {

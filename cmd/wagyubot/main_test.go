@@ -323,9 +323,14 @@ func TestOneBot(t *testing.T) {
 		t.Fatalf("it did not wait: %v\n%s", err, waiting.errs)
 	default:
 	}
-	_ = first.cmd.Process.Signal(syscall.SIGTERM)
-	if err := first.end(t); err != nil {
-		t.Fatal(err)
+	if runtime.GOOS == "windows" { // has no signal that asks
+		_ = first.cmd.Process.Kill()
+		_ = first.end(t)
+	} else {
+		_ = first.cmd.Process.Signal(syscall.SIGTERM)
+		if err := first.end(t); err != nil {
+			t.Fatal(err)
+		}
 	}
 	w.until("the second bot", func(*bot.State) bool { return true })
 	if !strings.Contains(waiting.errs.String(), "Waiting.") {
