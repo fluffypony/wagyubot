@@ -942,6 +942,15 @@ func TestGoingLiveTwice(t *testing.T) {
 	}
 }
 
+// Without a price nobody can say whether there is enough USDC for the hedge.
+func TestHXMRWithoutAPrice(t *testing.T) {
+	x := exchange(t)
+	x.AddUser(wallet, "0xnobody", 100).HXMR = 3
+	r := run(t, x, t.TempDir(), func(o *Options) { o.Feeds = func(context.Context, *Bot, string) {} })
+	r.approve()
+	r.refused(r.b.GoLive(ctx, 100), "no price yet")
+}
+
 // When the key is dead the bot can close nothing, so it must say what it would leave.
 func TestPaperWithADeadKey(t *testing.T) {
 	defer func(d time.Duration) { downIn = d }(downIn)

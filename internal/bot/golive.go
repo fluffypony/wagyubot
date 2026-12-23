@@ -139,6 +139,9 @@ func (b *Bot) CheckAccount(ctx context.Context, addr string) (*Check, error) {
 		}
 	}
 	// The hedge is a short perp, and only USDC counts as its margin. With less than half
+	if bal.HXMR > 0 && price == 0 {
+		block("The bot has no price yet for the HXMR that the account holds. Try again in a moment.")
+	}
 	// of what the HXMR is worth, the bot could not hedge it, or would have to sell at once.
 	if need := c.HXMRUSD / 2; c.HXMRUSD > core.MinOrderUSD && bal.USDC < need {
 		block("The account holds %.2f HXMR but only %.0f USDC, too little to hedge it. Add USDC until there are at least %.0f, or move some of the HXMR.", c.HXMR, math.Max(bal.USDC, 0), math.Ceil(need))
