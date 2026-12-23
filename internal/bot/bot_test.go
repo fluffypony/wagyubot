@@ -1000,6 +1000,29 @@ func TestRefusedOrdersDoNotRest(t *testing.T) {
 	}))
 }
 
+// What the last connection asked for may still wait in line when a new key arrives. Its
+// answer says that the key is dead, and that was the old one.
+func TestAnAnswerToTheOldKey(t *testing.T) {
+	x := exchange(t)
+	x.SetStill(true)
+	x.AddUser(wallet, "0xnobody", 1000)
+	r := run(t, x, t.TempDir())
+	r.live(1000)
+	r.must(r.b.do(ctx, func() error {
+		old := r.b.wires
+		r.b.renewed(wallet, r.b.mem.KeyEnds)
+		now := r.b.now()
+		r.b.step(feed.Raw{T: now, Src: "tick"})
+		data, _ := json.Marshal(core.AccountEvent{Time: now, Refused: true})
+		r.b.step(feed.Raw{T: now, Src: "own.account", Data: data, Wire: old})
+		if r.b.acc.Known() || r.b.acc.Trouble != "" {
+			t.Error("the new connection took the answer to the old one")
+		}
+		return nil
+	}))
+	r.until("orders again", trading)
+}
+
 // When the key is dead the bot can close nothing, so it must say what it would leave.
 func TestPaperWithADeadKey(t *testing.T) {
 	defer func(d time.Duration) { downIn = d }(downIn)

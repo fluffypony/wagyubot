@@ -16,6 +16,7 @@ import (
 
 	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/engine"
+	"github.com/fluffypony/wagyubot/internal/feed"
 	"github.com/fluffypony/wagyubot/internal/hl"
 	"github.com/fluffypony/wagyubot/internal/live"
 	"github.com/fluffypony/wagyubot/internal/store"
@@ -138,10 +139,10 @@ func (b *Bot) CheckAccount(ctx context.Context, addr string) (*Check, error) {
 			block("The account holds %s. Move it, or use an account that is only for the bot.", t.Coin)
 		}
 	}
-	// The hedge is a short perp, and only USDC counts as its margin. With less than half
 	if bal.HXMR > 0 && price == 0 {
 		block("The bot has no price yet for the HXMR that the account holds. Try again in a moment.")
 	}
+	// The hedge is a short perp, and only USDC counts as its margin. With less than half
 	// of what the HXMR is worth, the bot could not hedge it, or would have to sell at once.
 	if need := c.HXMRUSD / 2; c.HXMRUSD > core.MinOrderUSD && bal.USDC < need {
 		block("The account holds %.2f HXMR but only %.0f USDC, too little to hedge it. Add USDC until there are at least %.0f, or move some of the HXMR.", c.HXMR, math.Max(bal.USDC, 0), math.Ceil(need))
@@ -362,13 +363,13 @@ func (b *Bot) GoLive(ctx context.Context, budget float64) error {
 		return fmt.Errorf("cannot set the leverage: %w", err)
 	}
 	return b.change(ctx, func() error {
+		if b.mem.Mode == Live { // somebody was faster
+			return errors.New("the bot is live already")
+		}
 		now := b.now()
 		m := &b.mem
 		m.Mode, m.Account, m.Since, m.LiveAt, m.KeyEnds, m.KeyTold = Live, k.Account, now, now, k.Ends, 0
 		m.LiveBooks, m.LiveUpTo = engine.Saved{}, live.Memory{Since: now, Paid: now}
-		if b.mem.Mode == Live { // somebody was faster
-			return errors.New("the bot is live already")
-		}
 		ctl := m.Controls
 		ctl.Budget = budget
 		b.apply(ctl)
@@ -392,8 +393,8 @@ func (b *Bot) GoPaper(ctx context.Context, sure bool) error {
 			return errors.New("the bot trades on paper already")
 		}
 		account, works = b.mem.Account, b.trouble == ""
-		switch {
 		blind = works && !b.seen()
+		switch {
 		case !works:
 			text = "The account still has %s. The bot has no working key, so it cannot close anything, and on paper money it does not look after the account. Close it yourself at Hyperliquid, or give the bot a new key"
 		case blind:
@@ -417,10 +418,10 @@ func (b *Bot) GoPaper(ctx context.Context, sure bool) error {
 	case err != nil:
 		left = "what the bot cannot see right now (" + err.Error() + ")"
 	}
-	if left != "" && !sure {
 	if left != "" && blind {
 		return fmt.Errorf("the account still has %s, and the bot cannot trade right now. Try again in a minute, or close it yourself at Hyperliquid first", left)
 	}
+	if left != "" && !sure {
 		return &Confirm{What: "leaving the account as it is", Text: fmt.Sprintf(text, left)}
 	}
 	return b.change(ctx, func() error {
@@ -523,7 +524,9 @@ func (b *Bot) plug() {
 	ctx, stop := context.WithCancel(context.Background())
 	mark := engine.LiveMark(b.mem.Secret)
 	b.unplug = stop
-	b.wire = live.NewWire(ctx, b.client, key, b.mem.Account, b.grids(), mark, b.Put)
+	b.wires++
+	n := b.wires
+	b.wire = live.NewWire(ctx, b.client, key, b.mem.Account, b.grids(), mark, func(r feed.Raw) { r.Wire = n; b.Put(r) })
 	b.acc = live.New(b.wire, b.mem.LiveUpTo)
 	p := b.mem.Controls.Params()
 	p.Edge, p.Budget = b.e.Ladder.Edge(), b.uses(p.Budget, b.now())

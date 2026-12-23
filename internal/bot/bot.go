@@ -137,6 +137,7 @@ type Bot struct {
 	alone  *engine.Trader // its twin without agent and news
 	acc    *live.Account  // the live account, or nil
 	wire   *live.Wire
+	wires  int                // how many there were; a message says which one it came from
 	broken error              // why the memory cannot be stored at all
 	unplug context.CancelFunc // ends the live connection
 	unfeed context.CancelFunc // ends the data feeds
@@ -412,6 +413,9 @@ func (b *Bot) twin(name string, id byte, p strategy.Params) *engine.Trader {
 }
 
 func (b *Bot) step(r feed.Raw) {
+	if r.Wire != 0 && r.Wire != b.wires {
+		return // the last connection asked for that, with another key
+	}
 	if err := b.e.Step(r); err != nil {
 		slog.Warn("cannot use a message", "src", r.Src, "err", err)
 	}

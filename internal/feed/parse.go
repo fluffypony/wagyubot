@@ -21,6 +21,7 @@ type Raw struct {
 	T    int64           `json:"r"` // arrival, Unix ms
 	Src  string          `json:"s"`
 	Data json.RawMessage `json:"d"`
+	Wire int             `json:"-"` // which connection of the live account it came from
 }
 
 // Parser converts raw messages. It keeps the books that diffs apply to and the
