@@ -26,8 +26,9 @@ const schema = `
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS fills (
 	id INTEGER PRIMARY KEY, time INTEGER NOT NULL, mode TEXT NOT NULL, coin TEXT NOT NULL, side INTEGER NOT NULL,
-	px REAL NOT NULL, sz REAL NOT NULL, maker INTEGER NOT NULL, fee REAL NOT NULL, gain REAL NOT NULL);
+	px REAL NOT NULL, sz REAL NOT NULL, maker INTEGER NOT NULL, fee REAL NOT NULL, gain REAL NOT NULL, tid INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS fills_time ON fills (time);
+CREATE UNIQUE INDEX IF NOT EXISTS fills_once ON fills (time, tid) WHERE mode = 'live';
 CREATE TABLE IF NOT EXISTS journal (
 	id INTEGER PRIMARY KEY, time INTEGER NOT NULL, level INTEGER NOT NULL, who TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS points (
@@ -294,10 +295,11 @@ func (s *Store) Get(key string, v any) (bool, error) {
 	return true, json.Unmarshal([]byte(b), v)
 }
 
-// AddFill records an execution.
+// AddFill records an execution. After a crash the exchange tells the bot again about
+// the last ones; those that are here already change nothing.
 func (s *Store) AddFill(f Fill) {
-	s.do(`INSERT INTO fills (time, mode, coin, side, px, sz, maker, fee, gain) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		f.Time, f.Mode, f.Coin, int(f.Side), f.Px, f.Sz, f.Maker, f.FeeUSD, f.Gain)
+	s.do(`INSERT OR IGNORE INTO fills (time, mode, coin, side, px, sz, maker, fee, gain, tid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		f.Time, f.Mode, f.Coin, int(f.Side), f.Px, f.Sz, f.Maker, f.FeeUSD, f.Gain, f.Fill.ID)
 }
 
 // Fills returns the newest executions, newest first.

@@ -155,6 +155,26 @@ func TestStoreRemembers(t *testing.T) {
 	}
 }
 
+// After a crash the exchange tells the bot again about its last trades.
+func TestALiveTradeIsStoredOnce(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "x.db"))
+	defer s.Close()
+	f := Fill{Mode: "live", Fill: core.Fill{Time: 5, Coin: core.HXMR, Side: core.Buy, Px: 350, Sz: 0.5, ID: 77}, Gain: 0.4}
+	s.AddFill(f)
+	s.AddFill(f)
+	f.Fill.ID = 78 // the next part of the same order, in the same millisecond
+	s.AddFill(f)
+	f.Mode = "paper" // these count from 1 again after each reset
+	s.AddFill(f)
+	s.AddFill(f)
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Fills(context.Background(), 10); err != nil || len(got) != 4 {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
 func TestPointsAreThinned(t *testing.T) {
 	const minute = 60_000
 	ctx, now := context.Background(), int64(20*86_400_000)
