@@ -184,7 +184,7 @@ func (d *demo) handler(site string) http.Handler {
 	post("/api/live/approve", func(w *world, q request) (any, error) { return nil, w.approve(q.Signature) })
 	post("/api/live/key", func(w *world, q request) (any, error) { return nil, w.useKey(q.Address, q.Key) })
 	post("/api/live/start", func(w *world, q request) (any, error) { return nil, w.goLive(q.Budget) })
-	post("/api/live/paper", func(w *world, _ request) (any, error) { return nil, w.goPaper() })
+	post("/api/live/paper", func(w *world, q request) (any, error) { return nil, w.goPaper(q.Confirm) })
 
 	mux.HandleFunc("GET /scenes", func(rw http.ResponseWriter, _ *http.Request) {
 		rw.Header().Set("Content-Type", "text/html; charset=utf-8")

@@ -32,6 +32,7 @@ var scenes = []struct{ name, what string }{
 	{"starting", "the bot still learns the market"},
 	{"resting", "no distance pays, so the bot waits"},
 	{"keyends", "live, and the key ends soon"},
+	{"deadkey", "live, and Hyperliquid no longer accepts the key"},
 	{"upgrade", "a new version is out"},
 	{"locked", "a browser that was not let in"},
 }
@@ -97,7 +98,7 @@ func newWorld(scene string, now time.Time, every time.Duration) *world {
 	case "fresh", "starting", "locked":
 		age = 4 * minute
 		w.harness, w.agent, w.calls, w.seen, w.worth = "", "", 0, 0, 0
-	case "live", "keyends":
+	case "live", "keyends", "deadkey":
 		age = 9 * hour
 		w.mode, w.controls = bot.Live, engine.Controls{Budget: 2000, Risk: "steady", News: "balanced"}
 		w.full = ms + 15*hour
@@ -140,6 +141,8 @@ func newWorld(scene string, now time.Time, every time.Duration) *world {
 		w.note(ms-12*minute, store.Notice, "news", "news", "Binance will delist XMR on 2027-01-15 (Binance) Takes its orders down for 60 minutes.")
 	case "keyends":
 		w.needs = append(w.needs, bot.Need{Kind: "key", Text: "The key that lets the bot trade ends in 6 days. Approve a new one on the dashboard."})
+	case "deadkey":
+		w.needs = append(w.needs, bot.Need{Kind: "account", Text: "Hyperliquid does not accept the bot's key any more. Approve it again on the dashboard."})
 	case "upgrade":
 		w.needs = append(w.needs, bot.Need{Kind: "upgrade", Text: "Version 0.10.0 is out. Run: wagyubot upgrade"})
 	case "badday":
@@ -260,7 +263,7 @@ func (w *world) gone() bool { return w.scene == "offline" && time.Since(w.born) 
 
 // tick makes the scenes that trade trade.
 func (w *world) tick(now time.Time) {
-	if now.Sub(w.traded) < w.every || !slices.Contains([]string{bot.KindCareful, ""}, w.strictest()) ||
+	if now.Sub(w.traded) < w.every || w.dead() || !slices.Contains([]string{bot.KindCareful, ""}, w.strictest()) ||
 		slices.Contains([]string{"fresh", "starting", "blind", "offline", "resting", "locked"}, w.scene) {
 		return
 	}
@@ -364,7 +367,7 @@ func (w *world) state(now time.Time) *bot.State {
 // quotes places our orders the way the strategy would, roughly.
 func (w *world) quotes(s *bot.State, fair, budget float64) {
 	kind := w.strictest()
-	if !s.Market.Ready || w.scene == "blind" || w.scene == "resting" || kind == bot.KindPause || kind == bot.KindSell {
+	if !s.Market.Ready || w.dead() || w.scene == "blind" || w.scene == "resting" || kind == bot.KindPause || kind == bot.KindSell {
 		return
 	}
 	p := w.controls.Params()
@@ -422,6 +425,9 @@ func (w *world) describe(s *bot.State) (bot.Phase, string) {
 		return bot.Starting, "Getting ready: learning how the premium moves."
 	case "blind":
 		return bot.Blind, "No orders: no prices from Hyperliquid for 40 seconds. They come back by themselves."
+	}
+	if w.dead() {
+		return bot.Blind, w.needs[0].Text
 	}
 	if len(s.Limits) > 0 {
 		l := s.Limits[0]
@@ -604,7 +610,8 @@ func (w *world) approve(signature string) error {
 	if len(strings.TrimPrefix(signature, "0x")) != 130 {
 		return errors.New("this wallet signs in a way that Hyperliquid cannot check; use an ordinary wallet, or paste an API key")
 	}
-	w.key, w.signer = "desk-1a2b", ""
+	w.signer = ""
+	w.renew("desk-1a2b")
 	return nil
 }
 
@@ -612,7 +619,7 @@ func (w *world) useKey(addr, secret string) error {
 	if len(strings.TrimPrefix(strings.TrimSpace(secret), "0x")) != 64 {
 		return errors.New("this is not a private key: it must be 64 characters from 0 to 9 and a to f")
 	}
-	w.key = "your API wallet"
+	w.renew("your API wallet")
 	return nil
 }
 
@@ -637,11 +644,27 @@ func (w *world) goLive(budget float64) error {
 	return nil
 }
 
-func (w *world) goPaper() error {
+// dead tells whether Hyperliquid refuses the bot's key.
+func (w *world) dead() bool {
+	return slices.ContainsFunc(w.needs, func(n bot.Need) bool { return n.Kind == "account" })
+}
+
+func (w *world) renew(key string) {
+	w.key = key
+	w.needs = slices.DeleteFunc(w.needs, func(n bot.Need) bool { return n.Kind == "account" || n.Kind == "key" })
+}
+
+func (w *world) goPaper(sure bool) error {
 	if w.mode != bot.Live {
 		return errors.New("the bot trades on paper already")
 	}
-	if usd := w.hxmr * xmrPrice; usd > core.MinOrderUSD {
+	switch usd := w.hxmr * xmrPrice; {
+	case usd <= core.MinOrderUSD:
+	case w.dead() && !sure:
+		return &bot.Confirm{What: "leaving the account as it is", Text: fmt.Sprintf("The account still has %.2f HXMR, a perp position of %+.2f XMR. "+
+			"The bot has no working key, so it cannot close anything, and on paper money it does not look after the account. "+
+			"Close it yourself at Hyperliquid, or give the bot a new key", w.hxmr, w.perp)}
+	case !w.dead():
 		return fmt.Errorf("the account still holds HXMR and its hedge, worth %.0f dollars. Stop the bot and let it sell first", usd)
 	}
 	w.mode, w.full, w.key = bot.Paper, 0, ""

@@ -106,14 +106,26 @@ func TestCommands(t *testing.T) {
 	if err := w.set(c, true); err != nil || w.controls.Risk != "bold" {
 		t.Fatal(err)
 	}
-	if w.goPaper() == nil {
+	if w.goPaper(true) == nil {
 		t.Fatal("left real money while it holds HXMR")
 	}
 	w.stop(true)
-	if err := w.goPaper(); err != nil {
+	if err := w.goPaper(false); err != nil {
 		t.Fatal(err)
 	}
 	if st := w.state(time.Now()); st.Mode != bot.Paper || slices.ContainsFunc(st.Limits, func(l bot.Limit) bool { return l.From == engine.You }) {
 		t.Fatalf("%+v", st.Limits)
+	}
+
+	// A bot without a working key cannot empty the account, so the person decides.
+	w = newWorld("deadkey", time.Now(), time.Hour)
+	if st := w.state(time.Now()); st.Phase != bot.Blind || len(st.Orders) > 0 {
+		t.Fatalf("%+v", st)
+	}
+	if _, ok := w.goPaper(false).(*bot.Confirm); !ok {
+		t.Fatal("left the account as it is without a yes")
+	}
+	if err := w.goPaper(true); err != nil || w.state(time.Now()).Mode != bot.Paper {
+		t.Fatal(err)
 	}
 }
