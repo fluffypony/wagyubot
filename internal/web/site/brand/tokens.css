@@ -1,0 +1,75 @@
+/* WagyuBot's colours and type, shared by the dashboard and the website.
+   Two inks carry meaning: blue is the buy side, Monero's orange is the sell side.
+   Everything else is paper and ink. Green, amber and red are for states only, and
+   never stand without a word or an icon. */
+
+@font-face {
+  font-family: "Gabarito";
+  src: url("gabarito.woff2") format("woff2");
+  font-weight: 400 900;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+
+  --paper: #fbfcfd;
+  --surface: #ffffff;
+  --sunken: #f1f4f8;
+  --ink: #0b1220;
+  --ink-2: #4b5768;
+  --ink-3: #667284;
+  --line: rgb(11 18 32 / 0.1);
+  --line-strong: rgb(11 18 32 / 0.18);
+
+  --buy: #0072e5; /* marks and fills */
+  --buy-text: #0061c9;
+  --buy-wash: rgb(0 114 229 / 0.1);
+  --sell: #e0560a;
+  --sell-text: #b34000;
+  --sell-wash: rgb(224 86 10 / 0.1);
+
+  --good: #087a4c;
+  --warn: #8a5a00;
+  --warn-wash: rgb(214 150 20 / 0.14);
+  --bad: #c22b24;
+  --bad-wash: rgb(194 43 36 / 0.1);
+
+  --accent: #0072e5;
+  --on-accent: #ffffff;
+
+  --display: "Gabarito", system-ui, sans-serif;
+  --text: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0a0e14;
+    --surface: #11161f;
+    --sunken: #0d1219;
+    --ink: #eef3fa;
+    --ink-2: #a3afc0;
+    --ink-3: #8592a6;
+    --line: rgb(238 243 250 / 0.1);
+    --line-strong: rgb(238 243 250 / 0.2);
+
+    --buy: #2f94ff;
+    --buy-text: #5aabff;
+    --buy-wash: rgb(47 148 255 / 0.16);
+    --sell: #f26822;
+    --sell-text: #ff8a48;
+    --sell-wash: rgb(242 104 34 / 0.16);
+
+    --good: #35c98d;
+    --warn: #e8ae35;
+    --warn-wash: rgb(232 174 53 / 0.14);
+    --bad: #ff766d;
+    --bad-wash: rgb(255 118 109 / 0.14);
+
+    --accent: #0072e5;
+  }
+}
