@@ -57,7 +57,9 @@ async function call(path, options) {
  */
 export async function follow(show, signal) {
   const session = localStorage.getItem(SESSION);
-  const response = await fetch("/api/stream", { headers: who(session), signal });
+  // Past the cache: Firefox lets one tab after another have an address that never
+  // ends, so that the second tab would wait for the first one.
+  const response = await fetch("/api/stream", { headers: who(session), signal, cache: "no-store" });
   if (response.status === 401) refused(session);
   if (!response.ok) return;
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
