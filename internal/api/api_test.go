@@ -297,12 +297,69 @@ func TestHello(t *testing.T) {
 	}
 	nonce := strings.Repeat("0a", 16)
 	code, h := ask(nonce)
-	if code != 200 || h.Person != api.Proof(string(person), nonce) || h.Agent != api.Proof(string(agent), nonce) {
+	if code != 200 || h.Person != api.Proof(string(person), port, nonce) || h.Agent != api.Proof(string(agent), port, nonce) {
 		t.Fatal(code, h)
 	}
 	for _, bad := range []string{"", "0a0a", strings.Repeat("0a", 65), strings.Repeat("zz", 16)} {
 		if code, h := ask(bad); code != 400 || h.Person != "" {
 			t.Errorf("%q: %d %+v", bad, code, h)
 		}
+	}
+}
+
+// Another user holds a port that a command takes for the bot's, has the real bot on
+// its own port make the proof, and waits for what the command sends next.
+func TestAProofFromAnotherPortIsNoProof(t *testing.T) {
+	dir, port := start(t)
+	in, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	got := make(chan string, 1)
+	go func() {
+		var next []byte
+		defer func() { got <- string(next) }()
+		c, err := in.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		r := bufio.NewReader(c)
+		hello, err := http.ReadRequest(r)
+		if err != nil {
+			return
+		}
+		real := "127.0.0.1:" + strconv.Itoa(port)
+		bot, err := net.Dial("tcp", real)
+		if err != nil {
+			return
+		}
+		defer bot.Close()
+		hello.Host = real
+		if hello.Write(bot) != nil {
+			return
+		}
+		res, err := http.ReadResponse(bufio.NewReader(bot), hello)
+		if err != nil || res.StatusCode != http.StatusOK || res.Write(c) != nil {
+			return
+		}
+		_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		next = make([]byte, 4096)
+		n, _ := r.Read(next)
+		next = next[:n]
+	}()
+
+	stranger := in.Addr().(*net.TCPAddr).Port
+	p, err := client.Person(dir, stranger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var other *client.Stranger
+	if _, err := p.State(ctx); !errors.As(err, &other) {
+		t.Error("the relay was taken for the bot: ", err)
+	}
+	if sent := <-got; sent != "" {
+		t.Fatal("the relay was sent: ", sent)
 	}
 }

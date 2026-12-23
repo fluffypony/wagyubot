@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -62,10 +63,15 @@ func serve(t *testing.T, answer func(w http.ResponseWriter, r *http.Request)) (l
 	return l, dir, in.Addr().(*net.TCPAddr).Port
 }
 
-// prove answers a hello as one who knows the two tokens.
+// proofs is the answer to a hello of one who knows the two tokens and hears the
+// request on the port that it names.
+func proofs(r *http.Request, person, agent, nonce string) api.Hello {
+	port := r.Context().Value(http.LocalAddrContextKey).(net.Addr).(*net.TCPAddr).Port
+	return api.Hello{Person: api.Proof(person, port, nonce), Agent: api.Proof(agent, port, nonce)}
+}
+
 func prove(w http.ResponseWriter, r *http.Request, person, agent string) {
-	nonce := r.URL.Query().Get("nonce")
-	_ = json.NewEncoder(w).Encode(api.Hello{Person: api.Proof(person, nonce), Agent: api.Proof(agent, nonce)})
+	_ = json.NewEncoder(w).Encode(proofs(r, person, agent, r.URL.Query().Get("nonce")))
 }
 
 func TestNothingSecretForAStranger(t *testing.T) {
@@ -76,7 +82,15 @@ func TestNothingSecretForAStranger(t *testing.T) {
 			prove(w, r, strings.Repeat("3", 64), strings.Repeat("4", 64))
 		},
 		"a proof that is repeated": func(w http.ResponseWriter, r *http.Request) {
-			_ = json.NewEncoder(w).Encode(api.Hello{Person: api.Proof(person, strings.Repeat("0", 64)), Agent: api.Proof(agent, strings.Repeat("0", 64))})
+			_ = json.NewEncoder(w).Encode(proofs(r, person, agent, strings.Repeat("0", 64)))
+		},
+		// A real proof, but in an answer far longer than the bot's: a reader without
+		// a limit would take in all that such a program cares to send.
+		"a proof in an answer that is far too long": func(w http.ResponseWriter, r *http.Request) {
+			for i := range 100 {
+				w.Header().Set("X-"+strconv.Itoa(i), strings.Repeat("a", 1000))
+			}
+			prove(w, r, person, agent)
 		},
 		// What follows the proof would pass for the answer to the request itself.
 		"a proof with an answer behind it": func(w http.ResponseWriter, r *http.Request) {
@@ -85,8 +99,7 @@ func TestNothingSecretForAStranger(t *testing.T) {
 				return
 			}
 			defer c.Close()
-			nonce := r.URL.Query().Get("nonce")
-			b, _ := json.Marshal(api.Hello{Person: api.Proof(person, nonce), Agent: api.Proof(agent, nonce)})
+			b, _ := json.Marshal(proofs(r, person, agent, r.URL.Query().Get("nonce")))
 			res := &http.Response{StatusCode: 200, ProtoMajor: 1, ProtoMinor: 1, ContentLength: int64(len(b)), Body: io.NopCloser(strings.NewReader(string(b)))}
 			var out strings.Builder
 			_ = res.Write(&out)

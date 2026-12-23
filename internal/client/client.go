@@ -83,8 +83,12 @@ func open(dir string, port int, file, agent string, proof func(api.Hello) string
 	return c, nil
 }
 
-// helloIn is how long a server gets to prove itself.
-const helloIn = 10 * time.Second
+// helloIn is how long a server gets to prove itself, and helloMost how much it may
+// say for it. The bot says less than a kilobyte.
+const (
+	helloIn   = 10 * time.Second
+	helloMost = 8 << 10
+)
 
 // dial opens a connection and has the server prove on it that it is the bot. A
 // proof on one connection says nothing about the next, so each gets its own.
@@ -122,7 +126,8 @@ func (c *Client) hello(conn net.Conn, addr string) error {
 	if err := req.Write(conn); err != nil {
 		return ErrNotRunning
 	}
-	r := bufio.NewReader(conn)
+	// The limit holds for the headers too, which ReadResponse would take without end.
+	r := bufio.NewReader(io.LimitReader(conn, helloMost))
 	// Without any answer it is a bot that ends, or one that is not up yet.
 	if _, err := r.Peek(1); err != nil {
 		return ErrNotRunning
@@ -133,16 +138,15 @@ func (c *Client) hello(conn net.Conn, addr string) error {
 		return other
 	}
 	defer res.Body.Close()
-	const most = 4 << 10
-	b, err := io.ReadAll(io.LimitReader(res.Body, most+1))
+	b, err := io.ReadAll(res.Body)
 	var h api.Hello
 	switch {
-	case err != nil || len(b) > most || res.StatusCode != http.StatusOK || json.Unmarshal(b, &h) != nil:
+	case err != nil || res.StatusCode != http.StatusOK || json.Unmarshal(b, &h) != nil:
 		return other
 	// Anything after the answer would be taken for the answer to our request.
 	case r.Buffered() > 0:
 		return other
-	case !hmac.Equal([]byte(c.proof(h)), []byte(api.Proof(c.token, nonce))):
+	case !hmac.Equal([]byte(c.proof(h)), []byte(api.Proof(c.token, c.port, nonce))):
 		return other
 	}
 	return nil

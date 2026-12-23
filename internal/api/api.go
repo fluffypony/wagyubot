@@ -18,6 +18,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -48,7 +49,7 @@ const Port = 11193
 type Server struct {
 	bot    *bot.Bot
 	mux    *http.ServeMux
-	port   string
+	port   int
 	person string
 	agent  string
 
@@ -61,7 +62,7 @@ type Server struct {
 
 // New returns a server for a bot whose files are in dir. site is the dashboard.
 func New(b *bot.Bot, dir string, port int, site fs.FS) (*Server, error) {
-	s := &Server{bot: b, mux: http.NewServeMux(), port: strconv.Itoa(port), codes: map[string]time.Time{}, sessions: map[string]time.Time{}}
+	s := &Server{bot: b, mux: http.NewServeMux(), port: port, codes: map[string]time.Time{}, sessions: map[string]time.Time{}}
 	var err error
 	if s.person, err = token(filepath.Join(dir, PersonToken)); err != nil {
 		return nil, err
@@ -112,8 +113,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 	host := r.Host
-	if host != "127.0.0.1:"+s.port && host != "localhost:"+s.port {
-		fail(w, http.StatusMisdirectedRequest, "This is the wrong address. Open http://127.0.0.1:"+s.port)
+	port := strconv.Itoa(s.port)
+	if host != "127.0.0.1:"+port && host != "localhost:"+port {
+		fail(w, http.StatusMisdirectedRequest, "This is the wrong address. Open http://127.0.0.1:"+port)
 		return
 	}
 	if o := r.Header.Get("Origin"); o != "" && o != "http://"+host {
@@ -170,11 +172,12 @@ type Hello struct {
 	Agent  string `json:"agent"`
 }
 
-// Proof is what a program that knows a token says to a nonce. It shows that it knows
-// the token without telling it.
-func Proof(token, nonce string) string {
+// Proof is what the program that listens on a port says to a nonce. It shows that it
+// knows the token without telling it. The port is part of it, so that a program on
+// another port cannot fetch the proof from the bot and pass it on.
+func Proof(token string, port int, nonce string) string {
 	m := hmac.New(sha256.New, []byte(token))
-	m.Write([]byte("hello " + nonce))
+	fmt.Fprintf(m, "hello %d %s", port, nonce)
 	return hex.EncodeToString(m.Sum(nil))
 }
 
@@ -185,7 +188,7 @@ func (s *Server) hello(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "The nonce must be 32 to 128 hex characters.")
 		return
 	}
-	reply(w, http.StatusOK, Hello{Person: Proof(s.person, nonce), Agent: Proof(s.agent, nonce)})
+	reply(w, http.StatusOK, Hello{Person: Proof(s.person, s.port, nonce), Agent: Proof(s.agent, s.port, nonce)})
 }
 
 // handler answers a request with a value for JSON, or an error.
@@ -433,7 +436,7 @@ func (s *Server) routes(site fs.FS) {
 	s.handle("POST /api/login", true, func(string, *http.Request) (any, error) {
 		code := s.issue(s.codes, codeLife)
 		// The part after # stays in the browser: it reaches no server and no log.
-		return map[string]string{"url": "http://127.0.0.1:" + s.port + "/#code=" + code}, nil
+		return map[string]string{"url": "http://127.0.0.1:" + strconv.Itoa(s.port) + "/#code=" + code}, nil
 	})
 
 	// Open to all: neither says anything to who has no code, or no token to compare.
