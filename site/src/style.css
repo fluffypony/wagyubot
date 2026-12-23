@@ -136,7 +136,7 @@ h1 {
 .cmd code {
   flex: 1;
   min-width: 0;
-  font-size: 0.95rem;
+  font-size: 0.9rem; /* so that the command fits on one line in Safari too */
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
