@@ -72,15 +72,13 @@ export class Marble {
       layers.push({ ink: [side, (first + i) % 4], r }, { ink: null, r: r * 0.885 });
     }
     this.growing.push({ x, y, layers, at: 0, area: 0, spent: 0, time: time / layers.length, ring: null });
-    if (this.calm.matches) {
-      while (this.step(1e6));
-      for (let i = 0; i < 12; i++) this.blow(4 * breath);
-      this.draw();
-      return;
-    }
     this.breath = Math.max(this.breath, breath);
     this.stir();
-    this.run();
+    if (!this.calm.matches) return this.run();
+    // Without motion the same happens at once, and only its end is painted.
+    while (this.growing.length) this.move(16);
+    this.breath = 0;
+    this.draw();
   }
 
   /** The water is never quite still: a few slow waves bend every ring a little. */
@@ -168,21 +166,27 @@ export class Marble {
     if (this.rings.length > MOST_RINGS) this.rings.splice(0, this.rings.length - MOST_RINGS);
   }
 
+  /** Lets some ms pass: drops grow and the water moves. Says whether anything still does. */
+  move(ms) {
+    const busy = this.step(ms) || this.combed;
+    this.combed = false;
+    if (!busy) this.breath *= Math.exp(-ms / 800);
+    const moves = this.breath > 0.02;
+    if (moves) {
+      this.blow((this.breath * ms) / 16);
+      for (const ring of this.rings) refine(ring);
+    }
+    return busy || moves;
+  }
+
   run() {
     if (this.frame) return;
     let last = performance.now();
     const tick = (now) => {
-      const ms = Math.min(now - last, 40);
+      const more = this.move(Math.min(now - last, 40));
       last = now;
-      const busy = this.step(ms) || this.combed;
-      this.combed = false;
-      if (!busy) this.breath *= Math.exp(-ms / 800);
-      if (this.breath > 0.02) {
-        this.blow((this.breath * ms) / 16);
-        for (const ring of this.rings) refine(ring);
-      }
       this.draw();
-      this.frame = busy || this.breath > 0.02 ? requestAnimationFrame(tick) : 0;
+      this.frame = more ? requestAnimationFrame(tick) : 0;
     };
     this.frame = requestAnimationFrame(tick);
   }
