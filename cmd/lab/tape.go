@@ -50,8 +50,9 @@ const (
 	halfSpread = 6   // bps, of the drawn HXMR book
 )
 
-// tape plays trades between two Unix times and calls report every so many seconds.
-func tape(dir string, from, to int64, e *engine.Engine, every int64, report func(now int64)) (first, last int64) {
+// tape plays trades between two Unix times. It calls watch every second, and report
+// every so many.
+func tape(dir string, from, to int64, e *engine.Engine, watch func(now int64), every int64, report func(now int64)) (first, last int64) {
 	var perp, trades [][]float64
 	rows(filepath.Join(dir, "perp.csv"), func(v []float64) { perp = append(perp, v) })
 	rows(filepath.Join(dir, "trades.csv"), func(v []float64) { trades = append(trades, v) })
@@ -106,12 +107,18 @@ func tape(dir string, from, to int64, e *engine.Engine, every int64, report func
 		if s%every == 0 {
 			report(ms)
 		}
-		e.Apply(ms+delay, []core.Event{core.TickEvent{}})
-		e.Apply(ms+delay, []core.Event{core.BookEvent{Coin: core.XMR, Book: book(ms, p, 1, 5000, 20000)}})
-		if s%3600 == 0 {
-			e.Apply(ms+delay, []core.Event{core.CtxEvent{Coin: core.XMR, Funding: 0.0000125, Oracle: p}})
+		// The tick comes last. A hedge that is on its way must meet the first price after
+		// it arrives, not the one before.
+		events := []core.Event{
+			core.BookEvent{Coin: core.XMR, Book: book(ms, p, 1, 5000, 20000)},
+			core.BookEvent{Coin: core.HXMR, Book: book(ms, p*(1+fast/1e4), halfSpread, 300, 500, 1000, 2000, 4000)},
+			core.TickEvent{},
 		}
-		e.Apply(ms+delay, []core.Event{core.BookEvent{Coin: core.HXMR, Book: book(ms, p*(1+fast/1e4), halfSpread, 300, 500, 1000, 2000, 4000)}})
+		if s%3600 == 0 {
+			events = append(events, core.CtxEvent{Coin: core.XMR, Funding: 0.0000125, Oracle: p})
+		}
+		e.Apply(ms+delay, events)
+		watch(ms)
 		for ; i < len(trades) && int64(trades[i][0]) < ms+1000; i++ {
 			tr := trades[i]
 			if int64(tr[0]) >= ms {

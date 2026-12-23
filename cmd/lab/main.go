@@ -25,8 +25,8 @@ var grids = strategy.Grids{
 }
 
 func main() {
-	base := engine.Steady
 	budget := flag.Float64("budget", 1000, "USD per account")
+	level := flag.String("risk", "steady", "calm, steady or bold: the settings, and the loss limits of the account that follows the ladder")
 	latency := flag.Int64("latency", 450, "ms to the exchange")
 	ahead := flag.Float64("ahead", 0, "USD of other orders before each of ours on a tape")
 	set := flag.String("set", "", "overrides, for example cap=0.3,give=0")
@@ -40,10 +40,11 @@ func main() {
 	used := flag.Int64("used", 0, "actions that each account has used before the start")
 	each := flag.Duration("each", 0, "print the result of every such period, for example 24h")
 	flag.Parse()
+	controls := engine.Controls{Budget: *budget, Risk: *level, News: "off"}
+	base := controls.Params()
 	for kv := range strings.SplitSeq(*set, ",") {
 		apply(&base, kv)
 	}
-	base.Budget = *budget
 	name, list, _ := strings.Cut(*sweep, "=")
 	e := engine.New()
 	account := func(usd float64) *paper.Account {
@@ -64,8 +65,38 @@ func main() {
 			e.Traders = append(e.Traders, t)
 			return t
 		}
-		open("ladder", base).Follows = true
+		// The user's account: the only one with loss limits.
+		e.Main = open("ladder", base)
+		e.Main.Follows, e.Main.Bound = true, true
+		if *guard {
+			e.Losses = controls.Losses()
+		}
 		e.Ladder = engine.NewLadder(base, func(i int, p strategy.Params) *engine.Trader { return open("rung", p) })
+	}
+	peaks, falls := make([]float64, len(e.Traders)), make([]fall, len(e.Traders))
+	alarms := map[string]bool{}
+	watch := func(now int64) {
+		if e.Market.Price() == 0 {
+			return
+		}
+		for i, t := range e.Traders {
+			eq := t.Equity(e.Market)
+			if peaks[i] = max(peaks[i], eq); peaks[i]-eq > falls[i].usd {
+				falls[i] = fall{peaks[i] - eq, now}
+			}
+		}
+		active := map[string]bool{}
+		for _, a := range append(e.Guard.Alarms(), e.Purse.Alarms()...) {
+			if active[a.Key] = true; !alarms[a.Key] && !*short {
+				fmt.Printf("%s  alarm %s: %s\n", at(now), a.Key, a.Text)
+			}
+		}
+		for k := range alarms {
+			if !active[k] && !*short {
+				fmt.Printf("%s  over: %s\n", at(now), k)
+			}
+		}
+		alarms = active
 	}
 	var before []float64
 	report := func(now int64) {
@@ -101,6 +132,7 @@ func main() {
 			if err := e.Step(r); err != nil {
 				fmt.Fprintln(os.Stderr, r.Src, err)
 			}
+			watch(r.T)
 			if *each > 0 && r.T >= next {
 				report(r.T)
 				next = r.T - r.T%each.Milliseconds() + each.Milliseconds()
@@ -113,7 +145,7 @@ func main() {
 	if *dir != "" {
 		a, _ := time.Parse(time.DateOnly, *from)
 		b, _ := time.Parse(time.DateOnly, *to)
-		first, last = tape(*dir, a.Unix(), b.Unix(), e, max(each.Milliseconds()/1000, 3600), report)
+		first, last = tape(*dir, a.Unix(), b.Unix(), e, watch, max(each.Milliseconds()/1000, 3600), report)
 	}
 	days := float64(last-first) / 86_400_000
 	if *short {
@@ -124,8 +156,8 @@ func main() {
 		return
 	}
 	fmt.Printf("%.2f hours in %.1f s; premium fast %.1f slow %.1f bps\n", days*24, time.Since(start).Seconds(), e.Market.Fast, e.Market.Slow)
-	fmt.Printf("%-12s %9s %8s %6s %6s | %8s %8s %8s %8s %8s %8s | %7s %6s %5s\n", "", "bps/day", "turnover", "fills", "hedges", "capture", "premium", "price", "hedge", "fees", "funding", "actions", "HXMR$", "tol")
-	for _, t := range e.Traders {
+	fmt.Printf("%-12s %9s %8s %6s %6s | %8s %8s %8s %8s %8s %8s | %7s %6s %5s | %s\n", "", "bps/day", "turnover", "fills", "hedges", "capture", "premium", "price", "hedge", "fees", "funding", "actions", "HXMR$", "tol", "largest fall in USD")
+	for i, t := range e.Traders {
 		l := t.Ledger
 		eq := t.Equity(e.Market)
 		if d := eq - *budget - l.Total(); d > 0.01 || d < -0.01 {
@@ -133,10 +165,18 @@ func main() {
 		}
 		k := 1e4 / *budget / days
 		b := t.Venue.Balance()
-		fmt.Printf("%-12s %9.1f %8.1f %6d %6d | %8.2f %8.2f %8.2f %8.2f %8.2f %8.2f | %7.0f %6.0f %5.2f\n", t.Name, (eq-*budget)*k, l.Volume / *budget / days, l.Fills, l.Hedges,
-			l.Capture, l.Premium, l.Price, l.Hedge, l.Fees, l.Funding, float64(10000+int64(l.Volume)-t.Venue.Quota())/days, b.HXMR*e.Market.Worth(), t.Tolerance())
+		fmt.Printf("%-12s %9.1f %8.1f %6d %6d | %8.2f %8.2f %8.2f %8.2f %8.2f %8.2f | %7.0f %6.0f %5.2f | %.2f %s\n", t.Name, (eq-*budget)*k, l.Volume / *budget / days, l.Fills, l.Hedges,
+			l.Capture, l.Premium, l.Price, l.Hedge, l.Fees, l.Funding, float64(10000+int64(l.Volume)-t.Venue.Quota())/days, b.HXMR*e.Market.Worth(), t.Tolerance(), falls[i].usd, at(falls[i].at))
 	}
 }
+
+// fall is how far an account was below its best moment, and when.
+type fall struct {
+	usd float64
+	at  int64
+}
+
+func at(ms int64) string { return time.UnixMilli(ms).UTC().Format("01-02 15:04:05") }
 
 func apply(p *strategy.Params, kv string) {
 	k, v, ok := strings.Cut(kv, "=")
