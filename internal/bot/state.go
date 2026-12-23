@@ -51,7 +51,7 @@ const (
 	Paused   Phase = "paused"   // a rule, the agent or the news keeps the orders away
 	Stopped  Phase = "stopped"  // the user stopped it
 	Leaving  Phase = "leaving"  // sells its HXMR
-	Blind    Phase = "blind"    // the connection or the account is not usable
+	Blind    Phase = "blind"    // no prices, or no access to the account
 )
 
 // Money is the account.

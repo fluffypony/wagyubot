@@ -693,7 +693,7 @@ func (b *Bot) watch(now int64) {
 		if b.phase == Blind {
 			b.note(store.Notice, "bot", "trouble", b.State().Headline)
 		} else if b.told == Blind {
-			b.note(store.Notice, "bot", "trouble", "The connection is good again.")
+			b.note(store.Notice, "bot", "trouble", "The bot sees the market and its account again.")
 		}
 		b.told = b.phase
 	}

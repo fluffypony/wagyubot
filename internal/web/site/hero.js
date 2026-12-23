@@ -13,7 +13,7 @@ const PHASES = {
   paused: ["Paused", "idle"],
   stopped: ["Stopped", "idle"],
   leaving: ["Selling", "warn"],
-  blind: ["No connection", "bad"],
+  blind: ["Cannot trade", "bad"],
 };
 
 export function hero(live) {

@@ -55,7 +55,9 @@ func (c *cli) printState(s *bot.State) {
 	case bot.Trading:
 		phase = c.good(phase)
 	case bot.Blind:
-		phase = c.bad(phase)
+		phase = c.bad("Cannot trade")
+	case bot.Leaving:
+		phase = c.warn("Selling")
 	default:
 		phase = c.warn(phase)
 	}
