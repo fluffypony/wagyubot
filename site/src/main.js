@@ -246,7 +246,9 @@ const drawBook = figure($("#book"), (s, w, h) => {
   }
   const narrow = w < 560;
   const base = h - 26;
-  const span = Math.max(60, Math.ceil((Math.max(q.bids[1].away, q.asks[1].away) * 1.12) / 20) * 20); // bps each way
+  // Bps each way: the first orders need room for their labels, which are 96 pixels wide.
+  const reach = [q.bids, q.asks].map(([first, second]) => Math.max(first.away / (1 - 104 / w), second.away * 1.12));
+  const span = Math.max(60, Math.ceil(Math.max(...reach) / 20) * 20);
   const x = (px) => w / 2 + ((px / q.fair - 1) * 1e4 * (w / 2)) / span;
   const depth = {};
   for (const side of ["bids", "asks"]) depth[side] = market.depth(side).filter(([px]) => Math.abs(px / q.fair - 1) * 1e4 <= span).map(([px, sum]) => [x(px), sum]);
@@ -261,22 +263,23 @@ const drawBook = figure($("#book"), (s, w, h) => {
     d += `H${edge}`;
     s.append(svg("path", { d: d + `V${base}z`, class: "area-" + name }), svg("path", { d, class: "line-" + name }));
     const all = p.at(-1)[1];
-    // The bot's second order stands near the edge, 34 pixels high. The text stays above it.
-    s.append(svg("text", { x: edge, y: Math.min(y(all) - 9, base - 42), "text-anchor": edge ? "end" : "start" }, `$${Math.round(all / 1000)}k${narrow ? "" : name === "buy" ? " wait to buy" : " wait to sell"}`));
+    const sum = all < 1000 ? dollars(all, 0) : all < 1e6 ? `$${Math.round(all / 1000)}k` : `$${(all / 1e6).toFixed(1)}M`;
+    s.append(svg("text", { x: edge, y: 13, "text-anchor": edge ? "end" : "start" }, sum + (w < 310 ? "" : (narrow ? " to " : " wait to ") + name)));
   }
   s.append(svg("line", { x1: 0, x2: w, y1: base, y2: base, class: "axis" }), svg("line", { x1: w / 2, x2: w / 2, y1: 22, y2: base + 5, class: "fair" }));
   s.append(svg("text", { x: w / 2, y: 13, "text-anchor": "middle", class: "mine-text" }, `Fair price ${price(q.fair)}`));
-  const mark = span > 150 ? 100 : span > 75 ? 50 : 25;
+  const mark = [25, 50, 100, 200, 500, 1000].find((n) => n >= span / 3) ?? 2000;
   for (let b = mark; b < span * 0.95; b += mark) {
     const [below, above] = narrow ? [`\u2212${b / 100}%`, `+${b / 100}%`] : [`${b / 100}% below`, `${b / 100}% above`];
     s.append(svg("text", { x: w / 2 - (b / span) * (w / 2), y: h - 5, "text-anchor": "middle" }, below), svg("text", { x: w / 2 + (b / span) * (w / 2), y: h - 5, "text-anchor": "middle" }, above));
   }
 
   const [buy, sell] = [q.bids[0], q.asks[0]];
+  const aside = Math.max(0, 100 - x(sell.px) + x(buy.px)) / 2; // so that their labels do not touch
   const stand = (o, side, first) => {
     const px = x(o.px);
     s.append(svg("line", { x1: px, x2: px, y1: base, y2: base - (first ? 58 : 34), class: "stand " + side }));
-    if (first) s.append(svg("text", { x: px, y: base - 68, "text-anchor": "middle", class: "mine-text halo" }, `${side === "buy" ? "buys" : "sells"} at ${price(o.px)}`));
+    if (first) s.append(svg("text", { x: side === "buy" ? Math.max(49, px - aside) : Math.min(w - 49, px + aside), y: base - 68, "text-anchor": "middle", class: "mine-text halo" }, `${side}s at ${price(o.px)}`));
   };
   for (const [i, o] of q.bids.entries()) stand(o, "buy", !i);
   for (const [i, o] of q.asks.entries()) stand(o, "sell", !i);
@@ -288,10 +291,10 @@ const drawBook = figure($("#book"), (s, w, h) => {
     for (const [r, sw] of narrow ? [[17, 2.5], [10.5, 3], [4.5, 3]] : [[24, 3], [15, 3.5], [6.5, 4]]) g.append(svg("circle", { cx: px, cy, r, "stroke-width": sw, class: "ring " + side }));
     return g;
   };
-  const at = narrow ? 46 : cy; // on a phone there is no room for the sum between the fills
+  const near = Math.min(w / 2 - x(buy.px), x(sell.px) - w / 2);
+  const at = narrow || near < 120 ? 46 : cy; // the sum stands between the fills if there is room
   const left = svg("g", { "data-from": 4 }, svg("rect", { x: w / 2 - 66, y: at - 14, width: 132, height: 28, class: "plate" }), svg("text", { x: w / 2, y: at + 5, "text-anchor": "middle", class: "mine-text" }, `${dollars(q.net)} is left`));
-  const ends = [x(buy.px) + 34, w / 2 - 78, w / 2 + 78, x(sell.px) - 34];
-  if (ends[0] < ends[1]) left.prepend(svg("line", { x1: ends[0], x2: ends[1], y1: cy, y2: cy, class: "axis" }), svg("line", { x1: ends[2], x2: ends[3], y1: cy, y2: cy, class: "axis" }));
+  if (at === cy) left.prepend(svg("line", { x1: x(buy.px) + 34, x2: w / 2 - 78, y1: cy, y2: cy, class: "axis" }), svg("line", { x1: w / 2 + 78, x2: x(sell.px) - 34, y1: cy, y2: cy, class: "axis" }));
   const hedge = svg("g", { "data-from": 3 }, svg("text", { x: x(buy.px), y: cy - (narrow ? 27 : 36), "text-anchor": "middle", class: "mine-text halo" }, "hedged"));
   s.append(rings(x(buy.px), "buy", 2), hedge, rings(x(sell.px), "sell", 4), left);
 });
