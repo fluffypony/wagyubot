@@ -17,6 +17,12 @@ export function signed(x) {
   return (x > 0 ? "+" : "\u2212") + dollars.format(Math.abs(x));
 }
 
+/** +0.4%, −8.4%, 0.0% */
+export function change(x) {
+  const p = Math.round(x * 1000) / 10;
+  return (p > 0 ? "+" : p < 0 ? "\u2212" : "") + Math.abs(p).toFixed(1) + "%";
+}
+
 /** The class that colours a result: losses stand out, gains are plain ink. */
 export const tone = (x) => (x <= -0.005 ? "loss" : "");
 

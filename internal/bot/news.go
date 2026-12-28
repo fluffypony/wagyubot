@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/fluffypony/wagyubot/internal/engine"
@@ -103,6 +104,25 @@ func subject(n store.News) string {
 		return "A rumour (" + n.Source + ")"
 	}
 	return n.Source + ": " + n.Title
+}
+
+// Since says what Monero did after a news item, or "" when the bot did not see that.
+func Since(n store.News, now int64) string {
+	var s []string
+	for _, x := range []struct {
+		move  *float64
+		after int64
+		name  string
+	}{{n.Hour, hour, "in an hour"}, {n.Day, day, "in a day"}} {
+		if x.move == nil {
+			continue
+		}
+		if now-n.Time < x.after {
+			x.name = "so far"
+		}
+		s = append(s, fmt.Sprintf("%+.1f%% %s", 100**x.move, x.name))
+	}
+	return strings.Join(s, ", ")
 }
 
 // story is an event that the bot reacted to.

@@ -1202,6 +1202,25 @@ func TestRealNews(t *testing.T) {
 	}
 }
 
+func TestSince(t *testing.T) {
+	up, down := 0.0041, -0.0837
+	for _, c := range []struct {
+		age       int64
+		hour, day *float64
+		want      string
+	}{
+		{5 * minute, &up, nil, "+0.4% so far"},
+		{3 * hour, &up, &down, "+0.4% in an hour, -8.4% so far"},
+		{2 * day, &up, &down, "+0.4% in an hour, -8.4% in a day"},
+		{2 * day, nil, &down, "-8.4% in a day"},
+		{2 * day, nil, nil, ""},
+	} {
+		if s := Since(store.News{Time: 7 * day, Hour: c.hour, Day: c.day}, 7*day+c.age); s != c.want {
+			t.Errorf("%q, want %q", s, c.want)
+		}
+	}
+}
+
 // Anybody can write a rumour. AI agents read the bot's own lines, so none of them may
 // carry its text.
 func TestRumoursStayInTheNews(t *testing.T) {

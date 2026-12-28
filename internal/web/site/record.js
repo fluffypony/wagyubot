@@ -1,7 +1,7 @@
 // The record: what happened, what traded, and what the news said.
 import { $, h, svg } from "./dom.js";
 import { get } from "./api.js";
-import { money, signed, coins, when, tone } from "./format.js";
+import { money, signed, coins, change, when, tone } from "./format.js";
 
 const HXMR = "@1193";
 const WHO = { bot: "Bot", you: "You", agent: "Agent", news: "News" };
@@ -9,6 +9,13 @@ const LEVELS = ["", "Notice", "Urgent"];
 const WEIGHTS = ["Noise", "Worth knowing", "Serious", "Critical"];
 const TIERS = ["", "Official", "Press", "Rumour"];
 const HOURS = [48, 168, 720, 2160];
+
+// What Monero did an hour and a day after an item, or has done so far.
+function since(n, now) {
+  const lines = [[n.hour, 3600e3, "in 1 h"], [n.day, 86400e3, "in 24 h"]].filter(([move]) => move !== undefined)
+    .map(([move, after, name], i) => h("span", { class: i ? "sub" : "" }, `${change(move)} ${now - n.time < after ? "so far" : name}`));
+  return lines.length ? lines : "";
+}
 
 export function record() {
   const panel = $("record");
@@ -54,12 +61,13 @@ export function record() {
         full: count.news < HOURS.length - 1,
         rows: list,
         empty: last?.controls.news === "off" ? "Attention to news is off, so the bot reads none." : `No ${level ? "important " : ""}news in the last ${hours / 24} days.`,
-        head: ["Published", "Source", "Item", "Rating", "The bot", "The agent"],
+        head: ["Published", "Source", "Item", "Rating", "Monero since", "The bot", "The agent"],
         cells: (n) => [
           when(n.time),
           [n.source, h("span", { class: "sub" }, TIERS[n.tier] || "")],
           /^https:\/\//.test(n.url) ? h("a", { href: n.url, target: "_blank", rel: "noopener noreferrer" }, n.title) : n.title,
           h("span", { class: `tag ${n.weight >= 3 ? "bad" : n.weight === 2 ? "warn" : ""}` }, WEIGHTS[n.weight]),
+          since(n, last?.time),
           n.did || "Nothing",
           n.verdict ? [n.verdict[0].toUpperCase() + n.verdict.slice(1), n.note && h("span", { class: "sub" }, n.note)] : "",
         ],

@@ -146,7 +146,7 @@ func TestStoreRemembers(t *testing.T) {
 	if e := s.Log(Entry{}); e.ID != 6 {
 		t.Fatalf("numbers must go on after a restart, got %d", e.ID)
 	}
-	n, err := s.News(ctx, 0, 1, 10)
+	n, err := s.News(ctx, 0, 100, 1, 10)
 	if err != nil || len(n) != 1 || n[0].Title != "one" || n[0].Verdict != "harmless" {
 		t.Fatalf("%+v %v", n, err)
 	}
@@ -205,7 +205,51 @@ func TestPointsAreThinned(t *testing.T) {
 	s.Thin(now)
 	s.Flush()
 	p, _ = s.Points(ctx, "paper", 0, now, 1<<30)
-	if want := 14*288 + 6*24; len(p) != want {
+	if want := 14*288 + 6*144; len(p) != want {
 		t.Fatalf("%d points left, want %d", len(p), want)
+	}
+	s.Thin(now + 80*86_400_000)
+	s.Flush()
+	p, _ = s.Points(ctx, "paper", 0, now, 1<<30)
+	if want := 10*144 + 10*24; len(p) != want {
+		t.Fatalf("%d points left after three months, want %d", len(p), want)
+	}
+}
+
+// Each news item says what Monero did after it, as far as the bot saw the price.
+func TestWhatMoneroDidAfterNews(t *testing.T) {
+	const minute, hour = int64(60_000), int64(3_600_000)
+	s := open(t, filepath.Join(t.TempDir(), "a.db"))
+	defer s.Close()
+	at := 100 * hour
+	for m := int64(-30); m <= 26*60; m++ { // the price falls by one dollar an hour from 400
+		if m > 5*60 && m < 10*60 {
+			continue // the computer slept
+		}
+		s.AddPoint(Point{Time: at + m*minute, Mode: "paper", XMR: 400 - float64(max(m, 0))/60})
+	}
+	for id, t := range map[string]int64{"old": at - 20*hour, "one": at + 30_000, "asleep": at + 4*hour + 30*minute, "new": at + 25*hour + 30*minute} {
+		s.AddNews(News{ID: id, Time: t, Seen: t})
+	}
+	l, err := s.News(context.Background(), 0, at+26*hour, 0, 10)
+	if err != nil || len(l) != 4 {
+		t.Fatal(l, err)
+	}
+	near := func(have *float64, want float64) bool {
+		if have == nil || want == 0 {
+			return have == nil && want == 0
+		}
+		return math.Abs(*have-want) < 1e-9
+	}
+	for _, n := range l {
+		want := map[string][2]float64{
+			"old":    {0, 0},                         // from before the bot ran
+			"one":    {399.0/400 - 1, 376.0/400 - 1}, //
+			"asleep": {0, 374.0/395.5 - 1},           // nobody saw the price an hour later; the day is not over
+			"new":    {374.0/(400-25.5) - 1, 0},      // the hour is not over
+		}[n.ID]
+		if !near(n.Hour, want[0]) || !near(n.Day, want[1]) {
+			t.Errorf("%s: %v %v, want %v", n.ID, n.Hour, n.Day, want)
+		}
 	}
 }

@@ -94,6 +94,11 @@ type News struct {
 	Did     string `json:"did"`    // what the bot did because of it, or ""
 	Verdict string `json:"verdict"`
 	Note    string `json:"note"` // why the agent judged so
+	// Hour and Day are how far Monero had moved an hour and a day after the item was
+	// published, or has so far, as fractions. They are nil when the bot was not there to
+	// see the price.
+	Hour *float64 `json:"hour,omitempty"`
+	Day  *float64 `json:"day,omitempty"`
 }
 
 // Store is safe for concurrent use.
@@ -360,10 +365,12 @@ func (s *Store) ProfitAt(mode string, began, at int64) (profit float64) {
 	return profit
 }
 
-// Thin keeps one point an hour of what is older than two weeks, and forgets news
-// that is older than three months.
+// Thin keeps one point in ten minutes of what is older than two weeks. After three
+// months it forgets the news, and then one point an hour is enough.
 func (s *Store) Thin(now int64) {
-	s.do(`DELETE FROM points WHERE time < ? AND time NOT IN (SELECT max(time) FROM points GROUP BY mode, time / 3600000)`, now-14*86_400_000)
+	for age, step := range map[int64]int64{14: 600_000, 90: 3_600_000} {
+		s.do(`DELETE FROM points WHERE time < ? AND time NOT IN (SELECT max(time) FROM points GROUP BY mode, time / ?)`, now-age*86_400_000, step)
+	}
 	s.do(`DELETE FROM news WHERE seen < ?`, now-90*86_400_000)
 }
 
@@ -378,9 +385,32 @@ func (s *Store) Judge(id, verdict, note string) {
 	s.do(`UPDATE news SET verdict = ?, note = ? WHERE id = ?`, verdict, note, id)
 }
 
-// News returns items seen since a time with at least a weight, newest first.
-func (s *Store) News(ctx context.Context, since int64, weight, n int) ([]News, error) {
-	return query(ctx, s, scanNews, `SELECT * FROM news WHERE seen >= ? AND weight >= ? ORDER BY seen DESC, id LIMIT ?`, since, weight, n)
+// News returns items seen since a time with at least a weight, newest first, and what
+// Monero did after each of them until now.
+func (s *Store) News(ctx context.Context, since, now int64, weight, n int) ([]News, error) {
+	l, err := query(ctx, s, scanNews, `SELECT * FROM news WHERE seen >= ? AND weight >= ? ORDER BY seen DESC, id LIMIT ?`, since, weight, n)
+	for i := range l {
+		before := s.price(l[i].Time)
+		move := func(after int64) *float64 {
+			px := s.price(min(l[i].Time+after, now))
+			if before == 0 || px == 0 {
+				return nil
+			}
+			px = px/before - 1
+			return &px
+		}
+		l[i].Hour = move(3_600_000)
+		if now-l[i].Time > 3_600_000 {
+			l[i].Day = move(86_400_000)
+		}
+	}
+	return l, err
+}
+
+// price is what Monero cost at a time, as the bot saw it in the ten minutes before, or 0.
+func (s *Store) price(at int64) (px float64) {
+	_ = s.db.QueryRow(`SELECT xmr FROM points WHERE mode = 'paper' AND time BETWEEN ? AND ? ORDER BY time DESC LIMIT 1`, at-600_000, at).Scan(&px)
+	return px
 }
 
 // NewsItem returns one item.

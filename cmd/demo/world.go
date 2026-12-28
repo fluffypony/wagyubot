@@ -134,10 +134,11 @@ func newWorld(scene string, now time.Time, every time.Duration) *world {
 		w.held = 25
 		w.note(ms-25*minute, store.Notice, "agent", "hold", "Buys no HXMR for 120 minutes: "+why)
 	case "newshold":
+		fell := -0.031
 		w.hold("news", bot.KindPause, ms-12*minute, ms+48*minute, "Binance: Binance will delist XMR on 2027-01-15", "binance-1")
 		w.news = append([]store.News{{ID: "binance-1", Time: ms - 13*minute, Seen: ms - 12*minute, Source: "Binance", Tier: 1,
 			Title: "Binance will delist XMR on 2027-01-15", URL: "https://www.binance.com/en/support/announcement", Kind: "delisting", Weight: 3,
-			Did: "Takes its orders down for 60 minutes."}}, w.news...)
+			Did: "Takes its orders down for 60 minutes.", Hour: &fell}}, w.news...)
 		w.note(ms-12*minute, store.Notice, "news", "news", "Binance will delist XMR on 2027-01-15 (Binance) Takes its orders down for 60 minutes.")
 	case "keyends":
 		w.needs = append(w.needs, bot.Need{Kind: "key", Text: "The key that lets the bot trade ends in 6 days. Approve a new one on the dashboard."})
@@ -231,20 +232,26 @@ func (w *world) profitTail(ms int64, by float64) {
 }
 
 func (w *world) stories(ms, age int64) {
-	add := func(ago int64, source string, tier int, title, url, kind string, weight int, did, verdict, note string) {
+	// moves is what Monero did an hour and a day after the item, in percent.
+	add := func(ago int64, moves [2]float64, source string, tier int, title, url, kind string, weight int, did, verdict, note string) {
 		if ago > age && age > hour {
 			return
 		}
-		w.news = append(w.news, store.News{ID: fmt.Sprintf("n%d", len(w.news)+1), Time: ms - ago, Seen: ms - ago + 40_000, Source: source, Tier: tier,
-			Title: title, URL: url, Kind: kind, Weight: weight, Did: did, Verdict: verdict, Note: note})
+		n := store.News{ID: fmt.Sprintf("n%d", len(w.news)+1), Time: ms - ago, Seen: ms - ago + 40_000, Source: source, Tier: tier,
+			Title: title, URL: url, Kind: kind, Weight: weight, Did: did, Verdict: verdict, Note: note}
+		first, later := moves[0]/100, moves[1]/100
+		if n.Hour = &first; ago > hour {
+			n.Day = &later
+		}
+		w.news = append(w.news, n)
 	}
-	add(34*minute, "monero.town", 3, "Is anyone else seeing slow confirmations tonight?", "https://monero.town/post/1", "", 0, "", "", "")
-	add(3*hour, "CoinDesk", 2, "Monero climbs as traders weigh exchange rules in Europe", "https://www.coindesk.com/", "", 0, "", "", "")
-	add(7*hour, "Monero", 1, "Monero v0.18.5.0 'Fluorine Fermi' released", "https://github.com/monero-project/monero/releases", "release", 1, "", "", "")
-	add(26*hour, "Kraken", 1, "Kraken pauses XMR deposits for a wallet upgrade", "https://status.kraken.com/", "deposits_closed", 2,
+	add(34*minute, [2]float64{-0.1, 0}, "monero.town", 3, "Is anyone else seeing slow confirmations tonight?", "https://monero.town/post/1", "", 0, "", "", "")
+	add(3*hour, [2]float64{0.4, 0.7}, "CoinDesk", 2, "Monero climbs as traders weigh exchange rules in Europe", "https://www.coindesk.com/", "", 0, "", "", "")
+	add(7*hour, [2]float64{0.2, 0.9}, "Monero", 1, "Monero v0.18.5.0 'Fluorine Fermi' released", "https://github.com/monero-project/monero/releases", "release", 1, "", "", "")
+	add(26*hour, [2]float64{-0.6, 0.3}, "Kraken", 1, "Kraken pauses XMR deposits for a wallet upgrade", "https://status.kraken.com/", "deposits_closed", 2,
 		"Buys no HXMR for 120 minutes.", bot.Harmless, "Routine, and announced the week before.")
-	add(52*hour, "The Block", 2, "Hyperliquid validators vote on a change to funding rates", "https://www.theblock.co/", "hyperliquid_trouble", 1, "", "", "")
-	add(90*hour, "Google News", 3, "Monero 'exploit' claim spreads without a source", "https://news.google.com/", "chain_bug", 2, "", bot.Unsure, "No primary source found.")
+	add(52*hour, [2]float64{0, -1.2}, "The Block", 2, "Hyperliquid validators vote on a change to funding rates", "https://www.theblock.co/", "hyperliquid_trouble", 1, "", "", "")
+	add(90*hour, [2]float64{-0.9, 0.5}, "Google News", 3, "Monero 'exploit' claim spreads without a source", "https://news.google.com/", "chain_bug", 2, "", bot.Unsure, "No primary source found.")
 }
 
 func (w *world) note(at int64, level store.Level, who, kind, text string) {
