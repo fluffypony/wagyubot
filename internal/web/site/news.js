@@ -40,7 +40,8 @@ export function news() {
     const want = `${span} ${level}`;
     const [n, p] = await Promise.all([get(`/api/news?hours=${HOURS[span]}&weight=${level}&n=300`), get(`/api/prices?hours=${HOURS[span]}`)]);
     if (want !== `${span} ${level}`) return;
-    [items, prices, loaded] = [n, p, want];
+    // The bot also finds old items when it looks at a source for the first time.
+    [items, prices, loaded] = [n.filter((x) => x.time >= last.time - HOURS[span] * HOUR).sort((a, b) => b.time - a.time), p, want];
     fill();
     if (!hovered) draw();
   }

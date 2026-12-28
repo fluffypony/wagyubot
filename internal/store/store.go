@@ -411,10 +411,10 @@ func (s *Store) Judge(id, verdict, note string) {
 	s.do(`UPDATE news SET verdict = ?, note = ? WHERE id = ?`, verdict, note, id)
 }
 
-// News returns items seen since a time with at least a weight, newest first, and what
+// News returns items seen since a time with at least a weight, the last seen first, and what
 // Monero did after each of them. Now it costs xmr, or 0 when nobody knows.
 func (s *Store) News(ctx context.Context, since, now int64, xmr float64, weight, n int) ([]News, error) {
-	l, err := query(ctx, s, scanNews, `SELECT * FROM news WHERE seen >= ? AND weight >= ? ORDER BY seen DESC, id LIMIT ?`, since, weight, n)
+	l, err := query(ctx, s, scanNews, `SELECT * FROM news WHERE seen >= ? AND weight >= ? ORDER BY seen DESC, time DESC, id LIMIT ?`, since, weight, n)
 	for i := range l {
 		before := s.price(l[i].Time)
 		move := func(after int64) *float64 {

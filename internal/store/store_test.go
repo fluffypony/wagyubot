@@ -3,9 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/fluffypony/wagyubot/internal/core"
@@ -152,6 +154,24 @@ func TestStoreRemembers(t *testing.T) {
 	}
 	if !s.Known("n1") || s.Known("n2") {
 		t.Fatal("known items")
+	}
+}
+
+// At its first look the bot finds the news of months in one moment.
+func TestNewsSeenTogetherComeByTheirTime(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "x.db"))
+	defer s.Close()
+	for i, at := range []int64{30, 10, 20} {
+		s.AddNews(News{ID: fmt.Sprint(i), Time: at, Seen: 100, Weight: 1})
+	}
+	s.AddNews(News{ID: "late", Time: 5, Seen: 200, Weight: 1})
+	l, err := s.News(context.Background(), 0, 300, 0, 1, 10)
+	var times []int64
+	for _, n := range l {
+		times = append(times, n.Time)
+	}
+	if err != nil || !slices.Equal(times, []int64{5, 30, 20, 10}) {
+		t.Fatal(times, err)
 	}
 }
 

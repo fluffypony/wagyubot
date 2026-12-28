@@ -240,6 +240,8 @@ func (c *cli) newsCmd(f *flag.FlagSet) func(context.Context, []string) error {
 		if *asJSON {
 			return c.printJSON(items)
 		}
+		// The bot also finds old items when it looks at a source for the first time.
+		items = slices.DeleteFunc(items, func(n store.News) bool { return n.Time < s.Time-int64(*hours)*time.Hour.Milliseconds() })
 		slices.SortStableFunc(items, func(a, b store.News) int { return cmp.Compare(a.Time, b.Time) })
 		for _, n := range items {
 			weight := []string{"noise", "worth knowing", "serious", "critical"}[min(max(n.Weight, 0), 3)]
