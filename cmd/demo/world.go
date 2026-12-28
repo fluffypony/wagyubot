@@ -452,7 +452,7 @@ func (w *world) forecasts(ms int64) bot.Forecasts {
 	x := bot.Forecasts{Now: []bot.Forecast{}, Last: append([]bot.Forecast{}, w.expects.Last...), Rule: w.expects.Rule, Agent: w.expects.Agent}
 	for _, f := range w.expects.Now {
 		if f.From != 0 {
-			f.To = w.price(ms)
+			f.At, f.To = ms, w.price(ms)
 			f.Gain = float64(f.Side)*(f.To/f.From-1) - 0.0015
 		}
 		x.Now = append(x.Now, f)
