@@ -33,7 +33,7 @@ If you have verified information not available to the strategy that is likely to
 3. Consider how the news relates to HXMR or the price of Monero on hour timescales, including anything affecting the Wagyu bridge or reserve or the Hyperliquid exchange.
 4. Submit an assessment using `judge_news`, including your findings and sources in the note.
 
-- `harmless`: not recent, inaccurate, relating to other assets, or no impact on HXMR or Monero. For example, a report that an exchange delisted Monero, where this happened two years ago. This removes any restriction due to this news.
+- `harmless`: not recent, inaccurate, relating to other assets, or no impact on HXMR or Monero. For example, a report that an exchange delisted Monero, where this happened two years ago. This removes any restriction due to this news. It also drops a forecast that the bot's own rule made because of it, if that forecast has not begun to count yet.
 - `real`: verified and likely to affect the price. For example, an announcement from Binance that it will no longer support trading in XMR. The bot remains careful for 4 hours from then on, which count towards your 8 hours.
 - `unsure`: you were unable to confirm or deny. E.g. there is a report of a blockchain reorg that has not appeared on any pool or block explorer. Nothing changes; check again later.
 

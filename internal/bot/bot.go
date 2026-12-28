@@ -333,31 +333,53 @@ func (b *Bot) learn(ctx context.Context) {
 }
 
 // prices writes down what Monero cost, five minutes at a time, so that the bot can say
-// what it did after a news item. The exchange also knows the prices from before the bot
-// was there and while the computer slept. last is the time of the last price in the store.
+// what it did after a news item and what a forecast was worth. The exchange also knows the
+// prices from before the bot was there and while the computer slept. last is the time of the
+// last price in the store.
 func (b *Bot) prices(ctx context.Context, last int64) {
 	for ctx.Err() == nil {
 		now := b.now()
+		since := max(last, now-17*day)
 		try, stop := context.WithTimeout(ctx, 20*time.Second)
-		candles, err := b.client.Candles(try, core.XMR, "5m", max(last, now-17*day), now)
-		stop()
-		if err != nil && ctx.Err() == nil {
-			slog.Warn("cannot read the prices of Monero", "err", err)
+		candles, err := b.client.Candles(try, core.XMR, "5m", since, now)
+		var rates []hl.Funding // one an hour
+		if err == nil {
+			rates, err = b.client.FundingHistory(try, core.XMR, since)
 		}
-		_ = b.do(ctx, func() error {
-			for _, c := range candles {
-				if c.End < now { // the last one is not over
-					b.store.AddPrice(c.End, c.C.F())
-					last = c.End
-				}
+		stop()
+		if err != nil {
+			if ctx.Err() == nil {
+				slog.Warn("cannot read the prices of Monero", "err", err)
 			}
-			return nil
-		})
+		} else {
+			_ = b.do(ctx, func() error {
+				last = b.priced(candles, rates, last, now)
+				return nil
+			})
+		}
 		select {
 		case <-ctx.Done():
 		case <-time.After(5 * time.Minute):
 		}
 	}
+}
+
+// priced keeps the prices after the last one and scores the forecasts with them.
+func (b *Bot) priced(candles []hl.Candle, rates []hl.Funding, last, now int64) int64 {
+	for _, c := range candles {
+		at := c.End + 1
+		if at <= last || at > now { // known already, or not over
+			continue
+		}
+		n := 0
+		for n < len(rates) && rates[n].Time <= at {
+			n++
+		}
+		b.store.AddPrice(at, c.C.F())
+		b.foresee(at, c.C.F(), rates[:n])
+		last, rates = at, rates[n:]
+	}
+	return last
 }
 
 // lookEvery is the time between two looks. Tests make it shorter.
@@ -515,7 +537,6 @@ func (b *Bot) everySecond(now int64) {
 			b.note(store.Notice, "bot", "trouble", "Hyperliquid takes the bot's orders again.")
 		}
 	}
-	b.foresee(now)
 	b.e.Purse.Disk(now, b.unsaved())
 	b.e.Purse.Key(now, b.mem.Mode == Live && b.mem.KeyEnds != 0 && b.mem.KeyEnds-now < day)
 	b.watch(now)
@@ -550,7 +571,6 @@ func (b *Bot) everyMinute(now int64) {
 	}
 	b.record(now)
 	b.compare(now)
-	b.charge()
 	// Once a day the agent tells the user how it goes.
 	if t := time.UnixMilli(now); b.mem.Harness != "" && t.Hour() >= 9 && b.mem.Reported != t.Format(time.DateOnly) {
 		if b.wake("Write the daily report.") {

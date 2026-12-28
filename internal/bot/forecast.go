@@ -9,12 +9,14 @@ import (
 	"time"
 
 	"github.com/fluffypony/wagyubot/internal/engine"
+	"github.com/fluffypony/wagyubot/internal/hl"
 	"github.com/fluffypony/wagyubot/internal/store"
 )
 
 // A forecast says that Monero will rise or fall within a day. Two make them: a fixed
 // rule, when an exchange removes Monero, and the user's AI agent. The bot scores each one
-// with play money, so that the user sees what they are worth.
+// with play money, so that the user sees what they are worth. It goes by the exchange's own
+// five-minute prices, so a computer that sleeps changes nothing.
 //
 // No forecast moves real money. In a study of 113 such notices the coins fell on, but of
 // those as large as Monero two in three made a loss, and nobody has shown that an agent
@@ -27,6 +29,8 @@ const (
 	costs = 0.0015
 	// tooWrong is the move against a forecast that ends it.
 	tooWrong = 0.08
+	// blind is how long the prices may be missing. After that nobody knows what came of it.
+	blind = 2 * hour
 	// From so many forecasts and so many standard errors above nothing on, a record is
 	// more than luck. Of a hundred makers without skill one gets there in 200 forecasts.
 	enough    = 20
@@ -52,9 +56,10 @@ type Forecast struct {
 	News  string  `json:"news,omitempty"` // the item behind it
 	Opens int64   `json:"opens"`          // when it begins to count
 	Ends  int64   `json:"ends"`
+	At    int64   `json:"at"`             // until when it is scored
 	From  float64 `json:"from,omitempty"` // the price of Monero at the beginning, 0 before that
-	To    float64 `json:"to,omitempty"`   // the price now, or at the end
-	Paid  float64 `json:"paid,omitempty"` // the funding until now, as a fraction
+	To    float64 `json:"to,omitempty"`   // the price then
+	Paid  float64 `json:"paid,omitempty"` // the funding until then, as a fraction
 	Gain  float64 `json:"gain"`           // what all of it is worth after costs, as a fraction
 }
 
@@ -172,7 +177,7 @@ func (b *Bot) Forecast(ctx context.Context, who, expect, why, news string) (f Fo
 			}
 		}
 		px := b.e.Market.Price()
-		f = Forecast{Who: who, Side: side, Why: why, News: news, Opens: now, Ends: now + lasts, From: px, To: px, Gain: -costs}
+		f = Forecast{Who: who, Side: side, Why: why, News: news, Opens: now, Ends: now + lasts, At: now, From: px, To: px, Gain: -costs}
 		x.Now = append(x.Now, f)
 		b.note(store.Info, who, "news", fmt.Sprintf("Forecast: %s within %d hours, from $%.2f. %s", f.Says(), lasts/hour, px, why))
 		b.save()
@@ -187,63 +192,64 @@ func (b *Bot) removes(now int64, n store.News) {
 	if !n.Removal || now-n.Time > ruleLate || b.blocked[n.ID] || slices.ContainsFunc(x.Now, func(f Forecast) bool { return f.Who == Rule }) {
 		return
 	}
-	f := Forecast{Who: Rule, Side: -1, Why: subject(n), News: n.ID, Opens: max(n.Time+ruleWaits, now+ruleSees)}
-	f.Ends = f.Opens + lasts
+	opens := max(n.Time+ruleWaits, now+ruleSees)
+	f := Forecast{Who: Rule, Side: -1, Why: subject(n), News: n.ID, Opens: opens, Ends: opens + lasts, At: opens}
 	x.Now = append(x.Now, f)
-	b.note(store.Notice, f.by(), "news", fmt.Sprintf("Forecast: %s after such a notice. It counts from %s on, for %d hours. %s", f.Says(), clock(f.Opens), lasts/hour, f.Why))
+	b.note(store.Notice, f.by(), "news", fmt.Sprintf("Forecast: %s after such a notice. It counts from %s on, for %d hours. %s", f.Says(), clock(opens), lasts/hour, f.Why))
+	b.save()
 }
 
-// foresee begins, scores and ends the forecasts. Without a price it waits.
-func (b *Bot) foresee(now int64) {
+// foresee takes the forecasts on to the next price, with the funding that was due before it.
+func (b *Bot) foresee(at int64, px float64, rates []hl.Funding) {
 	x := &b.mem.Forecasts
-	if len(x.Now) == 0 || b.e.Market.Problem() != "" {
+	if len(x.Now) == 0 {
 		return
 	}
-	px, was := b.e.Market.Price(), len(x.Now)
-	for i := range x.Now {
-		f := &x.Now[i]
-		if f.From == 0 && now >= f.Opens && now < f.Opens+ruleLate-ruleWaits {
-			f.From = px
-			b.note(store.Info, f.by(), "news", fmt.Sprintf("The forecast that %s counts from now on, from $%.2f.", f.Says(), px))
-		}
-		if f.From != 0 {
-			f.To, f.Gain = px, float64(f.Side)*(px/f.From-1)+f.Paid-costs
+	var on []Forecast
+	for _, f := range x.Now {
+		if b.further(&f, at, px, rates) {
+			on = append(on, f)
 		}
 	}
-	x.Now = slices.DeleteFunc(x.Now, func(f Forecast) bool {
-		switch {
-		case f.From == 0 && now >= f.Opens+ruleLate-ruleWaits:
-			b.note(store.Info, f.by(), "news", "The bot did not see the price in time, so the forecast that "+f.Says()+" does not count.")
-			return true
-		case f.From == 0:
-			return false
-		case f.Gain <= -tooWrong:
-			b.over(f, "It was too wrong to go on.")
-			return true
-		case now >= f.Ends:
-			b.over(f, "Its time is over.")
-			return true
-		}
-		return false
-	})
-	if len(x.Now) != was {
-		b.save()
-	}
+	x.Now = on
+	b.save()
 }
 
-// charge adds a minute of funding, which long positions pay to short ones.
-func (b *Bot) charge() {
-	for i := range b.mem.Forecasts.Now {
-		if f := &b.mem.Forecasts.Now[i]; f.From != 0 {
-			f.Paid -= float64(f.Side) * b.e.Market.Ctx.Funding / 60
+// further begins or scores one forecast. It reports false when that ends it.
+func (b *Bot) further(f *Forecast, at int64, px float64, rates []hl.Funding) bool {
+	switch {
+	case at <= f.At:
+		return true
+	case at-f.At > blind:
+		b.note(store.Info, f.by(), "news", fmt.Sprintf("The forecast that %s does not count: the prices after %s are missing.", f.Says(), stamp(f.At)))
+		return false
+	case f.From == 0:
+		f.At, f.From, f.To, f.Gain = at, px, px, -costs
+		b.note(store.Info, f.by(), "news", fmt.Sprintf("The forecast that %s counts from %s on, from $%.2f.", f.Says(), clock(at), px))
+		return true
+	}
+	for _, r := range rates {
+		if r.Time > f.At {
+			f.Paid -= float64(f.Side) * r.Rate.F() // long positions pay it to short ones
 		}
 	}
+	f.At, f.To = at, px
+	f.Gain = float64(f.Side)*(px/f.From-1) + f.Paid - costs
+	switch {
+	case f.Gain <= -tooWrong:
+		f.Ends = min(f.Ends, at)
+		b.over(*f, "It was too wrong to go on.")
+	case at >= f.Ends:
+		b.over(*f, "Its time was over.")
+	default:
+		return true
+	}
+	return false
 }
 
 // over writes down what a forecast was worth.
 func (b *Bot) over(f Forecast, why string) {
 	x := &b.mem.Forecasts
-	f.Ends = min(f.Ends, b.now())
 	if x.Tally == nil {
 		x.Tally = map[string]tally{}
 	}
@@ -251,20 +257,18 @@ func (b *Bot) over(f Forecast, why string) {
 	t.add(f.Gain)
 	x.Tally[f.Who] = t
 	x.Last = append([]Forecast{f}, x.Last[:min(len(x.Last), shown-1)]...)
-	b.note(store.Info, f.by(), "news", fmt.Sprintf("The forecast that %s has ended. %s Monero moved %+.1f%%, which makes %+.1f%% after costs.", f.Says(), why, 100*(f.To/f.From-1), 100*f.Gain))
+	b.note(store.Info, f.by(), "news", fmt.Sprintf("The forecast that %s ended on %s. %s Monero had moved %+.1f%%, which makes %+.1f%% after costs.", f.Says(), stamp(f.Ends), why, 100*(f.To/f.From-1), 100*f.Gain))
 }
 
-// forget ends the forecasts that rest on a news item, because somebody says that the
-// item is worth nothing.
+// forget drops a forecast that waits, because somebody says that the news behind it is worth
+// nothing. One that counts goes on: whoever could end it could also choose what it is worth.
 func (b *Bot) forget(id string) {
 	x := &b.mem.Forecasts
 	x.Now = slices.DeleteFunc(x.Now, func(f Forecast) bool {
-		if f.News != id {
+		if f.News != id || f.From != 0 {
 			return false
 		}
-		if f.From != 0 {
-			b.over(f, "The news behind it was judged harmless.")
-		}
+		b.note(store.Info, f.by(), "news", "The forecast that "+f.Says()+" does not count: the news behind it was judged harmless.")
 		return true
 	})
 }

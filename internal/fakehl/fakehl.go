@@ -526,6 +526,12 @@ func (e *Exchange) info(w http.ResponseWriter, r *http.Request) {
 			rows = append(rows, map[string]any{"t": t, "T": t + 59_999, "o": num(px), "h": num(px), "l": num(px), "c": num(px), "v": "1"})
 		}
 		out = rows
+	case "fundingHistory":
+		rows := []any{}
+		for t := (max(q.StartTime, e.clock().UnixMilli()-86_400_000)/3_600_000 + 1) * 3_600_000; t < e.clock().UnixMilli(); t += 3_600_000 {
+			rows = append(rows, map[string]any{"coin": q.Coin, "fundingRate": "0.0000125", "premium": "0", "time": t + 20})
+		}
+		out = rows
 	case "exchangeStatus":
 		out = map[string]any{"time": e.now(), "specialStatuses": nil}
 	default:
