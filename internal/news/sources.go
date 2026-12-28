@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,8 +45,12 @@ var sources = []source{
 		url: "https://api.kucoin.com/api/v3/announcements?annType=delistings&lang=en_US&pageSize=20"},
 	{name: "HTX", tier: bot.Official, every: 2 * minute, flag: htx,
 		url: "https://api.huobi.pro/v2/reference/currencies?currency=xmr"},
+	{name: "HTX notices", tier: bot.Official, every: 2 * minute, about: "HTX", read: htxNotices,
+		url: "https://www.htx.com/-/x/support/public/getList/v2?language=en-us&page=1&limit=20&oneLevelId=360000031902&twoLevelId=360000039481"},
 	{name: "Bitfinex", tier: bot.Official, every: 2 * minute, flag: bitfinex,
 		url: "https://api-pub.bitfinex.com/v2/conf/pub:info:tx:status"},
+	{name: "Bitfinex notices", tier: bot.Official, every: 2 * minute, about: "Bitfinex", read: bitfinexNotices,
+		url: "https://api-pub.bitfinex.com/v2/posts/hist?type=1&limit=20"},
 	{name: "Kraken", tier: bot.Official, every: minute, flag: krakenAsset,
 		url: "https://api.kraken.com/0/public/Assets?asset=XMR"},
 	{name: "Kraken status", tier: bot.Official, every: minute, about: "Kraken", read: krakenStatus,
@@ -182,6 +188,61 @@ func kucoin(body []byte, _ time.Time) ([]item, error) {
 	}
 	return out, some(out)
 }
+
+func htxNotices(body []byte, _ time.Time) ([]item, error) {
+	var v struct {
+		Data struct {
+			List []struct {
+				ID    int64  `json:"id"`
+				Title string `json:"title"`
+				Time  int64  `json:"showTime"`
+			} `json:"list"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &v); err != nil {
+		return nil, err
+	}
+	var out []item
+	for _, a := range v.Data.List {
+		id := strconv.FormatInt(a.ID, 10)
+		out = append(out, item{guid: id, title: oneLine(a.Title), url: "https://www.htx.com/support/" + id, at: millis(a.Time)})
+	}
+	return out, some(out)
+}
+
+// bitfinexNotices reads the exchange's posts: lists of the number, the time, nothing, the
+// title and the text.
+func bitfinexNotices(body []byte, _ time.Time) ([]item, error) {
+	var v [][]any
+	if err := json.Unmarshal(body, &v); err != nil {
+		return nil, err
+	}
+	var out []item
+	for _, p := range v {
+		if len(p) < 5 {
+			continue
+		}
+		id, _ := p[0].(float64)
+		at, _ := p[1].(float64)
+		title, _ := p[3].(string)
+		post, _ := p[4].(string)
+		if id == 0 || title == "" {
+			continue
+		}
+		it := item{guid: strconv.Itoa(int(id)), title: oneLine(title), body: text(post), at: millis(int64(at)), url: "https://www.bitfinex.com/posts/" + strconv.Itoa(int(id))}
+		// Its titles say that tokens go, but not which.
+		for _, s := range sentences(it.body) {
+			if gone.MatchString(s) {
+				it.title += ". " + s
+				break
+			}
+		}
+		out = append(out, it)
+	}
+	return out, some(out)
+}
+
+var gone = regexp.MustCompile(`(?i)^the following (?:tokens?|assets?|coins?) (?:are to|will) be delisted: `)
 
 func millis(ms int64) time.Time {
 	if ms <= 0 {

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -61,10 +62,15 @@ func sample(t *testing.T, name string) []byte {
 	return b
 }
 
-// TestSamples reads what each source really sent on 2026-12-23.
+// markup is what must be gone. A post about programming may still say <symbol>.
+var markup = regexp.MustCompile(`</|<(?:p|a|b|br|div|li|ul|ol|span|strong|img|h\d)\b`)
+
+// TestSamples reads what each source really sent on 2026-12-23, and the notices of HTX
+// and Bitfinex on 2026-12-28.
 func TestSamples(t *testing.T) {
 	for name, file := range map[string]string{
 		"Binance": "binance.json", "Bybit": "bybit.json", "KuCoin": "kucoin.json", "Kraken status": "kraken_status.json",
+		"HTX notices": "htx_notices.json", "Bitfinex notices": "bitfinex_posts.json",
 		"Monero releases": "monero_releases.atom", "Monero blog": "getmonero.atom",
 		"Hyperliquid": "hyperliquid.html", "ZachXBT": "zachxbt.html",
 		"CoinDesk": "coindesk.rss", "The Block": "theblock.rss", "Cointelegraph": "cointelegraph.rss",
@@ -85,7 +91,7 @@ func TestSamples(t *testing.T) {
 			t.Errorf("%s: %d items", name, len(items))
 		}
 		for _, it := range items {
-			if it.guid == "" || it.at.IsZero() || it.title == "" && it.body == "" || strings.ContainsAny(it.title+it.body, "<>") {
+			if it.guid == "" || it.at.IsZero() || it.title == "" && it.body == "" || markup.MatchString(it.title+it.body) {
 				t.Errorf("%s: %+v", name, it)
 			}
 			// Nothing on that day was grave, but for one old theft that went into Monero.
