@@ -21,7 +21,7 @@ export function axes({ marks, x, y, t0, t1, left, right, width, height }) {
       svg("line", { class: v === 0 ? "zero" : "grid", x1: left, x2: width - right, y1: y(v), y2: y(v) }),
       svg("text", { class: "tick", x: left - 8, y: y(v) + 4, "text-anchor": "end" }, axis(v, step)),
     ]),
-    stamps(t0, t1, Math.max(2, Math.min(6, Math.floor(width / 130)))).map((t) => {
+    stamps(t0, t1, Math.max(2, Math.min(6, Math.floor((width - left - right) / 72)))).map((t) => {
       // A label near an end of the axis stays inside it.
       const anchor = x(t) < left + 24 ? "start" : x(t) > width - right - 24 ? "end" : "middle";
       return svg("text", { class: "tick", x: x(t), y: height - 6, "text-anchor": anchor }, long ? date(t) : clock(t));
@@ -37,7 +37,7 @@ function stamps(t0, t1, most) {
   const out = [];
   const at = new Date(t0);
   if (hours <= 48) {
-    const step = [1, 2, 3, 6, 12].find((h) => hours / h <= most) || 24;
+    const step = [1, 2, 3, 6, 12].find((h) => Math.floor(hours / h) <= most) || 24;
     for (at.setMinutes(60, 0, 0); at.getTime() <= t1; at.setHours(at.getHours() + 1)) if (at.getHours() % step === 0) out.push(at.getTime());
     return out;
   }

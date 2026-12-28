@@ -525,7 +525,7 @@ dialog .buttons.start { justify-content: flex-start; margin: 12px 0; }
   .records.trades td::before, .records.news td::before { content: attr(data-label); color: var(--ink-3); text-align: left; flex: none; }
   .records.news td:first-child { display: block; width: auto; margin-bottom: 4px; text-align: left; font-weight: 550; }
   .records.news td:first-child::before { content: none; }
-  .records.news td:first-child .sub { display: block; margin: 0; font-weight: 400; }
+  .records.news .sub { display: block; margin: 0; font-weight: 400; }
   .records.news td:has(> span:empty) { display: none; }
   .records .sub { display: inline; margin-left: 6px; }
 }
