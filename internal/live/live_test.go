@@ -471,6 +471,40 @@ func TestLiveAnIdleBotTriesItsKey(t *testing.T) {
 	}
 }
 
+// The bot died just after it had sent an order, which reaches the exchange when the next
+// one has already looked there. That one must take it down all the same.
+func TestARestartWaitsForAnOrderOnItsWay(t *testing.T) {
+	actionLife, pause = 300*time.Millisecond, 100*time.Millisecond
+	x := fakehl.New(11)
+	defer x.Close()
+	key, err := hl.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.AddUser(user, key.Address(), 1000)
+	mark := engine.LiveMark([]byte("test"))
+	answers := make(chan feed.Raw, 10)
+	wire := func(post func(feed.Raw)) *Wire {
+		return NewWire(context.Background(), hl.NewClient(x.URL), key, user, strategy.Grids{Spot: x.Spot, Perp: x.Perp}, mark, post)
+	}
+	old, next := wire(func(feed.Raw) {}), wire(func(r feed.Raw) { answers <- r })
+	next.Sync(time.Now().UnixMilli(), time.Now().UnixMilli())
+	time.Sleep(200 * time.Millisecond) // what the order needs to get there
+	old.Act([]core.Action{{Place: &core.Order{Slot: "b0", Coin: core.HXMR, Side: core.Buy, Px: 300, Sz: 0.2, Tif: core.PostOnly, Cloid: mark + "01623000" + "0000000000000001"}}})
+	old.Wait()
+	if n := x.Actions["order"]; n != 1 {
+		t.Fatalf("the exchange took %d orders", n)
+	}
+	if a := <-answers; a.Src != "own.account" {
+		t.Fatalf("an answer about %s", a.Src)
+	}
+	x.See(user, func(a *fakehl.Account) {
+		if len(a.Orders) != 0 {
+			t.Fatalf("nobody knows of the order that came late: %+v", a.Orders[0])
+		}
+	})
+}
+
 // The exchange loses answers, refuses, breaks and hangs up. The books must be right
 // again soon after, no order may be forgotten and the cap must hold.
 func TestLiveInChaos(t *testing.T) {

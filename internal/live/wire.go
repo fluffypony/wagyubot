@@ -38,7 +38,7 @@ type Wire struct {
 	post    func(feed.Raw)
 
 	mu    sync.Mutex
-	sent  time.Time // when the last action left
+	sent  time.Time // when the last action left, of this bot or of one that died before it
 	tried time.Time // when we last saw whether the exchange takes our key
 	busy  sync.WaitGroup
 }
@@ -56,7 +56,7 @@ func keyless(why string) bool {
 func NewWire(ctx context.Context, c *hl.Client, key *hl.Key, account string, g strategy.Grids, mark string, post func(feed.Raw)) *Wire {
 	x := hl.NewExchange(c, key)
 	x.TTL = actionLife
-	return &Wire{ctx: ctx, client: c, x: x, account: strings.ToLower(account), grids: g, mark: mark, post: post}
+	return &Wire{ctx: ctx, client: c, x: x, account: strings.ToLower(account), grids: g, mark: mark, post: post, sent: time.Now()}
 }
 
 func (w *Wire) say(src string, v any) {
