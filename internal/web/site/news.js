@@ -100,7 +100,7 @@ export function news() {
       return svg("g", { class: f.side > 0 ? "buy" : "sell" },
         svg("rect", { class: "fill", x: from, y: top, width: Math.max(wide, 1), height: HEIGHT - top - bottom }),
         // where the line is not, when it goes as expected
-        wide > 110 && svg("text", { x: from + 8, y: f.side > 0 ? top + 16 : HEIGHT - bottom - 8 }, expects(f)));
+        wide > 110 && svg("text", { class: "expects", x: from + 8, y: f.side > 0 ? top + 16 : HEIGHT - bottom - 8 }, expects(f)));
     });
     // The most serious ones lie on top.
     const marks = items.filter((n) => n.time >= t0).sort((a, b) => a.time - b.time);

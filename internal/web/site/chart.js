@@ -16,14 +16,15 @@ export function ticks(low, high, count) {
 export function axes({ marks, x, y, t0, t1, left, right, width, height }) {
   const step = marks[1] - marks[0];
   const long = t1 - t0 > 2 * 86400000;
+  const size = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16; // of the user's text
   return [
     marks.map((v) => [
       svg("line", { class: v === 0 ? "zero" : "grid", x1: left, x2: width - right, y1: y(v), y2: y(v) }),
       svg("text", { class: "tick", x: left - 8, y: y(v) + 4, "text-anchor": "end" }, axis(v, step)),
     ]),
-    stamps(t0, t1, Math.max(2, Math.min(6, Math.floor((width - left - right) / 72)))).map((t) => {
+    stamps(t0, t1, Math.max(2, Math.min(6, Math.floor((width - left - right) / (72 * size))))).map((t) => {
       // A label near an end of the axis stays inside it.
-      const anchor = x(t) < left + 24 ? "start" : x(t) > width - right - 24 ? "end" : "middle";
+      const anchor = x(t) < left + 24 * size ? "start" : x(t) > width - right - 24 * size ? "end" : "middle";
       return svg("text", { class: "tick", x: x(t), y: height - 6, "text-anchor": anchor }, long ? date(t) : clock(t));
     }),
   ];
