@@ -66,6 +66,13 @@ function figure(box, draw) {
 }
 
 /* Hover texts. A finger covers the figure, so its text stays until the next touch. */
+function show(tip, text, x, y, width) {
+  tip.textContent = text;
+  tip.hidden = false;
+  const half = tip.offsetWidth / 2; // all of it stays inside the figure
+  tip.style.left = Math.min(Math.max(x, half), width - half) + "px";
+  tip.style.top = y + "px";
+}
 const gone = (tip) => (e) => e.pointerType === "touch" || (tip.hidden = true);
 function hideTips(but) {
   for (const tip of document.querySelectorAll(".tip")) if (tip.parentElement !== but) tip.hidden = true;
@@ -105,10 +112,7 @@ function columns(box, items, { ticks = [], gap = 3, label, format = dollars, low
           : `M${x0} ${from}v${tall - r}q0 ${r} ${r} ${r}h${wide - 2 * r}q${r} 0 ${r} ${-r}v${r - tall}z`;
       const hit = svg("rect", { x: left + step * i, y: 0, width: step, height: h, class: "hit" });
       hit.addEventListener("pointerenter", () => {
-        tip.textContent = x.tip ?? format(x.v);
-        tip.hidden = false;
-        tip.style.left = Math.min(Math.max(cx, 60), w - 60) + "px";
-        tip.style.top = from + "px";
+        show(tip, x.tip ?? format(x.v), cx, from, w);
       });
       hit.addEventListener("pointerleave", gone(tip));
       s.append(hit, svg("path", { d, class: "bar" + (x.v < 0 ? " loss" : "") + (x.quiet ? " quiet" : ""), "pointer-events": "none" }));
@@ -206,10 +210,7 @@ figure($("#accounts"), (s, w, h) => {
       const dot = svg("circle", { cx, cy, r, class: "dot" + (v < 0 ? " loss" : "") });
       const hit = svg("circle", { cx, cy, r: r + 5, class: "hit" });
       hit.addEventListener("pointerenter", () => {
-        accountTip.textContent = `${signed(v)} a day, account of ${dollars(size, 0)}, ${days} days`;
-        accountTip.hidden = false;
-        accountTip.style.left = Math.min(Math.max(cx, 130), w - 130) + "px";
-        accountTip.style.top = cy - r + "px";
+        show(accountTip, `${signed(v)} a day, account of ${dollars(size, 0)}, ${days} days`, cx, cy - r, w);
       });
       hit.addEventListener("pointerleave", gone(accountTip));
       s.append(hit, dot);
@@ -248,10 +249,8 @@ figure($("#notice"), (s, w, h) => {
     const at = x(hourOf(i));
     now.setAttribute("x1", at);
     now.setAttribute("x2", at);
-    noticeTip.textContent = `${clock(hourOf(i))}: Monero ${moved(notice.monero[i])}, Bitcoin ${moved(notice.bitcoin[i])}`;
-    noticeTip.hidden = false;
-    noticeTip.style.left = Math.min(Math.max(at, 125), w - 125) + "px";
-    noticeTip.style.top = "12px"; // above the chart, where it hides nothing
+    // above the chart, where it hides nothing
+    show(noticeTip, `${clock(hourOf(i))}: Monero ${moved(notice.monero[i])}, Bitcoin ${moved(notice.bitcoin[i])}`, at, 12, w);
   };
   for (const kind of ["pointermove", "pointerdown"]) area.addEventListener(kind, read);
   area.addEventListener("pointerleave", gone(noticeTip));
