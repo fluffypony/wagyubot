@@ -9,7 +9,7 @@ import (
 
 // The kinds of events.
 const (
-	delisting   = bot.Delisting
+	delisting   = "delisting"
 	deposits    = "deposits_closed"
 	chainAttack = "chain_attack"
 	chainBug    = "chain_bug"
@@ -34,7 +34,7 @@ var words = strings.NewReplacer(
 	"{top}", `\b(?:binance|coinbase|okx|bybit|kucoin|kraken|bitget|gate\.io|htx|huobi|mexc|upbit|bitfinex|(?:major|top|largest) (?:crypto )?exchange)\b`,
 	// "delist", "delists XMR", "removes ANT, MULTI and Monero": the words that may
 	// stand between the verb and Monero are other names in the same list.
-	"{delists}", `\b(?:de-?list(?:s|ed|ing)?|remov(?:e|es|ed|ing)|drop(?:s|ped|ping)?|discontinu(?:e|es|ed|ing)|(?:end|ends|ending|ceases?|ceasing) (?:support|trading) (?:for|of)|(?:says? goodbye to|phas(?:e|es|ing) out|no longer (?:supports?|lists?|offers?))|(?:halts?|suspends?) trading (?:of|in|for))\b(?: of)?(?: the)?(?: ?(?:privacy[- ](?:focused )?(?:coin |token )?|\$?[a-z0-9]{1,12}(?:,| and| &)|dash,? |zcash,? |and ))*? ?`,
+	"{delists}", `\b(?:de-?list(?:s|ed|ing)?|remov(?:e|es|ed|ing)|drop(?:s|ped|ping)?|discontinu(?:e|es|ed|ing)|(?:end|ends|ending|ceases?|ceasing) (?:support|trading) (?:for|of)|(?:says? goodbye to|phas(?:e|es|ing) out|no longer (?:supports?|lists?|offers?))|(?:halts?|suspends?) trading (?:of|in|for)|terminat(?:e|es|ing) (?:the )?(?:spot )?trading(?: services?)? (?:of|for))\b(?: of)?(?: the)?(?: ?(?:privacy[- ](?:focused )?(?:coin |token )?|\$?[a-z0-9]{1,12}(?:,| and| &)|dash,? |zcash,? |and ))*? ?`,
 	"{delisted}", `(?:de-?list(?:s|ed|ing)?|removed from|to be removed)\b`,
 	// Fifty million dollars or more.
 	"{big}", `\$ ?(?:(?:[5-9]\d|\d{3}|\d{1,3}(?:,\d{3})+)(?:\.\d+)?\+? ?(?:m\b|mn\b|million)|\d+(?:\.\d+)?\+? ?(?:b\b|bn\b|billion)|(?:[5-9]\d|\d{3})(?:,\d{3}){2})`,
@@ -106,6 +106,20 @@ const (
 	// Price talk right after the name shows that the name is not what leaves.
 	priceUp = `{xmr}(?:'s price)? (?:rall|surg|gain|jump|climb|rise|soar)|(?:\band|,) (?:will )?(?:lists?|adds?) `
 )
+
+// These titles are how exchanges say that a coin leaves them: "Binance Will Delist ANT,
+// MULTI, VAI, XMR on 2024-02-20". The rules below also know what others write about it, and
+// what comes close to it. The bot's forecast needs the thing itself.
+var (
+	leavesUs = re(`^(?:st: )?(?:(?:binance|kucoin|htx|bitfinex) (?:will|to) delist|(?:(?:announcement|notice) on (?:the )?)?delisting of|bitfinex token delisting announcement\. the following (?:tokens?|assets?|coins?) (?:are to|will) be delisted:)` +
+		` (?:[^/]*(?:,|、|&|\band|\bincluding) ?)?(?:the )?(?:monero|xmr) ?(?:\([^)/]*\) ?)?(?:$|[,.、&]|(?:and|projects?|on)\b)`)
+	// besides are the markets and products that can end while the coin stays.
+	besides = re(`\b(?:futures|perpetuals?|margin|contracts?|pairs?|products?|earn|convert|loans?|collateral|grid|copy trading|leveraged?|options|alpha|cards?)\b`)
+)
+
+func removal(title string) bool {
+	return leavesUs.MatchString(title) && !besides.MatchString(title)
+}
 
 var rules = []rule{
 	// Hyperliquid holds the hedge. Without its XMR perp the bot cannot work.

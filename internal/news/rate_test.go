@@ -2,6 +2,7 @@ package news
 
 import (
 	"testing"
+	"time"
 
 	"github.com/fluffypony/wagyubot/internal/bot"
 )
@@ -231,5 +232,64 @@ func TestTitles(t *testing.T) {
 	}
 	if len(titles) < 60 || quiet*2 < len(titles) {
 		t.Errorf("%d titles of which %d noise", len(titles), quiet)
+	}
+}
+
+// Real titles, each with Monero in the place of a coin where it was another one.
+func TestRemovals(t *testing.T) {
+	for _, title := range []string{
+		"Binance Will Delist ANT, MULTI, VAI, XMR on 2024-02-20",
+		"Binance Will Delist XMR on 2026-12-16",
+		"Delisting of XMR",
+		"Delisting of XMR on Bybit",
+		"Delisting of BNT, PAXG, and XMR",
+		"Delisting of ARTY,CTA,GTAI,XMR,MBOX,NAKA,U",
+		"Delisting of XMR on Aug 18, 2026",
+		"Notice on Delisting of XMR, CRAFT, INSUR, OKSE, and ZBC",
+		"KuCoin Will Delist Monero (XMR) on 2026-11-30",
+		"KuCoin Will Delist VENOM and XMR on 2026-10-14",
+		"ST: KuCoin Will Delist the XMR Project",
+		"HTX to Delist KAI, XMR and SPS",
+		"HTX to Delist Monero (XMR) and Support Its Redemption in ETH",
+		"HTX to Delist 12 Cryptos Including PANTHER, REI, XMR, WSDM, ROUTE, EDGEN, SWTCH, SXP",
+		"Announcement on the Delisting of XMR (Monero) and Conversion of User Assets to USDT on HTX",
+		"Bitfinex To Delist XMR, following token merger with ZRO",
+		"Bitfinex Token Delisting Announcement. The following tokens are to be delisted: aUSDt (API: AUSDT) and Monero (API: XMR).",
+	} {
+		if !removal(title) {
+			t.Errorf("not seen: %s", title)
+		}
+	}
+	for _, title := range []string{
+		"Binance Futures Will Delist USDⓈ-M XMRUSDT Perpetual Contract (2026-12-29)",
+		"Binance Margin Will Delist XMR on 2026-12-22",
+		"Binance Convert Will Remove XMR",
+		"Notice of Removal of Spot Trading Pairs - 2026-12-18",
+		"Delisting of XMRUSDT Perpetual Contract",
+		"Delisting of XMR as Collateral in Loans",
+		"Delisting of BTC/BRZ and XMR/BRZ",
+		"KuCoin Futures Will Delist the XMRUSDT Perpetual Contract (2026-04-03)",
+		"KuCoin Trading Bot Will Delist XMR",
+		"KuCoin Earn Will Delist XMR",
+		"HTX to Delist XMR/USDT and FNSA/USDT Isolated Margin Trading Pairs on March 28",
+		"HTX to Remove XMR from Earn Products",
+		"HTX has Delisted XMR",
+		"HTX to Delist Monero Classic (XMC)",
+		"HTX to Delist Wrapped Monero (WXMR)",
+		"Bitfinex Derivatives to Delist Monero (XMR-PERP)",
+		"A statement on the Binance delisting of Monero",
+	} {
+		if removal(title) {
+			t.Errorf("false: %s", title)
+		}
+	}
+
+	// It counts only in the exchange's own notices, and with their time.
+	is := func(name string, at time.Time) bool {
+		n, ok := sourceNamed(name).news(item{guid: "1", title: "KuCoin Will Delist Monero (XMR) on 2026-11-30", at: at}, time.Now())
+		return ok && n.Removal
+	}
+	if !is("KuCoin", time.Now()) || is("KuCoin", time.Time{}) || is("Monero blog", time.Now()) || is("CoinDesk", time.Now()) {
+		t.Error("the source and the time matter")
 	}
 }

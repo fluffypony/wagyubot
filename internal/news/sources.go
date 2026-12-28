@@ -22,9 +22,10 @@ type source struct {
 	every time.Duration
 	url   string
 	// about names what the source is about when its texts do not say it.
-	about  string
-	rounds bool // gives rounded times for older items
-	read   func(body []byte, now time.Time) ([]item, error)
+	about    string
+	rounds   bool // gives rounded times for older items
+	removals bool // an exchange's own notices, which say when a coin leaves it
+	read     func(body []byte, now time.Time) ([]item, error)
 	// flag is for a machine-readable state. It returns what is closed, or "".
 	flag func(body []byte) (string, error)
 }
@@ -37,19 +38,19 @@ const (
 // Wagyu's bridge, notice and status page, and the wallets that hold the reserve,
 // are watched by the engine's feeds, not here.
 var sources = []source{
-	{name: "Binance", tier: bot.Official, every: minute, read: binance,
+	{name: "Binance", tier: bot.Official, every: minute, removals: true, read: binance,
 		url: "https://www.binance.com/bapi/composite/v1/public/cms/article/list/query?type=1&catalogId=161&pageNo=1&pageSize=20"},
-	{name: "Bybit", tier: bot.Official, every: minute, about: "Bybit", read: bybit,
+	{name: "Bybit", tier: bot.Official, every: minute, about: "Bybit", removals: true, read: bybit,
 		url: "https://api.bybit.com/v5/announcements/index?locale=en-US&type=delistings&limit=20"},
-	{name: "KuCoin", tier: bot.Official, every: minute, about: "KuCoin", read: kucoin,
+	{name: "KuCoin", tier: bot.Official, every: minute, about: "KuCoin", removals: true, read: kucoin,
 		url: "https://api.kucoin.com/api/v3/announcements?annType=delistings&lang=en_US&pageSize=20"},
 	{name: "HTX", tier: bot.Official, every: 2 * minute, flag: htx,
 		url: "https://api.huobi.pro/v2/reference/currencies?currency=xmr"},
-	{name: "HTX notices", tier: bot.Official, every: 2 * minute, about: "HTX", read: htxNotices,
+	{name: "HTX notices", tier: bot.Official, every: 2 * minute, about: "HTX", removals: true, read: htxNotices,
 		url: "https://www.htx.com/-/x/support/public/getList/v2?language=en-us&page=1&limit=20&oneLevelId=360000031902&twoLevelId=360000039481"},
 	{name: "Bitfinex", tier: bot.Official, every: 2 * minute, flag: bitfinex,
 		url: "https://api-pub.bitfinex.com/v2/conf/pub:info:tx:status"},
-	{name: "Bitfinex notices", tier: bot.Official, every: 2 * minute, about: "Bitfinex", read: bitfinexNotices,
+	{name: "Bitfinex notices", tier: bot.Official, every: 2 * minute, about: "Bitfinex", removals: true, read: bitfinexNotices,
 		url: "https://api-pub.bitfinex.com/v2/posts/hist?type=1&limit=20"},
 	{name: "Kraken", tier: bot.Official, every: minute, flag: krakenAsset,
 		url: "https://api.kraken.com/0/public/Assets?asset=XMR"},

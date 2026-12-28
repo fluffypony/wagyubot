@@ -95,6 +95,9 @@ type News struct {
 	Did     string `json:"did"`    // what the bot did because of it, or ""
 	Verdict string `json:"verdict"`
 	Note    string `json:"note"` // why the agent judged so
+	// Removal says that an exchange itself ends its market in Monero. It matters only when
+	// the item arrives and is not kept.
+	Removal bool `json:"-"`
 	// Hour and Day are how far Monero had moved an hour and a day after the item was
 	// published, or has so far, as fractions. They are nil when the price is not known.
 	Hour *float64 `json:"hour,omitempty"`
