@@ -59,7 +59,7 @@ export function news() {
       list.replaceChildren(h("p", { class: "empty" }, last.controls.news === "off" ? "Reaction to news is off, so the bot reads none." : none));
       return;
     }
-    const head = ["News", "Monero since", "The bot", "The agent"];
+    const head = ["News", "Monero after it", "The bot", "The agent"];
     list.replaceChildren(h("table", { class: "records news", role: "table" },
       h("thead", { role: "rowgroup" }, h("tr", { role: "row" }, head.map((t) => h("th", { scope: "col", role: "columnheader" }, t)))),
       h("tbody", { role: "rowgroup" }, items.slice(0, rows).map((n) => {

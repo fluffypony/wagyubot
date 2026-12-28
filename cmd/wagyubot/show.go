@@ -257,7 +257,7 @@ func (c *cli) newsCmd(f *flag.FlagSet) func(context.Context, []string) error {
 			c.line(fmt.Sprintf("%s  %s  %s", when(n.Time), weight, c.dim(bot.Plain(n.Source, 40)+", "+tier)))
 			c.wrapped("  ", bot.Plain(n.Title, 200))
 			if since := bot.Since(n, s.Time); since != "" {
-				c.wrapped("  ", "Monero since then: "+since)
+				c.wrapped("  ", "Monero after it: "+since)
 			}
 			if n.Did != "" {
 				c.wrapped("  ", "Bot: "+bot.Plain(n.Did, 200))

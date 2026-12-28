@@ -455,7 +455,7 @@ func (s *server) news(ctx context.Context, x call, in newsIn) (string, error) {
 			line(&e, "link: %s", bot.Plain(n.URL, 300))
 		}
 		if since := bot.Since(n, x.s.Time); since != "" {
-			line(&e, "Monero since then: %s", since)
+			line(&e, "Monero after it: %s", since)
 		}
 		if n.Did != "" {
 			line(&e, "the bot: %s", n.Did)
