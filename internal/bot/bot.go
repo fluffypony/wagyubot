@@ -201,7 +201,7 @@ func New(opt Options) (*Bot, error) {
 		b.mem.Twins = map[string]twin{}
 	}
 	b.state.Store(&State{Version: opt.Version, Time: now, Mode: b.mem.Mode, Since: b.mem.Since, Controls: b.mem.Controls, Phase: Starting, Unsure: b.mem.Mode == Live,
-		Headline: "Connecting to Hyperliquid.", Orders: []Quote{}, Limits: []Limit{}, Needs: []Need{}, Forecasts: b.forecasts(), Agent: AgentUse{HeldMax: maxHeld, Wakes: b.mem.Harness, Can: []Harness{}}})
+		Headline: "Connecting to Hyperliquid.", Orders: []Quote{}, Limits: []Limit{}, Needs: []Need{}, Silent: []Silent{}, Forecasts: b.forecasts(), Agent: AgentUse{HeldMax: maxHeld, Wakes: b.mem.Harness, Can: []Harness{}}})
 	return b, nil
 }
 

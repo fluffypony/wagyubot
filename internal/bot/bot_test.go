@@ -74,6 +74,10 @@ func run(t *testing.T, x *fakehl.Exchange, dir string, more ...func(*Options)) *
 	if s := b.State(); s.Money.Known || s.Unsure != (s.Mode == Live) {
 		t.Fatalf("a bot that has read nothing says %+v", s)
 	}
+	// The dashboard walks through every list, also before there is anything in it.
+	if s := b.State(); s.Orders == nil || s.Limits == nil || s.Needs == nil || s.Silent == nil || s.Forecasts.Now == nil || s.Forecasts.Last == nil || s.Agent.Can == nil {
+		t.Fatalf("a list is missing: %+v", s)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan error, 1)
 	go func() { ended <- b.Run(ctx) }()
