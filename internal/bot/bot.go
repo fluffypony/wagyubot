@@ -92,7 +92,8 @@ type memory struct {
 	WokenAt   []int64          `json:"wokenAt"`
 	Reported  string           `json:"reported"` // the day of the last daily report
 	Stories   map[string]story `json:"stories"`  // what the bot reacted to, by the event and the reaction
-	Thinned   int64            `json:"thinned"`  // the day on which old history was last removed
+	Forecasts forecasts        `json:"forecasts"`
+	Thinned   int64            `json:"thinned"` // the day on which old history was last removed
 
 	Market market.Memory   `json:"market"`
 	Ladder engine.Ladder   `json:"ladder"`
@@ -199,7 +200,7 @@ func New(opt Options) (*Bot, error) {
 		b.mem.Twins = map[string]twin{}
 	}
 	b.state.Store(&State{Version: opt.Version, Time: now, Mode: b.mem.Mode, Since: b.mem.Since, Controls: b.mem.Controls, Phase: Starting, Unsure: b.mem.Mode == Live,
-		Headline: "Connecting to Hyperliquid.", Orders: []Quote{}, Limits: []Limit{}, Needs: []Need{}, Agent: AgentUse{HeldMax: maxHeld, Wakes: b.mem.Harness, Can: []Harness{}}})
+		Headline: "Connecting to Hyperliquid.", Orders: []Quote{}, Limits: []Limit{}, Needs: []Need{}, Forecasts: b.forecasts(), Agent: AgentUse{HeldMax: maxHeld, Wakes: b.mem.Harness, Can: []Harness{}}})
 	return b, nil
 }
 
@@ -484,6 +485,7 @@ func (b *Bot) everySecond(now int64) {
 			b.note(store.Notice, "bot", "trouble", "Hyperliquid takes the bot's orders again.")
 		}
 	}
+	b.foresee(now)
 	b.e.Purse.Disk(now, b.unsaved())
 	b.e.Purse.Key(now, b.mem.Mode == Live && b.mem.KeyEnds != 0 && b.mem.KeyEnds-now < day)
 	b.watch(now)

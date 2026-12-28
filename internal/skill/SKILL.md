@@ -39,6 +39,12 @@ If you have verified information not available to the strategy that is likely to
 
 A hold from an official source can only be ended early by the user.
 
+## Forecasts
+
+If you have checked a story and expect it to move the price of Monero in the coming hours, use `forecast`: `rise` or `fall`, the number of hours, and the reason. The bot tracks it with play money against the real price (0.15% for costs, ended early once it is wrong by 8%) and shows the user your record. A forecast does not move any money and cannot be withdrawn.
+
+Only make a forecast if you can say why the price has not reacted yet: `news` shows what Monero has done since each story was published. Large moves often reverse, and most stories do not move the price at all, so making no forecast is usually correct. The record only becomes meaningful after 20 forecasts; do not present a short run of successes to the user as skill.
+
 ## Looking into an alarm
 
 When you receive an alarm, `status` says what happened and what the bot did. Check it at the source, and report the outcome.

@@ -109,7 +109,7 @@ func TestWakeClaude(t *testing.T) {
 		}
 	}
 	allowed := strings.Split(after(c.Args, "--allowedTools"), ",")
-	if len(allowed) != 8 || !slices.Contains(allowed, "mcp__wagyubot__limit") || !slices.Contains(allowed, "WebSearch") {
+	if len(allowed) != len(tools)+1 || !slices.Contains(allowed, "mcp__wagyubot__limit") || !slices.Contains(allowed, "WebSearch") {
 		t.Error(allowed)
 	}
 	var config struct {

@@ -89,6 +89,7 @@ func (b *Bot) React(ctx context.Context, items []store.News) error {
 				b.note(store.Notice, engine.News, "news", subject(n)+". "+n.Did)
 			}
 			b.store.AddNews(n)
+			b.removes(now, n)
 			if n.Weight >= Serious && now-n.Time <= oldNews {
 				b.wake("A news item needs your judgement.")
 			}
@@ -149,10 +150,11 @@ func (b *Bot) answered(now int64, n store.News, kind string) bool {
 	})
 }
 
-// dismiss makes an item count for nothing any more. The next report of such an event
+// dismiss makes an item count for nothing any more, for no forecast either. The next report of such an event
 // is news again: a second source may be right where the first was wrong.
 func (b *Bot) dismiss(id string) {
 	b.blocked[id] = true
+	b.forget(id)
 	maps.DeleteFunc(b.mem.Stories, func(_ string, s story) bool { return s.News == id })
 }
 

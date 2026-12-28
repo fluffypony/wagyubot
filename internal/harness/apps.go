@@ -47,7 +47,7 @@ var serverArgs = []string{"mcp"}
 
 // writes are the tools that are not read-only. Codex asks before each of them, and
 // cancels the call when nobody can answer.
-var writes = []string{"judge_news", "limit", "report"}
+var writes = []string{"judge_news", "forecast", "limit", "report"}
 
 // entry is the usual shape: a command and its arguments under top.
 func entry(top string, add ...field) func(string) []table {

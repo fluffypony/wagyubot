@@ -117,7 +117,7 @@ func botEnv(dir string) object {
 }
 
 // tools are all of the bot's, as the MCP server names them.
-var tools = []string{"status", "history", "wait", "news", "judge_news", "limit", "report"}
+var tools = []string{"status", "history", "wait", "news", "judge_news", "forecast", "limit", "report"}
 
 func prompt(lead, reason string) string { return strings.TrimSpace(lead + " " + reason) }
 

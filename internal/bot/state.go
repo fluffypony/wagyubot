@@ -31,6 +31,8 @@ type State struct {
 	Ladder   Ladder          `json:"ladder"`
 	Helpers  Helpers         `json:"helpers"`
 	Agent    AgentUse        `json:"agent"`
+	// Forecasts are what the rule and the agent expect of Monero, and what came of it.
+	Forecasts Forecasts `json:"forecasts"`
 	// Unsure is set while Hyperliquid has not confirmed which of the bot's orders rest
 	// there. Those in Orders may, and so may others.
 	Unsure bool `json:"unsure,omitempty"`
@@ -289,6 +291,7 @@ func (b *Bot) build(now int64) *State {
 		s.Helpers.Worth = s.Helpers.With - s.Helpers.Alone
 	}
 	s.Agent = b.agentUse(now)
+	s.Forecasts = b.forecasts()
 	s.Needs = b.needs(now)
 	if b.mem.Mode == Live && now-b.mem.LiveAt < day {
 		s.Full = b.mem.LiveAt + day

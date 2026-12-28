@@ -284,6 +284,12 @@ type (
 		Verdict string `json:"verdict"`
 		Note    string `json:"note"`
 	}
+	forecastRequest struct {
+		Expect string `json:"expect"`
+		Hours  int    `json:"hours"`
+		Why    string `json:"why"`
+		News   string `json:"news"`
+	}
 	reportRequest struct {
 		Text   string `json:"text"`
 		Urgent bool   `json:"urgent"`
@@ -368,6 +374,13 @@ func (s *Server) routes(site fs.FS) {
 		}
 		res, err := b.Judge(r.Context(), who, q.ID, q.Verdict, q.Note)
 		return map[string]string{"result": res}, err
+	})
+	s.handle("POST /api/forecast", false, func(who string, r *http.Request) (any, error) {
+		q, err := read[forecastRequest](r)
+		if err != nil {
+			return nil, err
+		}
+		return b.Forecast(r.Context(), who, q.Expect, q.Hours, q.Why, q.News)
 	})
 	s.handle("POST /api/report", false, func(who string, r *http.Request) (any, error) {
 		q, err := read[reportRequest](r)

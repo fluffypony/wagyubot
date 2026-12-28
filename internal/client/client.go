@@ -278,6 +278,12 @@ func (c *Client) Judge(ctx context.Context, id, verdict, note string) (string, e
 	return r.Result, err
 }
 
+// Forecast says what the agent expects of Monero.
+func (c *Client) Forecast(ctx context.Context, expect string, hours int, why, news string) (f bot.Forecast, err error) {
+	err = c.post(ctx, "/api/forecast", map[string]any{"expect": expect, "hours": hours, "why": why, "news": news}, &f)
+	return
+}
+
 // Report writes a line for the user into the journal.
 func (c *Client) Report(ctx context.Context, text string, urgent bool) error {
 	return c.post(ctx, "/api/report", map[string]any{"text": text, "urgent": urgent}, nil)

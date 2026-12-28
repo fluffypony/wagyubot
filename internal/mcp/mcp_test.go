@@ -189,7 +189,7 @@ func TestToolList(t *testing.T) {
 	}
 	slices.Sort(reads)
 	slices.Sort(writes)
-	if !slices.Equal(reads, []string{"history", "news", "status", "wait"}) || !slices.Equal(writes, []string{"judge_news", "limit", "report"}) {
+	if !slices.Equal(reads, []string{"history", "news", "status", "wait"}) || !slices.Equal(writes, []string{"forecast", "judge_news", "limit", "report"}) {
 		t.Error(reads, writes)
 	}
 }
@@ -314,6 +314,26 @@ func TestNews(t *testing.T) {
 	r.ok("news", nil, "verdict: harmless. No explorer shows it.", "verdict: real. Their page says so.")
 	secret(t, "history after the verdict", r.ok("history", nil, "Judged as harmless: A rumour (monero.town). No explorer shows it."))
 	secret(t, "status after the verdict", r.ok("status", nil))
+}
+
+func TestForecast(t *testing.T) {
+	r := newRig(t, false)
+	r.ok("status", nil, "Your forecasts: none is over yet.")
+	r.news()
+	r.refused("forecast", map[string]any{"expect": "down", "why": "x"}, "rise or fall")
+	r.refused("forecast", map[string]any{"expect": "fall", "why": "x", "hours": 100}, "from 1 to 48")
+	r.ok("forecast", map[string]any{"expect": "fall", "why": "Binance removes it.", "news": "o1"}, "Noted: Monero falls, from $", "Your forecasts until now: none is over yet.")
+	r.refused("forecast", map[string]any{"expect": "rise", "why": "x"}, "still running")
+	r.ok("status", nil, "Forecast of the agent: Monero falls until", "% so far. Binance removes it.")
+	r.ok("history", nil, "agent: Forecast: Monero falls within 24 hours, from $")
+	for want, x := range map[string]bot.Record{
+		"Yours: 3 over, 1 of them right, -0.6% each after costs. That can still be luck.":   {N: 3, Right: 1, Mean: -0.006},
+		"Yours: 30 over, 21 of them right, +2.0% each after costs. That is more than luck.": {N: 30, Right: 21, Mean: 0.02, Skill: true},
+	} {
+		if s := record("Yours", x); s != want {
+			t.Errorf("%q, want %q", s, want)
+		}
+	}
 }
 
 func TestWaitMissesNothing(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 
 // The kinds of events.
 const (
-	delisting   = "delisting"
+	delisting   = bot.Delisting
 	deposits    = "deposits_closed"
 	chainAttack = "chain_attack"
 	chainBug    = "chain_bug"

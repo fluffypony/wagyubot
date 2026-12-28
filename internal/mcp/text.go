@@ -167,6 +167,26 @@ func overview(b *strings.Builder, st *bot.State) {
 		line(b, "Distance ladder: uses %.0f bps from the fair price (step %d of %d), about %.1f bps of the budget a day, from %d paper trades.", g.Away, l.At+1, len(l.Rungs), g.Pays, g.Fills)
 	}
 	line(b, "Your holds: %d of %d minutes used in the last 24 hours.", st.Agent.Held, st.Agent.HeldMax)
+	for _, f := range st.Forecasts.Now {
+		so := "counts from " + when(f.Opens)
+		if f.From != 0 {
+			so = fmt.Sprintf("%+.1f%% so far", 100*f.Gain)
+		}
+		line(b, "Forecast of the %s: %s until %s, %s. %s", f.Who, f.Says(), when(f.Ends), so, f.Why)
+	}
+	line(b, "%s", record("Your forecasts", st.Forecasts.Agent))
+}
+
+// record says what the forecasts of one maker were worth.
+func record(whose string, r bot.Record) string {
+	if r.N == 0 {
+		return whose + ": none is over yet."
+	}
+	luck := "That can still be luck."
+	if r.Skill {
+		luck = "That is more than luck."
+	}
+	return fmt.Sprintf("%s: %d over, %d of them right, %+.1f%% each after costs. %s", whose, r.N, r.Right, 100*r.Mean, luck)
 }
 
 func limits(b *strings.Builder, st *bot.State) {
