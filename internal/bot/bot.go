@@ -163,6 +163,7 @@ type Bot struct {
 	caller    caller
 	pending   *approval
 	blocked   map[string]bool // news items that must not hold the bot back again
+	silent    []Silent        // news sources that do not answer
 }
 
 // caller is what we know about the agent that uses the bot.

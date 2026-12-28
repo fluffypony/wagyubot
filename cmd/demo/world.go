@@ -434,6 +434,10 @@ func (w *world) state(now time.Time) *bot.State {
 	s.Ladder = w.ladder()
 	s.Helpers = bot.Helpers{Since: w.since, With: profit, Alone: profit - w.worth, Worth: w.worth}
 	s.Forecasts = w.forecasts(ms)
+	s.Silent = []bot.Silent{}
+	if w.scene == "newshold" {
+		s.Silent = append(s.Silent, bot.Silent{Source: "Bybit", Since: ms - 5*hour}, bot.Silent{Source: "HTX notices", Since: ms - 2*hour})
+	}
 	s.Agent = bot.AgentUse{Name: w.agent, Seen: w.seen, Calls: w.calls, Held: w.held, HeldMax: 480, Wakes: w.harness,
 		Can: []bot.Harness{{ID: "claude", Name: "Claude Code"}, {ID: "codex", Name: "Codex"}}}
 	if w.scene == "fresh" {

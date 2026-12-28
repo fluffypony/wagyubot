@@ -34,12 +34,20 @@ type Options struct {
 	Known func(id string) bool
 	// Out takes new items with their ratings.
 	Out func(ctx context.Context, items []store.News) error
+	// Silent hears that a source has not answered since a time, and gets the zero time
+	// when it answers again.
+	Silent func(ctx context.Context, source string, since time.Time) error
 }
 
 const (
-	maxBody    = 4 << 20
-	maxItems   = 100
-	maxBackoff = time.Hour
+	maxBody  = 4 << 20
+	maxItems = 100
+	// maxBackoff is the longest wait for a source that answers with an error. When there
+	// is no answer at all the connection is down, and nobody minds that we try again.
+	maxBackoff  = time.Hour
+	lostBackoff = 5 * time.Minute
+	// silence is how long a source that has worked may fail before the user should know.
+	silence = 30 * time.Minute
 	// sameStory is how long a title stands for every other telling of it.
 	sameStory = 24 * time.Hour
 	// sameExit is how long an exchange's delisting of Monero is one story, however
@@ -86,7 +94,7 @@ type feed struct {
 	closed         *bool // a state flag at the last look
 	failures       int
 	failingSince   time.Time
-	warned         bool
+	worked, silent bool
 }
 
 func (r *reader) follow(ctx context.Context, s source) {
@@ -99,17 +107,26 @@ func (r *reader) follow(ctx context.Context, s source) {
 			return
 		case <-time.After(wait):
 		}
-		if !reads(r.o.Level(), f.tier) {
+		was := f.silent
+		if reads(r.o.Level(), f.tier) {
+			err := r.poll(ctx, f)
+			if ctx.Err() != nil {
+				return
+			}
+			wait = f.after(err, time.Now())
+			wait += rand.N(wait / 10)
+		} else {
 			f.closed = nil // what changes unseen is old when we look again
+			f.failures, f.silent = 0, false
 			wait = min(f.every, time.Minute)
-			continue
 		}
-		err := r.poll(ctx, f)
-		if ctx.Err() != nil {
-			return
+		if f.silent != was {
+			var since time.Time
+			if f.silent {
+				since = f.failingSince
+			}
+			_ = r.o.Silent(ctx, f.name, since) // it fails only when the bot ends
 		}
-		wait = f.after(err, time.Now())
-		wait += rand.N(wait / 10)
 	}
 }
 
@@ -120,20 +137,24 @@ func reads(setting string, tier int) bool {
 // after notes how a poll went and says when the next one is due.
 func (f *feed) after(err error, now time.Time) time.Duration {
 	if err == nil {
-		f.failures, f.warned = 0, false
+		f.failures, f.worked, f.silent = 0, true, false
 		return f.every
 	}
 	if f.failures++; f.failures == 1 {
 		f.failingSince = now
 	}
 	slog.Debug("news source failed", "source", f.name, "err", err)
-	if !f.warned && now.Sub(f.failingSince) >= 24*time.Hour {
-		f.warned = true
-		slog.Warn("a news source has failed for a day", "source", f.name, "err", err)
+	if !f.silent && (!f.worked || now.Sub(f.failingSince) >= silence) {
+		f.silent = true
+		slog.Warn("a news source does not answer", "source", f.name, "since", f.failingSince, "err", err)
 	}
-	wait := max(f.every, min(f.every<<min(f.failures, 10), maxBackoff))
+	longest := lostBackoff
 	var h httpError
-	if errors.As(err, &h) && (h.code == 403 || h.code == 429) {
+	if errors.As(err, &h) {
+		longest = maxBackoff
+	}
+	wait := max(f.every, min(f.every<<min(f.failures, 10), longest))
+	if h.code == 403 || h.code == 429 {
 		wait = max(wait, min(max(h.retry, 4*f.every), maxBackoff))
 	}
 	return wait

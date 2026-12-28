@@ -191,6 +191,9 @@ export function news() {
     }
     last = state;
     forecasts(state);
+    const silent = state.silent.map((s) => s.source);
+    $("news-silent").hidden = !silent.length;
+    text($("news-silent"), `No answer from ${new Intl.ListFormat("en-GB").format(silent)}, so what is reported there is missing here.`);
     // News arrive without a line in the journal, so look again now and then.
     const key = `${state.latest} ${state.controls.news} ${state.market.ready}`;
     if (key === seen && Date.now() - asked < 60000) return;

@@ -269,6 +269,9 @@ func (c *cli) newsCmd(f *flag.FlagSet) func(context.Context, []string) error {
 		for _, x := range s.Forecasts.Now {
 			c.wrapped("", bot.Plain(x.String(), 500))
 		}
+		if quiet := s.Unheard(); quiet != "" {
+			c.wrapped("", "No answer from "+quiet+", so what is reported there is missing here.")
+		}
 		switch {
 		case len(items) > 0:
 		case s.Controls.News == "off":

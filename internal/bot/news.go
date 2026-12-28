@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/fluffypony/wagyubot/internal/engine"
 	"github.com/fluffypony/wagyubot/internal/store"
@@ -92,6 +93,18 @@ func (b *Bot) React(ctx context.Context, items []store.News) error {
 			if n.Weight >= Serious && now-n.Time <= oldNews {
 				b.wake("A news item needs your judgement.")
 			}
+		}
+		return nil
+	})
+}
+
+// Silent notes that a news source has not answered since a time or, with the zero time,
+// that it answers again.
+func (b *Bot) Silent(ctx context.Context, source string, since time.Time) error {
+	return b.do(ctx, func() error {
+		b.silent = slices.DeleteFunc(b.silent, func(s Silent) bool { return s.Source == source })
+		if !since.IsZero() {
+			b.silent = append(b.silent, Silent{Source: source, Since: since.UnixMilli()})
 		}
 		return nil
 	})

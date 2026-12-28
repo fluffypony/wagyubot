@@ -233,7 +233,7 @@ func (c *cli) trade(ctx context.Context, l net.Listener, fail func(error)) error
 		}
 	})
 	around.Go(func() {
-		readNews(ctx, news.Options{Version: version, Level: func() string { return b.State().Controls.News }, Known: b.Store().Known, Out: b.React})
+		readNews(ctx, news.Options{Version: version, Level: func() string { return b.State().Controls.News }, Known: b.Store().Known, Out: b.React, Silent: b.Silent})
 	})
 	around.Go(func() { stayAwake(ctx, b) })
 	slog.Info("WagyuBot started", "version", version, "page", "http://127.0.0.1:"+strconv.Itoa(c.port))

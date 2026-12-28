@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/engine"
@@ -33,6 +34,8 @@ type State struct {
 	Agent    AgentUse        `json:"agent"`
 	// Forecasts are what the rule and the agent expect of Monero, and what came of it.
 	Forecasts Forecasts `json:"forecasts"`
+	// Silent are the news sources that do not answer.
+	Silent []Silent `json:"silent"`
 	// Unsure is set while Hyperliquid has not confirmed which of the bot's orders rest
 	// there. Those in Orders may, and so may others.
 	Unsure bool `json:"unsure,omitempty"`
@@ -42,6 +45,24 @@ type State struct {
 	Needs []Need `json:"needs"`
 	// Latest is the number of the newest journal entry, to ask for what comes after it.
 	Latest int64 `json:"latest"`
+}
+
+// Silent is a news source that does not answer, and since when.
+type Silent struct {
+	Source string `json:"source"`
+	Since  int64  `json:"since"`
+}
+
+// Unheard names the news sources that do not answer, or is "".
+func (s *State) Unheard() string {
+	var names []string
+	for _, x := range s.Silent {
+		names = append(names, Plain(x.Source, 40))
+	}
+	if n := len(names); n > 1 {
+		return strings.Join(names[:n-1], ", ") + " and " + names[n-1]
+	}
+	return strings.Join(names, "")
 }
 
 // loose says that orders may rest that the bot does not want.
@@ -292,6 +313,7 @@ func (b *Bot) build(now int64) *State {
 	}
 	s.Agent = b.agentUse(now)
 	s.Forecasts = b.forecasts()
+	s.Silent = append([]Silent{}, b.silent...)
 	s.Needs = b.needs(now)
 	if b.mem.Mode == Live && now-b.mem.LiveAt < day {
 		s.Full = b.mem.LiveAt + day

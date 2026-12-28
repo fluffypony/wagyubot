@@ -22,10 +22,11 @@ import (
 
 // sink stands for the bot: it keeps what it is given.
 type sink struct {
-	mu    sync.Mutex
-	level string
-	items []store.News
-	fail  error
+	mu     sync.Mutex
+	level  string
+	items  []store.News
+	fail   error
+	silent map[string]time.Time
 }
 
 func (s *sink) reader() *reader {
@@ -44,6 +45,15 @@ func (s *sink) reader() *reader {
 				s.items = append(s.items, items...)
 			}
 			return s.fail
+		},
+		Silent: func(_ context.Context, source string, since time.Time) error {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.silent == nil {
+				s.silent = map[string]time.Time{}
+			}
+			s.silent[source] = since
+			return nil
 		},
 	})
 }
@@ -384,15 +394,15 @@ func TestBackoff(t *testing.T) {
 	now := time.Now()
 	var waits []time.Duration
 	for range 8 {
-		waits = append(waits, f.after(errors.New("down"), now))
+		waits = append(waits, f.after(httpError{code: 500}, now))
 	}
 	if waits[0] != 2*time.Minute || waits[1] != 4*time.Minute || waits[7] != time.Hour {
 		t.Error(waits)
 	}
-	if f.after(errors.New("down"), now.Add(25*time.Hour)); !f.warned {
-		t.Error("no warning after a day")
+	if wait := f.after(errors.New("no connection"), now); wait != 5*time.Minute {
+		t.Error("when the connection is back the news are read again only after", wait)
 	}
-	if f.after(nil, now) != time.Minute || f.failures != 0 || f.warned {
+	if f.after(nil, now) != time.Minute || f.failures != 0 {
 		t.Error("success does not reset")
 	}
 	if wait := f.after(httpError{code: 403}, now); wait != 4*time.Minute {
@@ -487,6 +497,45 @@ func TestFollow(t *testing.T) {
 		if n := set("balanced"); n < 8 {
 			t.Error("balanced:", n)
 		}
+		stop()
+		synctest.Wait()
+	})
+}
+
+// The user hears of a source that does not answer: at once when it never did, and after
+// half an hour when it did before.
+func TestSilentSources(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &sink{level: "guard"}
+		var down atomic.Bool
+		down.Store(true)
+		src := source{name: "x", tier: bot.Official, every: time.Minute, read: func([]byte, time.Time) ([]item, error) {
+			if down.Load() {
+				return nil, errors.New("down")
+			}
+			return nil, nil
+		}}
+		ctx, stop := context.WithCancel(context.Background())
+		go s.reader().follow(ctx, src)
+		after := func(d time.Duration, broken, want bool, when string) {
+			t.Helper()
+			down.Store(broken)
+			time.Sleep(d)
+			synctest.Wait()
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if silent := !s.silent["x"].IsZero(); silent != want {
+				t.Errorf("%s: silent %v", when, silent)
+			}
+		}
+		after(time.Minute, true, true, "it never answered")
+		after(6*time.Minute, false, false, "it answers")
+		after(20*time.Minute, true, false, "down for some minutes")
+		after(20*time.Minute, true, true, "down for more than half an hour")
+		s.mu.Lock()
+		s.level = "off"
+		s.mu.Unlock()
+		after(6*time.Minute, true, false, "nobody wants to read it")
 		stop()
 		synctest.Wait()
 	})

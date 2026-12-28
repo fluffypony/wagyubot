@@ -127,6 +127,16 @@ func (c *cli) examine(ctx context.Context) []check {
 		add("Wagyu", fine, "Reachable.", "")
 	}
 
+	switch {
+	case s == nil:
+	case s.Controls.News == "off":
+		add("News", fine, "The bot reads none, as you chose.", "")
+	case s.Unheard() != "":
+		add("News", warn, "No answer from "+s.Unheard()+", so the bot does not see what is reported there.", "It reads the other sources and keeps trying. Some exchanges refuse visitors from some countries.")
+	default:
+		add("News", fine, "All sources answer.", "")
+	}
+
 	switch ok, kind := service.Installed(); {
 	case service.Serves(c.dir):
 		if a := service.Advice(); a != "" {
