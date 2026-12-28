@@ -237,27 +237,51 @@ func TestTitles(t *testing.T) {
 
 // Real titles, each with Monero in the place of a coin where it was another one.
 func TestRemovals(t *testing.T) {
-	for _, title := range []string{
-		"Binance Will Delist ANT, MULTI, VAI, XMR on 2024-02-20",
-		"Binance Will Delist XMR on 2026-12-16",
-		"Delisting of XMR",
-		"Delisting of XMR on Bybit",
-		"Delisting of BNT, PAXG, and XMR",
-		"Delisting of ARTY,CTA,GTAI,XMR,MBOX,NAKA,U",
-		"Delisting of XMR on Aug 18, 2026",
-		"Notice on Delisting of XMR, CRAFT, INSUR, OKSE, and ZBC",
-		"KuCoin Will Delist Monero (XMR) on 2026-11-30",
-		"KuCoin Will Delist VENOM and XMR on 2026-10-14",
-		"ST: KuCoin Will Delist the XMR Project",
-		"HTX to Delist KAI, XMR and SPS",
-		"HTX to Delist Monero (XMR) and Support Its Redemption in ETH",
-		"HTX to Delist 12 Cryptos Including PANTHER, REI, XMR, WSDM, ROUTE, EDGEN, SWTCH, SXP",
-		"Announcement on the Delisting of XMR (Monero) and Conversion of User Assets to USDT on HTX",
-		"Bitfinex To Delist XMR, following token merger with ZRO",
-		"Bitfinex Token Delisting Announcement. The following tokens are to be delisted: aUSDt (API: AUSDT) and Monero (API: XMR).",
+	// It counts only in the exchange's own notices, and with their time.
+	is := func(name, title string, at time.Time) bool {
+		n, ok := sourceNamed(name).news(item{guid: "1", title: title, at: at}, time.Now())
+		return ok && n.Removal
+	}
+	for title, source := range map[string]string{
+		"Binance Will Delist ANT, MULTI, VAI, XMR on 2024-02-20":                                     "Binance",
+		"Binance Will Delist XMR on 2026-12-16":                                                      "Binance",
+		"Delisting of XMR":                                                                           "Bybit",
+		"Delisting of XMR on Bybit":                                                                  "Bybit",
+		"Delisting of BNT, PAXG, and XMR":                                                            "Bybit",
+		"Delisting of ARTY,CTA,GTAI,XMR,MBOX,NAKA,U":                                                 "Bybit",
+		"Delisting of XMR on Aug 18, 2026":                                                           "Bybit",
+		"Notice on Delisting of XMR, CRAFT, INSUR, OKSE, and ZBC":                                    "Bybit",
+		"KuCoin Will Delist Monero (XMR) on 2026-11-30":                                              "KuCoin",
+		"KuCoin Will Delist VENOM and XMR on 2026-10-14":                                             "KuCoin",
+		"ST: KuCoin Will Delist the XMR Project":                                                     "KuCoin",
+		"HTX to Delist KAI, XMR and SPS":                                                             "HTX notices",
+		"HTX to Delist Monero (XMR) and Support Its Redemption in ETH":                               "HTX notices",
+		"HTX to Delist 12 Cryptos Including PANTHER, REI, XMR, WSDM, ROUTE, EDGEN, SWTCH, SXP":       "HTX notices",
+		"Announcement on the Delisting of XMR (Monero) and Conversion of User Assets to USDT on HTX": "HTX notices",
+		"Bitfinex To Delist XMR, following token merger with ZRO":                                    "Bitfinex notices",
+		"Bitfinex Token Delisting Announcement. The following tokens are to be delisted: aUSDt (API: AUSDT) and Monero (API: XMR).": "Bitfinex notices",
 	} {
-		if !removal(title) {
+		if !is(source, title, time.Now()) {
 			t.Errorf("not seen: %s", title)
+		}
+		if is(source, title, time.Time{}) || is("Monero blog", title, time.Now()) || is("CoinDesk", title, time.Now()) {
+			t.Errorf("the source and the time matter: %s", title)
+		}
+	}
+	// One country or one product is not enough.
+	for title, source := range map[string]string{
+		"KuCoin Will Delist XMR on KuCoin EU":              "KuCoin",
+		"KuCoin Will Delist XMR on KuCoin Pay":             "KuCoin",
+		"Delisting of XMR, ETH in EEA":                     "Bybit",
+		"Delisting of XMR on Bybit Savings":                "Bybit",
+		"Delisting of XMR on Bybit P2P":                    "Bybit",
+		"Delisting of XMR on Web3 Wallet":                  "Bybit",
+		"Delisting of XMR, ETH and BTC Fixed-Rate Lending": "Bybit",
+		"HTX Will Delist XMR and Stop Flexible Staking":    "HTX notices",
+		"Binance Will Delist FOO, XMR, and Cease Lending":  "Binance",
+	} {
+		if is(source, title, time.Now()) {
+			t.Errorf("false: %s", title)
 		}
 	}
 	for _, title := range []string{
@@ -282,14 +306,5 @@ func TestRemovals(t *testing.T) {
 		if removal(title) {
 			t.Errorf("false: %s", title)
 		}
-	}
-
-	// It counts only in the exchange's own notices, and with their time.
-	is := func(name string, at time.Time) bool {
-		n, ok := sourceNamed(name).news(item{guid: "1", title: "KuCoin Will Delist Monero (XMR) on 2026-11-30", at: at}, time.Now())
-		return ok && n.Removal
-	}
-	if !is("KuCoin", time.Now()) || is("KuCoin", time.Time{}) || is("Monero blog", time.Now()) || is("CoinDesk", time.Now()) {
-		t.Error("the source and the time matter")
 	}
 }

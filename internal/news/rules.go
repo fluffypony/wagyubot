@@ -113,8 +113,9 @@ const (
 var (
 	leavesUs = re(`^(?:st: )?(?:(?:binance|kucoin|htx|bitfinex) (?:will|to) delist|(?:(?:announcement|notice) on (?:the )?)?delisting of|bitfinex token delisting announcement\. the following (?:tokens?|assets?|coins?) (?:are to|will) be delisted:)` +
 		` (?:[^/]*(?:,|、|&|\band|\bincluding) ?)?(?:the )?(?:monero|xmr) ?(?:\([^)/]*\) ?)?(?:$|[,.、&]|(?:and|projects?|on)\b)`)
-	// besides are the markets and products that can end while the coin stays.
-	besides = re(`\b(?:futures|perpetuals?|margin|contracts?|pairs?|products?|earn|convert|loans?|collateral|grid|copy trading|leveraged?|options|alpha|cards?)\b`)
+	// besides are the markets and products that can end while the coin stays. The rules below
+	// know some more, and the countries.
+	besides = re(`\b(?:futures|perpetuals?|margin|contracts?|pairs?|products?|earn|convert|loans?|collateral|grid|copy trading|leveraged?|options|alpha|cards?|p2p|otc|pay|wallet)\b`)
 )
 
 func removal(title string) bool {

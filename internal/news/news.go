@@ -328,7 +328,7 @@ func (s source) news(it item, now time.Time) (store.News, bool) {
 		ID:   fmt.Sprintf("%s:%x", strings.ReplaceAll(strings.ToLower(s.name), " ", "-"), sum[:6]),
 		Time: s.published(it.at, now).UnixMilli(), Source: s.name, Tier: s.tier,
 		Title: bot.Plain(title, 200), URL: link, Kind: j.kind, Weight: j.weight,
-		Removal: s.removals && !it.at.IsZero() && removal(title),
+		Removal: s.removals && !it.at.IsZero() && j.kind == delisting && j.weight == bot.Critical && removal(title),
 	}, true
 }
 
