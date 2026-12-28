@@ -34,7 +34,7 @@ var words = strings.NewReplacer(
 	"{top}", `\b(?:binance|coinbase|okx|bybit|kucoin|kraken|bitget|gate\.io|htx|huobi|mexc|upbit|bitfinex|(?:major|top|largest) (?:crypto )?exchange)\b`,
 	// "delist", "delists XMR", "removes ANT, MULTI and Monero": the words that may
 	// stand between the verb and Monero are other names in the same list.
-	"{delists}", `\b(?:de-?list(?:s|ed|ing)?|remov(?:e|es|ed|ing)|drop(?:s|ped|ping)?|discontinu(?:e|es|ed|ing)|(?:end|ends|ending|ceases?|ceasing) (?:support|trading) (?:for|of)|(?:says? goodbye to|phas(?:e|es|ing) out|no longer (?:supports?|lists?|offers?))|(?:halts?|suspends?) trading (?:of|in|for))(?: of)?(?: the)?(?: (?:privacy[- ](?:focused )?(?:coin |token )?|\$?[a-z0-9]{2,10}(?:,| and| &) ?|dash,? |zcash,? |and ))*? ?`,
+	"{delists}", `\b(?:de-?list(?:s|ed|ing)?|remov(?:e|es|ed|ing)|drop(?:s|ped|ping)?|discontinu(?:e|es|ed|ing)|(?:end|ends|ending|ceases?|ceasing) (?:support|trading) (?:for|of)|(?:says? goodbye to|phas(?:e|es|ing) out|no longer (?:supports?|lists?|offers?))|(?:halts?|suspends?) trading (?:of|in|for))\b(?: of)?(?: the)?(?: ?(?:privacy[- ](?:focused )?(?:coin |token )?|\$?[a-z0-9]{1,12}(?:,| and| &)|dash,? |zcash,? |and ))*? ?`,
 	"{delisted}", `(?:de-?list(?:s|ed|ing)?|removed from|to be removed)\b`,
 	// Fifty million dollars or more.
 	"{big}", `\$ ?(?:(?:[5-9]\d|\d{3}|\d{1,3}(?:,\d{3})+)(?:\.\d+)?\+? ?(?:m\b|mn\b|million)|\d+(?:\.\d+)?\+? ?(?:b\b|bn\b|billion)|(?:[5-9]\d|\d{3})(?:,\d{3}){2})`,
@@ -102,7 +102,7 @@ func (r rule) overText() rule             { r.text = true; return r }
 
 // Ways to say that Monero leaves an exchange.
 const (
-	leaves = `{delists}{private}|{private}(?: (?:is|will be|to be|gets?|being|was|has been))? {delisted}|{delists}.{0,40}\bincluding (?:privacy (?:coins?|tokens?) )?{xmr}|\b(?:ends?|ending|halts?|ceases?) {xmr} (?:spot )?trading\b|\bend (?:to|of) {xmr} (?:spot )?trading\b|{xmr}.{0,60}\b(?:as|after)\b.{0,40}{top}.{0,40}\bde-?list|{top}.{0,40}\bde-?list(?:ing)?\b.{0,20}(?:hits?|sends?) {xmr}`
+	leaves = `{delists}{private}|{private}(?: (?:is|will be|to be|gets?|being|was|has been))? {delisted}|{delists}.{0,40}\bincluding (?:privacy (?:coins?|tokens?) |\$?[a-z0-9]{1,12}(?:,| and| &) ?|and )*{xmr}|\bbe delisted: (?:.{0,900}\W)?{xmr}|\b(?:ends?|ending|halts?|ceases?) {xmr} (?:spot )?trading\b|\bend (?:to|of) {xmr} (?:spot )?trading\b|{xmr}.{0,60}\b(?:as|after)\b.{0,40}{top}.{0,40}\bde-?list|{top}.{0,40}\bde-?list(?:ing)?\b.{0,20}(?:hits?|sends?) {xmr}`
 	// Price talk right after the name shows that the name is not what leaves.
 	priceUp = `{xmr}(?:'s price)? (?:rall|surg|gain|jump|climb|rise|soar)|(?:\band|,) (?:will )?(?:lists?|adds?) `
 )
@@ -157,10 +157,14 @@ var rules = []rule{
 	// An exchange removes Monero. The study's two cases moved the price 22% and 13%.
 	row(delisting, bot.Worth, "one trading pair goes, the coin stays",
 		`{delists}.{0,30}{xmr}/[a-z]{3,5}|{delists}.{0,20}{xmr}[- /](?:trading )?pairs?\b|{xmr}/[a-z]{3,5}.{0,30}{delisted}`),
+	row(delisting, bot.Worth, "it has gone already",
+		`{xmr}`, `\b(?:has|have) (?:been )?(?:de-?listed|removed)\b|\bcomplet(?:es|ed|ion of)(?: the)? (?:de-?listing|removal)\b`),
+	row(delisting, bot.Worth, "a loan, savings or other side product drops it, trading stays",
+		`{delists}.{0,80}{xmr}|{xmr}.{0,40}{delisted}`, `\b(?:earn|staking|savings?|loans?|lending|collateral|borrow\w*|trading bots?|copy trading|convert|launchpool|alpha|auto-invest|payments?|cards?|gift)\b`),
 	row(delisting, bot.Serious, "a futures or margin market goes, spot trading stays",
-		`{delists}.{0,40}{xmr}|{xmr}.{0,40}{delisted}`, `\b(?:futures|perpetuals?|perps?|margin)\b`).unless(priceUp),
+		`{delists}.{0,40}{xmr}|{xmr}.{0,40}{delisted}`, `\b(?:futures|perpetuals?|perps?|margin|contracts?|derivatives?|inverse|swaps?|options)\b`).unless(priceUp),
 	row(delisting, bot.Worth, "a delisting for one country moved the price very little",
-		leaves, `\b(?:eea|eu|uk|us users|europe(?:an)?|ireland|belgium|japan(?:ese)?|australian?|dubai|korean?|canad(?:a|ian)|indian?)\b`).unless(priceUp),
+		leaves, `\b(?:eea|eu|uk|us users|europe(?:an)?|ireland|belgium|spain|spanish|france|french|german(?:y)?|ital(?:y|ian)|poland|polish|dutch|netherlands|turk(?:ey|ish)|brazil(?:ian)?|singapore|hong kong|japan(?:ese)?|australian?|dubai|korean?|canad(?:a|ian)|indian?|(?:users|customers|clients) (?:in|from|residing)|residents|based (?:users|customers|clients))\b`).unless(priceUp),
 	row(delisting, bot.Critical, "a delisting at a top exchange moved the price 10% in a minute",
 		leaves, `{top}`).unless(priceUp),
 	row(delisting, bot.Worth, "a small exchange, or no exchange named",
