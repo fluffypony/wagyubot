@@ -30,6 +30,7 @@
     <a href="#how">How it earns</a>
     <a href="#results">Results</a>
     <a href="#risks">Risks</a>
+    <a href="#news">News</a>
     <a href="/guide">Guide</a>
   </nav>
 </header>
@@ -186,6 +187,7 @@
           <li>see everything the bot sees and does</li>
           <li>make it careful, stop its buying, or pause it, for at most eight hours a day</li>
           <li>say that a news item is harmless, so that the bot goes on</li>
+          <li>forecast the price of Monero, with paper money</li>
           <li>write you a report, and call you when something is urgent</li>
         </ul>
       </div>
@@ -205,6 +207,31 @@
       <div><h3>Let the bot call</h3><p>The bot starts your agent when a decision has to be made, based on news or alarms, and daily for reporting purposes:</p><code>wagyubot agent claude</code></div>
       <div><h3>Keep a session on it</h3><p>Using Claude Code or Codex:</p><code>/goal Look after my WagyuBot until 6 pm</code></div>
       <div><h3>Look in from time to time</h3><p>Every 30 minutes with Claude Code:</p><code>/loop 30m /wagyubot-supervise</code></div>
+    </div>
+  </div>
+</section>
+
+<section class="wide part" id="news">
+  <h2>How it reacts to news</h2>
+  <div class="body">
+    <p class="big">On 26 November at 09:33 UTC, the exchange KuCoin announced it was delisting Monero. After a couple hours of no effect, Monero dropped 18% in price with almost no change in Bitcoin. Every minute or two, WagyuBot checks for such announcements.</p>
+    <figure>
+      <div id="notice" class="notice"></div>
+      <figcaption>The price of Monero and Bitcoin since the announcement of 26 November 2026, from the exchange KuCoin, that it would delist Monero. We chose this date because of the large effect. In most cases, there is no effect from news. <button type="button" class="link" id="notice-table">Show as a table</button></figcaption>
+    </figure>
+    <div class="columns">
+      <div>
+        <h3>First it steps back</h3>
+        <p>WagyuBot monitors announcements from five exchanges, Monero and Hyperliquid directly, and news outlets. When an exchange delists Monero, or Hyperliquid has an outage, it takes its orders down for an hour. It can also pause buying or reduce the amount or proximity of orders for less impactful news, and you can set how reactive it is. It also triggers your agent to check whether it is a real event.</p>
+      </div>
+      <div>
+        <h3>Then it makes a forecast</h3>
+        <p>If the news is a delisting, the bot forecasts Monero's decline over the following day and simulates that with paper money. Your agent can also make its own forecasts for increases or decreases in price. Both sets of forecasts are scored on the dashboard, along with Monero's actual performance following each piece of news.</p>
+      </div>
+    </div>
+    <div class="event">
+      <h3>Why it does not bet your money on it</h3>
+      <p>We have tested using announcements to trade. We developed a strategy using spot announcements on Binance, shorting half an hour after the announcement and closing the position after a day, and then applied it to 86 other announcements across five exchanges since June 2022. After accounting for fees, we found the average return was 3.2% per announcement. This was driven by coins with low trading volume; for coins with more than $20 million of daily trading volume like Monero, 16 out of 22 announcements would have been unprofitable. As a result, the bot only tracks performance and does not make trades with your money based on news.</p>
     </div>
   </div>
 </section>
@@ -236,7 +263,7 @@
     <dl class="settings">
       <div><dt>Budget</dt><dd>The amount of capital in dollars to allocate to the bot, between $100 and $25,000.</dd></div>
       <div><dt>Risk</dt><dd>Calm, steady or bold. Controls the amount of HXMR to hold, the size of orders to place, and the loss threshold for stopping.</dd></div>
-      <div><dt>Attention to news</dt><dd>Off, guard, balanced or fast. Controls the sources that can make the bot more careful, and how quickly this happens. News never makes it buy or sell. We studied 18 Monero news events and found no profit from trading on them that we could tell apart from chance.</dd></div>
+      <div><dt>Reaction to news</dt><dd>Off, guard, balanced or fast. Controls the sources that can make the bot more careful, and how quickly this happens. News never makes it buy or sell.</dd></div>
     </dl>
   </div>
 </section>

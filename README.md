@@ -2,7 +2,7 @@
 
 WagyuBot makes a market in HXMR, the Wagyu Monero token on Hyperliquid. It quotes around HXMR/USDC, hedges the resulting inventory with a short in the XMR perp and pockets the spread. It runs locally as a single binary and starts with paper money.
 
-It is overseen by AI agents. With seven MCP tools and a skill, they can describe what the bot does, assess the news and hold it back, but they are never able to increase the risk, sell or go live.
+It is overseen by AI agents. These agents, using eight MCP tools and a skill, can describe the bot's behaviour, evaluate the news, make forecasts with paper money and restrain the bot, but they are never allowed to increase the risk, sell or go live.
 
 https://wagyubot.com is the website. https://wagyubot.com/guide documents how to use the bot.
 

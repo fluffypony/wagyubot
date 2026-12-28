@@ -63,10 +63,11 @@
 
 <h2 id="paper">The first days</h2>
 <p>You can view the dashboard by running <code>wagyubot</code>. WagyuBot will trade $1,000 of paper money in the live market. Paper orders are only executed if a real order is filled at their price, after their prior orders in the book are filled, and they incur real fees and experience real latency in reaching the market. They do not show how others would have reacted to them.</p>
-<p>Four panels are worth checking out:</p>
+<p>Five panels are worth checking out:</p>
 <ul>
   <li>"Where your orders wait" is the order book, with WagyuBot's orders and their expected profitability if filled.</li>
   <li>"Where the profit comes from" decomposes WagyuBot's performance. The spread needs to cover the cost of hedging and fees; if it doesn't, then market conditions are unfavorable for WagyuBot.</li>
+  <li>"News" displays how the price of Monero moved after each news item, and how accurate the bot and your agent's forecasts have been.</li>
   <li>"Which distance pays" depicts the seven paper trading accounts experimenting with different distances.</li>
   <li>"What holds it back" shows the current constraints on WagyuBot's behavior, their provenance and expiry.</li>
 </ul>
@@ -75,7 +76,7 @@
 <h2 id="agent">Your AI agent</h2>
 <p>Having registered with your installed agents, you can open a fresh session and ask:</p>
 <div class="cmd"><code id="c-ask">How is my WagyuBot doing?</code><button class="copy" type="button" data-copy="#c-ask"><span>Copy</span></button></div>
-<p>Your agent has access to seven tools, allowing it to observe all of WagyuBot's behavior, view news and their classifications, mark items as harmless or real, impose temporary constraints on WagyuBot, and make entries in its journal. It cannot increase WagyuBot's risk level, sell, or go live. It can impose at most eight hours of constraints in any 24 hour period.</p>
+<p>Your agent has eight tools at its disposal, which let it see all of WagyuBot's actions, inspect news and how they are classified, label news as harmless or real, make forecasts using paper money, temporarily restrict WagyuBot, and write in its journal. It cannot raise the bot's risk level, sell, or go live. Over any 24 hour period, it can restrict WagyuBot for at most eight hours.</p>
 <h3>Let the bot call the agent</h3>
 <p>Your agent can also be launched by WagyuBot in response to alerts or significant news items requiring classification, and daily to write a report. You can select <code>claude</code>, <code>codex</code> or <code>opencode</code>:</p>
 <div class="cmd"><code id="c-wake">wagyubot agent claude</code><button class="copy" type="button" data-copy="#c-wake"><span>Copy</span></button></div>
@@ -117,7 +118,7 @@
   <tr><th>Buys no more, and later stops, after a loss in total of</th><td>3%</td><td>6%</td><td>12%</td></tr>
 </table></div>
 <p>Losses are measured with reference to the high water mark, and include relinquishing gains. Reaching either limit prevents further purchases until the loss is less than half of that limit. If the total loss stays above its limit for half an hour, the bot sells and stops, which requires your intervention.</p>
-<h3>Attention to news</h3>
+<h3 id="news">Reaction to news</h3>
 <p>News is taken from exchange announcements, Monero's and Hyperliquid's own channels, cryptocurrency media, and headlines that anybody can write. Each is classified according to fixed criteria. The effects of an item are as follows:</p>
 <div class="scroll"><table>
   <tr><td></td><th>Guard</th><th>Balanced</th><th>Fast</th></tr>
@@ -129,6 +130,9 @@
   <tr><th>Serious rumour, or lighter news</th><td>nothing</td><td>nothing</td><td>careful for 30 minutes</td></tr>
 </table></div>
 <p>Careful means wider and smaller orders. "Critical" events include a major exchange delisting Monero or a Wagyu exploit. "Serious" events include an exchange closing Monero deposits. Your agent may release a hold if it turns out to be a false alarm, unless it has an official origin. In that case, only you can release it early.</p>
+<h3>Forecasts</h3>
+<p>When Binance, Bybit, KuCoin, HTX or Bitfinex announces that it will delist Monero, the bot makes a forecast itself, that Monero will drop. Its forecast begins half an hour after the notice, and lasts 24 hours, or until it is wrong by 8%. Your agent can also make forecasts, one at a time, for a rise or a fall.</p>
+<p>All of these are paper money forecasts, based on the real price, and include funding and 0.15% for costs. Making a forecast never causes the bot to buy or sell anything. The dashboard only marks a record "more than luck" after 20 forecasts, and only if the average is three standard errors above zero, so don't expect this to happen quickly. Delistings of Monero from exchanges that still trade it are rare.</p>
 
 <h2 id="alarms">When something is wrong</h2>
 <p>These checks run all the time, regardless of configuration, and the dashboard indicates which one is active.</p>

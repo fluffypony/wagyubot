@@ -1,7 +1,7 @@
 import "/copy.js";
 import { Marble, pour, dropSize, lines } from "/brand/marble.js";
 import { Market } from "/market.js";
-import { results, trades as old } from "/data.js";
+import { results, notice, trades as old } from "/data.js";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -209,6 +209,53 @@ figure($("#accounts"), (s, w, h) => {
   }
 })();
 asTable($("#accounts-table"), $("#accounts"), () => table(["Account", "Average size", "Days", "Profit a day"], ROWS.flatMap(([key, name]) => results.accounts[key].map(([v, size, days]) => [name, dollars(size, 0), days, signed(v)]))));
+
+/* A notice, and what the price did after it */
+
+const clock = (hour) => `${String(Math.floor(hour) % 24).padStart(2, "0")}:${String(Math.round((hour % 1) * 60)).padStart(2, "0")}`;
+const moved = (x, digits = 1) => (x < 0 ? "\u2212" : x > 0 ? "+" : "") + Math.abs(x).toFixed(digits) + "%";
+const hourOf = (i) => notice.from + i / 12; // a point every five minutes
+const noticeTip = document.createElement("div");
+noticeTip.className = "tip";
+noticeTip.hidden = true;
+$("#notice").append(noticeTip);
+figure($("#notice"), (s, w, h) => {
+  const [left, top, foot] = [44, 24, 24];
+  const base = h - foot;
+  const [low, high] = [-18.5, 1.5];
+  const last = notice.monero.length - 1;
+  const x = (hour) => left + ((hour - notice.from) / (hourOf(last) - notice.from)) * (w - left);
+  const y = (v) => top + ((high - v) / (high - low)) * (base - top);
+  for (const v of [0, -5, -10, -15]) s.append(svg("line", { x1: left, x2: w, y1: y(v), y2: y(v), class: v ? "grid" : "axis" }), svg("text", { x: 0, y: y(v) + 4 }, v ? moved(v, 0) : "0"));
+  for (const hour of [8, 12, 16, 20]) s.append(svg("text", { x: x(hour), y: h - 4, "text-anchor": "middle" }, clock(hour)));
+  s.append(svg("line", { x1: x(notice.at), x2: x(notice.at), y1: top - 6, y2: base, class: "fair" }), svg("text", { x: x(notice.at) + 7, y: top + 1, class: "mine-text halo" }, `KuCoin's notice, ${clock(notice.at)}${w < 560 ? "" : " UTC"}`));
+  const line = (list) => list.map((v, i) => `${i ? "L" : "M"}${x(hourOf(i)).toFixed(1)} ${y(v).toFixed(1)}`).join("");
+  s.append(svg("path", { d: line(notice.bitcoin), class: "other" }), svg("path", { d: line(notice.monero) }));
+  s.append(svg("text", { x: w, y: y(notice.bitcoin[last]) + 20, "text-anchor": "end", class: "halo" }, "Bitcoin"), svg("text", { x: w, y: y(Math.min(...notice.monero.slice(-30))) + 20, "text-anchor": "end", class: "mine-text halo" }, "Monero"));
+
+  const now = svg("line", { y1: top, y2: base, class: "now", visibility: "hidden" });
+  const area = svg("rect", { x: left, y: 0, width: w - left, height: h, class: "hit" });
+  const off = () => {
+    now.setAttribute("visibility", "hidden");
+    noticeTip.hidden = true;
+  };
+  const read = (e) => {
+    const i = Math.max(0, Math.min(last, Math.round(((e.offsetX - left) / (w - left)) * last)));
+    const at = x(hourOf(i));
+    now.setAttribute("x1", at);
+    now.setAttribute("x2", at);
+    now.setAttribute("visibility", "visible");
+    noticeTip.textContent = `${clock(hourOf(i))}: Monero ${moved(notice.monero[i])}, Bitcoin ${moved(notice.bitcoin[i])}`;
+    noticeTip.hidden = false;
+    noticeTip.style.left = Math.min(Math.max(at, 125), w - 125) + "px";
+    noticeTip.style.top = "12px"; // above the chart, where it hides nothing
+  };
+  for (const kind of ["pointermove", "pointerdown"]) area.addEventListener(kind, read);
+  area.addEventListener("pointerleave", off);
+  off();
+  s.append(now, area);
+})();
+asTable($("#notice-table"), $("#notice"), () => table(["Time (UTC)", "Monero", "Bitcoin"], notice.monero.map((v, i) => [clock(hourOf(i)), moved(v), moved(notice.bitcoin[i])]).filter((_, i) => i % 12 === 0)));
 
 /** The numbers behind bars that have no table to show, for a screen reader. */
 function spoken(box, head, rows) {

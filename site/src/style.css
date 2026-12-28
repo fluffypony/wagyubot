@@ -257,13 +257,17 @@ figcaption { margin-top: 0.9rem; font-size: 0.95rem; }
 }
 .segments input:checked + span { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(11 18 32 / 0.08); }
 .segments input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
-.days, .ladder, .crowd, .accounts { position: relative; font-variant-numeric: tabular-nums; }
+.days, .ladder, .crowd, .accounts, .notice { position: relative; font-variant-numeric: tabular-nums; }
 .days { height: 250px; }
 .accounts { height: 190px; }
-.days svg, .ladder svg, .crowd svg, .accounts svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.days text, .ladder text, .crowd text, .accounts text { font: 500 13px var(--text); fill: var(--ink-2); }
-.accounts .mine-text { fill: var(--ink); font-weight: 600; }
+.notice { height: 290px; touch-action: pan-y; }
+.days svg, .ladder svg, .crowd svg, .accounts svg, .notice svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.days text, .ladder text, .crowd text, .accounts text, .notice text { font: 500 13px var(--text); fill: var(--ink-2); }
+.accounts .mine-text, .notice .mine-text { fill: var(--ink); font-weight: 600; }
 .grid { stroke: var(--line); }
+.notice path { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+.notice .other { stroke: var(--ink-3); }
+.notice .now { stroke: var(--ink-3); }
 .dot { fill: var(--ink); stroke: var(--paper); stroke-width: 2; pointer-events: none; }
 .dot.loss { fill: var(--bad); }
 .hit:hover + .dot { stroke: var(--ink); }
@@ -446,7 +450,7 @@ footer a { color: var(--ink); }
 
 /* Without scripts: what they fill or move goes, and a line says so */
 @media (scripting: none) {
-  .live dl, .tabs, .copy, .result, .trip, #trip-note, .real figure, #tests figure, #ink-note { display: none; }
+  .live dl, .tabs, .copy, .result, .trip, #trip-note, .real figure, #news figure, #tests figure, #ink-note { display: none; }
   .big + noscript { display: block; margin-top: 1rem; }
 }
 
