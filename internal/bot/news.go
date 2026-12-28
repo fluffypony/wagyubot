@@ -150,11 +150,10 @@ func (b *Bot) answered(now int64, n store.News, kind string) bool {
 	})
 }
 
-// dismiss makes an item count for nothing any more, for no forecast either. The next report of such an event
+// dismiss makes an item count for nothing any more. The next report of such an event
 // is news again: a second source may be right where the first was wrong.
 func (b *Bot) dismiss(id string) {
 	b.blocked[id] = true
-	b.forget(id)
 	maps.DeleteFunc(b.mem.Stories, func(_ string, s story) bool { return s.News == id })
 }
 
@@ -202,6 +201,7 @@ func (b *Bot) Judge(ctx context.Context, who, id, verdict, note string) (result 
 		switch verdict {
 		case Harmless:
 			b.dismiss(id)
+			b.forget(id)
 			switch {
 			case own.ID != 0:
 				result = "Noted. It comes from an official source, so only the user can end its hold early: the bot " + inForce(own) + ". Report it if the user should do that."

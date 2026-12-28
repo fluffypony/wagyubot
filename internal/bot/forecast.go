@@ -221,6 +221,7 @@ func (b *Bot) foresee(now int64) {
 // over writes down what a forecast was worth.
 func (b *Bot) over(f Forecast, why string) {
 	x := &b.mem.Forecasts
+	f.Ends = min(f.Ends, b.now())
 	if x.Tally == nil {
 		x.Tally = map[string]tally{}
 	}
