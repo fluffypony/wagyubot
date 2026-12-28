@@ -505,6 +505,31 @@ func TestARestartWaitsForAnOrderOnItsWay(t *testing.T) {
 	})
 }
 
+// While the book of Monero has only one side there is no new price. What the exchange
+// says about the account then must not get lost, or the bot waits for it for ever.
+func TestTheAccountIsReadWithoutANewPrice(t *testing.T) {
+	now := int64(1_800_000_000_000)
+	acc := New(&silent{}, Memory{Since: now, Paid: now})
+	e, main := engine.New(), engine.NewTrader("main", 1, eager(), acc, strategy.Grids{})
+	e.Main, e.Traders = main, []*engine.Trader{main}
+	book := func(asks ...core.Level) core.BookEvent {
+		return core.BookEvent{Coin: core.XMR, Book: core.Book{Bids: []core.Level{{Px: 349.9, Sz: 1}}, Asks: asks}}
+	}
+	for i, ev := range []core.Event{
+		book(core.Level{Px: 350.1, Sz: 1}), core.TickEvent{}, // it asks for the account
+		book(),
+		core.AccountEvent{Time: now, Balance: core.Balance{USDC: 100, HXMR: 1}},
+	} {
+		e.Apply(now+int64(i)*1000, []core.Event{ev})
+	}
+	if !acc.Sure() {
+		t.Fatal("the bot still waits for an answer that has come")
+	}
+	if usd := main.Score.USD; math.Abs(usd-450) > 0.01 {
+		t.Fatalf("an account with 100 dollars and one Monero at 350 counts as %.2f dollars", usd)
+	}
+}
+
 // The exchange loses answers, refuses, breaks and hangs up. The books must be right
 // again soon after, no order may be forgotten and the cap must hold.
 func TestLiveInChaos(t *testing.T) {

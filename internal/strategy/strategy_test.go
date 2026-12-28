@@ -20,7 +20,7 @@ var params = Params{Budget: 1000, Cap: 0.4, Clip: 0.15, Levels: 2, Edge: 7, Step
 func setup(perp, premium, usual float64, spot core.Book) *market.Market {
 	m := market.New()
 	m.Seed(usual)
-	m.Perp = core.Book{Bids: []core.Level{{Px: grids.Perp.RoundPx(perp*0.9999, true), Sz: 9}}, Asks: []core.Level{{Px: grids.Perp.RoundPx(perp*1.0001, false), Sz: 9}}}
+	m.Apply(0, core.BookEvent{Coin: core.XMR, Book: core.Book{Bids: []core.Level{{Px: grids.Perp.RoundPx(perp*0.9999, true), Sz: 9}}, Asks: []core.Level{{Px: grids.Perp.RoundPx(perp*1.0001, false), Sz: 9}}}})
 	m.Spot, m.Fast = spot, premium
 	return m
 }

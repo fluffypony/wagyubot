@@ -49,6 +49,7 @@ type Market struct {
 	Fast float64 // premium of HXMR over the perp, bps, last minute or so
 	Slow float64 // where the premium usually sits, bps
 
+	price          float64
 	spotAt, perpAt int64 // arrival of the last book update
 	heardAt        int64 // arrival of anything about our two markets
 	fastAt         int64
@@ -80,6 +81,9 @@ func (m *Market) Apply(now int64, ev core.Event) {
 			m.Spot, m.spotAt = e.Book, now
 		case core.XMR:
 			m.Perp, m.perpAt = e.Book, now
+			if e.Book.Ok() {
+				m.price = e.Book.Mid()
+			}
 		}
 		m.update()
 	case core.TradeEvent:
@@ -113,8 +117,9 @@ func (m *Market) Apply(now int64, ev core.Event) {
 	}
 }
 
-// Price is the Monero price we measure everything against.
-func (m *Market) Price() float64 { return m.Perp.Mid() }
+// Price is the Monero price we measure everything against: the last one that we saw, or
+// 0 before the first. Problem says when nobody should trade on it.
+func (m *Market) Price() float64 { return m.price }
 
 // Worth is what one HXMR brings in this market now.
 func (m *Market) Worth() float64 { return m.Price() * (1 + m.Fast/1e4) }
@@ -266,7 +271,7 @@ func (m *Market) Swing() float64 {
 
 func (m *Market) sample() {
 	m.samplePremium()
-	p := m.Price()
+	p := m.Perp.Mid()
 	if p == 0 || m.Now-m.histAt < step {
 		return
 	}
@@ -311,7 +316,7 @@ func (m *Market) quote(e core.QuoteEvent) {
 		q = &quote{seen: m.Now}
 		m.venues[e.Venue] = q
 	}
-	if p := m.Price(); p > 0 && m.fresh() {
+	if p := m.Perp.Mid(); p > 0 && m.fresh() {
 		r := p / mid
 		if q.ratio == 0 {
 			q.ratio = r
