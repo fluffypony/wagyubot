@@ -493,9 +493,11 @@ func TestARestartWaitsForAnOrderOnItsWay(t *testing.T) {
 	time.Sleep(200 * time.Millisecond) // what the order needs to get there
 	old.Act([]core.Action{{Place: &core.Order{Slot: "b0", Coin: core.HXMR, Side: core.Buy, Px: 300, Sz: 0.2, Tif: core.PostOnly, Cloid: mark + "01623000" + "0000000000000001"}}})
 	old.Wait()
-	if n := x.Actions["order"]; n != 1 {
-		t.Fatalf("the exchange took %d orders", n)
-	}
+	x.See(user, func(*fakehl.Account) {
+		if n := x.Actions["order"]; n != 1 {
+			t.Fatalf("the exchange took %d orders", n)
+		}
+	})
 	if a := <-answers; a.Src != "own.account" {
 		t.Fatalf("an answer about %s", a.Src)
 	}
