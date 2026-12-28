@@ -2,6 +2,7 @@ package live
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -533,26 +534,26 @@ func TestTheAccountIsReadWithoutANewPrice(t *testing.T) {
 // The exchange loses answers, refuses, breaks and hangs up. The books must be right
 // again soon after, no order may be forgotten and the cap must hold.
 func TestLiveInChaos(t *testing.T) {
-	seeds := []uint64{2, 3, 4}
-	if testing.Short() {
-		seeds = seeds[:1]
-	}
-	for _, seed := range seeds {
-		r := start(t, seed, eager(), nil)
-		r.run(2*time.Second, nil)
-		r.x.SetChaos(fakehl.Chaos{Lose: 0.02, Refuse: 0.05, Break: 0.03, Delay: 120 * time.Millisecond, Cut: 0.004})
-		r.run(15*time.Second, nil)
-		r.x.SetChaos(fakehl.Chaos{})
-		r.run(4*time.Second, nil)
-		r.e.Holds = []engine.Hold{{From: engine.You, Limits: strategy.Limits{Pause: true}}}
-		r.run(4*time.Second, nil)
-		r.quiet()
-		r.same("after chaos")
-		r.explained()
-		if r.x.MaxHXMR > mostHXMR+150 { // two changes can meet a fill in one moment
-			t.Fatalf("held %.0f USD of HXMR, the cap is 400", r.x.MaxHXMR)
-		}
-		t.Logf("seed %d: %d fills, %d hedges, %d resyncs, actions %v, most HXMR %.0f USD", seed, r.main.Ledger.Fills, r.main.Ledger.Hedges, r.acc.Resyncs, r.x.Actions, r.x.MaxHXMR)
-		r.stop()
+	for _, seed := range []uint64{2, 3, 4} {
+		t.Run(fmt.Sprint("seed", seed), func(t *testing.T) {
+			if testing.Short() && seed > 2 {
+				t.Skip()
+			}
+			r := start(t, seed, eager(), nil)
+			r.run(2*time.Second, nil)
+			r.x.SetChaos(fakehl.Chaos{Lose: 0.02, Refuse: 0.05, Break: 0.03, Delay: 120 * time.Millisecond, Cut: 0.004})
+			r.run(15*time.Second, nil)
+			r.x.SetChaos(fakehl.Chaos{})
+			r.run(4*time.Second, nil)
+			r.e.Holds = []engine.Hold{{From: engine.You, Limits: strategy.Limits{Pause: true}}}
+			r.run(4*time.Second, nil)
+			r.quiet()
+			r.same("after chaos")
+			r.explained()
+			if r.x.MaxHXMR > mostHXMR+150 { // two changes can meet a fill in one moment
+				t.Fatalf("held %.0f USD of HXMR, the cap is 400", r.x.MaxHXMR)
+			}
+			t.Logf("%d fills, %d hedges, %d resyncs, actions %v, most HXMR %.0f USD", r.main.Ledger.Fills, r.main.Ledger.Hedges, r.acc.Resyncs, r.x.Actions, r.x.MaxHXMR)
+		})
 	}
 }
