@@ -61,7 +61,7 @@ export function news() {
     list.replaceChildren(h("table", { class: "records news", role: "table" },
       h("thead", { role: "rowgroup" }, h("tr", { role: "row" }, head.map((t) => h("th", { scope: "col", role: "columnheader" }, t)))),
       h("tbody", { role: "rowgroup" }, items.slice(0, rows).map((n) => {
-        const expected = [...now, ...over].filter((f) => f.news === n.id).map((f) => [f.who, `Expects Monero to ${f.side > 0 ? "rise" : "fall"}`]);
+        const expected = [...now, ...over].filter((f) => f.news === n.id).map((f) => [f.who, `${now.includes(f) ? "Expects" : "Expected"} Monero to ${f.side > 0 ? "rise" : "fall"}`]);
         const by = (who) => expected.filter(([w]) => w === who).map(([, words]) => h("span", { class: "sub" }, words));
         return h("tr", { role: "row" }, [
           [/^https:\/\//.test(n.url) ? h("a", { href: n.url, target: "_blank", rel: "noopener noreferrer" }, n.title) : n.title,
@@ -219,7 +219,8 @@ const MAKERS = { rule: "the bot's rule for removals", agent: "your AI agent" };
 function forecasts(state) {
   const { now, rule, agent } = state.forecasts;
   const shown = now.map((f) => [f.who, f.side, f.why, f.opens, f.ends, f.from, change(f.gain)]);
-  if (!changed("forecasts", [shown, rule, agent])) return;
+  const off = state.controls.news === "off";
+  if (!changed("forecasts", [shown, rule, agent, off])) return;
   $("forecasts").replaceChildren(now.length ? h("ul", { class: "limits" }, now.map((f) => {
     const does = `Monero ${f.side > 0 ? "rises" : "falls"}`;
     return h("li", null,
@@ -228,7 +229,7 @@ function forecasts(state) {
         h("p", null, f.why),
         h("p", { class: "quiet" }, f.from ? `By ${MAKERS[f.who]}, since ${when(f.opens)} at ${money(f.from)}` : `By ${MAKERS[f.who]}, which waits because such falls begin late`)),
       f.from ? h("p", { class: "gain" }, h("strong", null, change(f.gain)), h("span", { class: "quiet" }, "after costs")) : null);
-  })) : h("p", { class: "quiet" }, "None now. The bot makes one when an exchange removes Monero, and your AI agent can make its own."));
+  })) : h("p", { class: "quiet" }, `None now. ${off ? "Reaction to news is off, so the bot makes none" : "The bot makes one when an exchange removes Monero"}, and your AI agent can make its own.`));
   const worth = (r) => (r.n ? `${r.right} of ${r.n} right, ${change(r.mean)} each${r.skill ? ", more than luck" : ""}` : "None finished yet");
   $("forecasters").replaceChildren(...[["An exchange removes Monero", rule], ["Your AI agent", agent]].map(([name, r]) => h("div", null, h("dt", null, name), h("dd", null, worth(r)))));
   text($("forecast-note"), rule.n || agent.n ? `Play money, after funding and 0.15% for costs.${rule.skill || agent.skill ? "" : " So far, this can be luck."}` : "Each one is scored with play money against the real price.");
