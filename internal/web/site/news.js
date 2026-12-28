@@ -162,7 +162,18 @@ export function news() {
     if (focused) chart.focus({ preventScroll: true });
   }
 
-  const reload = () => load().catch((error) => list.replaceChildren(h("p", { class: "empty" }, error.message)));
+  function reload() {
+    const want = `${span} ${level}`;
+    load().catch((error) => {
+      // What is there already stays; the next try comes within a minute.
+      if (want !== `${span} ${level}` || want === loaded) return;
+      [items, prices, loaded] = [[], [], ""];
+      draw();
+      changed("news", null);
+      more.hidden = true;
+      list.replaceChildren(h("p", { class: "empty" }, error.message));
+    });
+  }
   $("news-span").addEventListener("change", (e) => {
     [span, rows, hovered] = [e.target.value, 6, false];
     reload();
