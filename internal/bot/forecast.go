@@ -259,12 +259,13 @@ func (b *Bot) over(f Forecast, why string) {
 	b.note(store.Info, f.by(), "news", fmt.Sprintf("The forecast that %s ended on %s. %s Monero had moved %+.1f%%, which makes %+.1f%% after costs.", f.Says(), stamp(f.Ends), why, 100*(f.To/f.From-1), 100*f.Gain))
 }
 
-// forget drops a forecast that waits, because somebody says that the news behind it is worth
-// nothing. One that counts goes on: whoever could end it could also choose what it is worth.
+// forget drops a forecast whose time has not come, because somebody says that the news behind
+// it is worth nothing. After that it goes on: whoever could end it could also choose what it is
+// worth.
 func (b *Bot) forget(id string) {
 	x := &b.mem.Forecasts
 	x.Now = slices.DeleteFunc(x.Now, func(f Forecast) bool {
-		if f.News != id || f.From != 0 {
+		if f.News != id || f.From != 0 || b.now() >= f.Opens {
 			return false
 		}
 		b.note(store.Info, f.by(), "news", "The forecast that "+f.Says()+" does not count: the news behind it was judged harmless.")

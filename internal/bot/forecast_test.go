@@ -2,6 +2,7 @@ package bot
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,8 +15,16 @@ import (
 // forecast looks at the forecasts or changes them.
 func (r *rig) forecast(f func(now int64, x *forecasts)) {
 	r.t.Helper()
+	var now int64
+	var x forecasts
 	r.must(r.b.do(ctx, func() error {
-		f(r.b.now(), &r.b.mem.Forecasts)
+		now, x = r.b.now(), r.b.mem.Forecasts
+		x.Now = slices.Clone(x.Now)
+		return nil
+	}))
+	f(now, &x) // not in the loop: a test that fails there would stop it
+	r.must(r.b.do(ctx, func() error {
+		r.b.mem.Forecasts = x
 		return nil
 	}))
 }
@@ -144,6 +153,16 @@ func TestForecastOfTheRule(t *testing.T) {
 	if s := r.price(f.Opens-minute, 400, 0.5); s.Forecasts.Now[0] != f {
 		t.Fatalf("too early: %+v", s.Forecasts)
 	}
+	// Its time has come, but the price is not there yet. Who judges now may know it already.
+	r.forecast(func(now int64, x *forecasts) { x.Now[0].Opens = now - minute })
+	_, err := r.b.Judge(ctx, engine.Agent, "a", Harmless, "It is about another coin.")
+	r.must(err)
+	r.forecast(func(now int64, x *forecasts) {
+		if len(x.Now) != 1 {
+			t.Fatalf("somebody chose what counts: %+v", x)
+		}
+		x.Now[0].Opens = f.Opens
+	})
 	s := r.price(f.Opens+minute, 390, 0.5) // funding from before the beginning
 	if y := s.Forecasts.Now[0]; y.From != 390 || y.Paid != 0 || y.Gain != -costs {
 		t.Fatalf("%+v", y)
@@ -171,7 +190,7 @@ func TestForecastOfTheRule(t *testing.T) {
 			t.Fatalf("%+v", x.Now)
 		}
 	})
-	_, err := r.b.Judge(ctx, engine.Agent, "c", Harmless, "")
+	_, err = r.b.Judge(ctx, engine.Agent, "c", Harmless, "")
 	r.must(err)
 	if x := r.b.State().Forecasts; len(x.Now) != 0 || x.Rule.N != 1 {
 		t.Fatalf("%+v", x)
