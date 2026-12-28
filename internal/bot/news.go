@@ -6,7 +6,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/fluffypony/wagyubot/internal/engine"
 	"github.com/fluffypony/wagyubot/internal/store"
@@ -160,7 +159,7 @@ func (b *Bot) dismiss(id string) {
 // inForce says what a hold does, and until when.
 func inForce(h engine.Hold) string {
 	what := map[string]string{KindCareful: "trades carefully", KindNoBuying: "buys no HXMR", KindPause: "places no orders"}[h.Kind]
-	return what + " until " + time.UnixMilli(h.Until).Format("Jan 2 15:04")
+	return what + " until " + stamp(h.Until)
 }
 
 // Verdicts on a news item.

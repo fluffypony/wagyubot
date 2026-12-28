@@ -286,7 +286,6 @@ type (
 	}
 	forecastRequest struct {
 		Expect string `json:"expect"`
-		Hours  int    `json:"hours"`
 		Why    string `json:"why"`
 		News   string `json:"news"`
 	}
@@ -384,7 +383,7 @@ func (s *Server) routes(site fs.FS) {
 		if err != nil {
 			return nil, err
 		}
-		return b.Forecast(r.Context(), who, q.Expect, q.Hours, q.Why, q.News)
+		return b.Forecast(r.Context(), who, q.Expect, q.Why, q.News)
 	})
 	s.handle("POST /api/report", false, func(who string, r *http.Request) (any, error) {
 		q, err := read[reportRequest](r)

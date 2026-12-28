@@ -214,8 +214,7 @@ function forecasts(state) {
         h("p", { class: "quiet" }, f.from ? `By ${MAKERS[f.who]}, since ${when(f.opens)} at ${money(f.from)}` : `By ${MAKERS[f.who]}, which waits because such falls begin late`)),
       f.from ? h("p", { class: "gain" }, h("strong", null, change(f.gain)), h("span", { class: "quiet" }, "after costs")) : null);
   })) : h("p", { class: "quiet" }, "None now. The bot makes one when an exchange removes Monero, and your AI agent can make its own."));
-  const worth = (r) => (r.n ? `${r.right} of ${r.n} right, ${change(r.mean)} each` : "None finished yet");
+  const worth = (r) => (r.n ? `${r.right} of ${r.n} right, ${change(r.mean)} each${r.skill ? ", more than luck" : ""}` : "None finished yet");
   $("forecasters").replaceChildren(...[["An exchange removes Monero", rule], ["Your AI agent", agent]].map(([name, r]) => h("div", null, h("dt", null, name), h("dd", null, worth(r)))));
-  const known = [rule, agent].some((r) => r.skill);
-  text($("forecast-note"), rule.n || agent.n ? `Play money, after 0.15% for costs. ${known ? "More than luck when it says so for 20 forecasts or more." : "So few say little: any of this can be luck."}` : "Play money scores each one against the real price.");
+  text($("forecast-note"), rule.n || agent.n ? `Play money, after funding and 0.15% for costs.${rule.skill || agent.skill ? "" : " So far, this can be luck."}` : "Each one is scored with play money against the real price.");
 }

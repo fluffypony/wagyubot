@@ -264,6 +264,9 @@ func (c *cli) newsCmd(f *flag.FlagSet) func(context.Context, []string) error {
 				c.wrapped("  ", "Agent: "+bot.Plain(n.Verdict+". "+n.Note, 400))
 			}
 		}
+		for _, x := range s.Forecasts.Now {
+			c.wrapped("", bot.Plain(x.String(), 500))
+		}
 		switch {
 		case len(items) > 0:
 		case s.Controls.News == "off":

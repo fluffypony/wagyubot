@@ -148,7 +148,6 @@ type judgeIn struct {
 
 type forecastIn struct {
 	Expect string `json:"expect" jsonschema:"rise or fall"`
-	Hours  int    `json:"hours,omitempty" jsonschema:"for how long, 1 to 48; 24 if left out"`
 	Why    string `json:"why" jsonschema:"the reason in one or two sentences, which the user reads"`
 	News   string `json:"news,omitempty" jsonschema:"the id of the news item behind it, if there is one"`
 }
@@ -206,7 +205,7 @@ func newServer(o Options) *mcp.Server {
 		readOnly("News"), s.news)
 	add(m, s, "judge_news", "Record your verdict on a news item after you checked its source. harmless ends the hold that the item caused; real keeps the bot careful for four hours, which count as your own hold; unsure changes nothing.",
 		writes("Judge a news item", true), s.judge)
-	add(m, s, "forecast", "Say whether Monero will rise or fall, and for how long. The bot scores it with play money against the real price and shows the user your record. It moves no money. One at a time, three a day; it cannot be taken back.",
+	add(m, s, "forecast", "Say whether Monero will rise or fall in the next 24 hours. The bot scores it with play money against the real price and shows the user your record. It moves no money. One at a time; it cannot be taken back.",
 		writes("Make a forecast", false), s.forecast)
 	add(m, s, "limit", "Hold the bot back for some minutes when you know of a risk that its own rules cannot see. It costs money. You can only make the bot more careful; minutes 0 ends your own hold.",
 		writes("Hold the bot back", true), s.limit)
@@ -222,17 +221,13 @@ func (s *server) judge(ctx context.Context, x call, in judgeIn) (string, error) 
 }
 
 func (s *server) forecast(ctx context.Context, x call, in forecastIn) (string, error) {
-	hours, err := between(in.Hours, 1, 48, 24)
-	if err != nil {
-		return "", err
-	}
 	ctx, stop := context.WithTimeout(ctx, answer)
 	defer stop()
-	f, err := x.c.Forecast(ctx, in.Expect, hours, in.Why, in.News)
+	f, err := x.c.Forecast(ctx, in.Expect, in.Why, in.News)
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("Noted: %s, from $%.2f, until %s. The journal will say what came of it. %s", f.Says(), f.From, when(f.Ends), record("Your forecasts until now", x.s.Forecasts.Agent)), nil
+	return fmt.Sprintf("Noted: %s, from $%.2f, until %s. The journal will say what came of it. Your forecasts until now: %s", f.Says(), f.From, when(f.Ends), x.s.Forecasts.Agent), nil
 }
 
 func (s *server) limit(ctx context.Context, x call, in limitIn) (string, error) {

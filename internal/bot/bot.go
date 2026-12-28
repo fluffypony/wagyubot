@@ -549,6 +549,7 @@ func (b *Bot) everyMinute(now int64) {
 	}
 	b.record(now)
 	b.compare(now)
+	b.charge()
 	// Once a day the agent tells the user how it goes.
 	if t := time.UnixMilli(now); b.mem.Harness != "" && t.Hour() >= 9 && b.mem.Reported != t.Format(time.DateOnly) {
 		if b.wake("Write the daily report.") {

@@ -12,34 +12,33 @@ import (
 	"github.com/fluffypony/wagyubot/internal/store"
 )
 
-// A forecast says that Monero will rise or fall, and until when. Two make them: a
-// fixed rule, when an exchange removes Monero, and the user's AI agent. The bot scores
-// each one with play money, so that the user sees what they are worth.
-
-// Delisting is the kind of news that the rule goes by.
-const Delisting = "delisting"
+// A forecast says that Monero will rise or fall within a day. Two make them: a fixed
+// rule, when an exchange removes Monero, and the user's AI agent. The bot scores each one
+// with play money, so that the user sees what they are worth.
+//
+// No forecast moves real money. In a study of 115 such notices the coins fell on, but of
+// those as large as Monero two in three made a loss, and nobody has shown that an agent
+// does better.
 
 const (
+	// lasts is the same for all of them, so that the records can be compared.
+	lasts = day
 	// costs are what it takes to open and close such a trade, as a fraction.
 	costs = 0.0015
 	// tooWrong is the move against a forecast that ends it.
 	tooWrong = 0.08
-	// The agent makes one forecast at a time, and few of them.
-	forecastsADay = 3
-	maxForecast   = 48 * hour
-	// enough forecasts, and this many standard errors above nothing: from there on a
-	// record is more than luck.
+	// From so many forecasts and so many standard errors above nothing on, a record is
+	// more than luck. Of a hundred makers without skill one gets there in 200 forecasts.
 	enough    = 20
-	certainty = 2
+	certainty = 3
 )
 
 // The rule: a coin that an exchange removes goes on falling for a day, but not in the
-// first half hour. That comes from 118 notices of six exchanges.
+// first half hour.
 const (
 	ruleWaits = 30 * minute // after the notice
 	ruleSees  = 10 * minute // and so long after the bot saw it, so that somebody can object
 	ruleLate  = 2 * hour    // after that there is no forecast any more
-	ruleLasts = day
 )
 
 // Rule is who makes the forecasts that no agent makes.
@@ -55,12 +54,22 @@ type Forecast struct {
 	Ends  int64   `json:"ends"`
 	From  float64 `json:"from,omitempty"` // the price of Monero at the beginning, 0 before that
 	To    float64 `json:"to,omitempty"`   // the price now, or at the end
-	Gain  float64 `json:"gain"`           // what the move is worth after costs, as a fraction
+	Paid  float64 `json:"paid,omitempty"` // the funding until now, as a fraction
+	Gain  float64 `json:"gain"`           // what all of it is worth after costs, as a fraction
 }
 
 // Says puts it into words.
 func (f Forecast) Says() string {
 	return "Monero " + map[int]string{1: "rises", -1: "falls"}[f.Side]
+}
+
+// String is one line about it, for the terminal and the agent.
+func (f Forecast) String() string {
+	so := "counting from " + stamp(f.Opens)
+	if f.From != 0 {
+		so = fmt.Sprintf("%+.1f%% so far", 100*f.Gain)
+	}
+	return fmt.Sprintf("Forecast of the %s: %s until %s, %s. %s", f.Who, f.Says(), stamp(f.Ends), so, f.Why)
 }
 
 // by is who says it in the journal.
@@ -77,6 +86,17 @@ type Record struct {
 	Right int     `json:"right"` // how many of them made money
 	Mean  float64 `json:"mean"`  // what one made after costs, as a fraction
 	Skill bool    `json:"skill"` // too good for luck
+}
+
+func (r Record) String() string {
+	if r.N == 0 {
+		return "none is over yet."
+	}
+	luck := "That can still be luck."
+	if r.Skill {
+		luck = "That is more than luck."
+	}
+	return fmt.Sprintf("%d over, %d of them right, %+.1f%% each after costs. %s", r.N, r.Right, 100*r.Mean, luck)
 }
 
 // tally is what the bot remembers for a Record.
@@ -115,7 +135,6 @@ type forecasts struct {
 	Now   []Forecast       `json:"now"`  // waiting or running
 	Last  []Forecast       `json:"last"` // over, newest first
 	Tally map[string]tally `json:"tally"`
-	Asked []int64          `json:"asked"` // when the agent made its last ones
 }
 
 // Forecasts is what the bot shows of them.
@@ -129,26 +148,21 @@ type Forecasts struct {
 // shown is how many past forecasts the bot shows.
 const shown = 5
 
-// Forecast takes down what the agent expects of Monero.
-func (b *Bot) Forecast(ctx context.Context, who, expect string, hours int, why, news string) (f Forecast, err error) {
+// Forecast takes down what the agent expects of Monero in the next 24 hours.
+func (b *Bot) Forecast(ctx context.Context, who, expect, why, news string) (f Forecast, err error) {
 	err = b.change(ctx, func() error {
 		now, side := b.now(), map[string]int{"rise": 1, "fall": -1}[expect]
 		x := &b.mem.Forecasts
-		x.Asked = slices.DeleteFunc(x.Asked, func(t int64) bool { return t < now-day })
 		why = Plain(why, 300)
 		switch {
 		case who != engine.Agent:
 			return errors.New("only the agent makes forecasts")
 		case side == 0:
 			return errors.New("expect must be rise or fall")
-		case hours < 1 || int64(hours)*hour > maxForecast:
-			return fmt.Errorf("a forecast lasts from 1 to %d hours", maxForecast/hour)
 		case why == "":
 			return errors.New("say why, so that the user understands it later")
 		case slices.ContainsFunc(x.Now, func(f Forecast) bool { return f.Who == who }):
 			return errors.New("your last forecast is still running; the next one comes after it")
-		case len(x.Asked) >= forecastsADay:
-			return fmt.Errorf("that would be more than %d forecasts in 24 hours", forecastsADay)
 		case b.e.Market.Problem() != "":
 			return errors.New("the bot sees no price right now, so it cannot score a forecast")
 		}
@@ -158,26 +172,25 @@ func (b *Bot) Forecast(ctx context.Context, who, expect string, hours int, why, 
 			}
 		}
 		px := b.e.Market.Price()
-		f = Forecast{Who: who, Side: side, Why: why, News: news, Opens: now, Ends: now + int64(hours)*hour, From: px, To: px, Gain: -costs}
-		x.Now, x.Asked = append(x.Now, f), append(x.Asked, now)
-		b.note(store.Info, who, "news", fmt.Sprintf("Forecast: %s within %d hours, from $%.2f. %s", f.Says(), hours, px, why))
+		f = Forecast{Who: who, Side: side, Why: why, News: news, Opens: now, Ends: now + lasts, From: px, To: px, Gain: -costs}
+		x.Now = append(x.Now, f)
+		b.note(store.Info, who, "news", fmt.Sprintf("Forecast: %s within %d hours, from $%.2f. %s", f.Says(), lasts/hour, px, why))
 		b.save()
 		return nil
 	})
 	return f, err
 }
 
-// removes makes the rule's forecast when an exchange removes Monero.
+// removes makes the rule's forecast when an exchange itself says that it removes Monero.
 func (b *Bot) removes(now int64, n store.News) {
 	x := &b.mem.Forecasts
-	if n.Tier != Official || n.Kind != Delisting || n.Weight < Critical || now-n.Time > ruleLate || b.blocked[n.ID] ||
-		slices.ContainsFunc(x.Now, func(f Forecast) bool { return f.Who == Rule }) {
+	if !n.Removal || now-n.Time > ruleLate || b.blocked[n.ID] || slices.ContainsFunc(x.Now, func(f Forecast) bool { return f.Who == Rule }) {
 		return
 	}
 	f := Forecast{Who: Rule, Side: -1, Why: subject(n), News: n.ID, Opens: max(n.Time+ruleWaits, now+ruleSees)}
-	f.Ends = f.Opens + ruleLasts
+	f.Ends = f.Opens + lasts
 	x.Now = append(x.Now, f)
-	b.note(store.Notice, f.by(), "news", fmt.Sprintf("Forecast: %s after such a notice. It counts from %s on, for %d hours. %s", f.Says(), clock(f.Opens), ruleLasts/hour, f.Why))
+	b.note(store.Notice, f.by(), "news", fmt.Sprintf("Forecast: %s after such a notice. It counts from %s on, for %d hours. %s", f.Says(), clock(f.Opens), lasts/hour, f.Why))
 }
 
 // foresee begins, scores and ends the forecasts. Without a price it waits.
@@ -194,7 +207,7 @@ func (b *Bot) foresee(now int64) {
 			b.note(store.Info, f.by(), "news", fmt.Sprintf("The forecast that %s counts from now on, from $%.2f.", f.Says(), px))
 		}
 		if f.From != 0 {
-			f.To, f.Gain = px, float64(f.Side)*(px/f.From-1)-costs
+			f.To, f.Gain = px, float64(f.Side)*(px/f.From-1)+f.Paid-costs
 		}
 	}
 	x.Now = slices.DeleteFunc(x.Now, func(f Forecast) bool {
@@ -215,6 +228,15 @@ func (b *Bot) foresee(now int64) {
 	})
 	if len(x.Now) != was {
 		b.save()
+	}
+}
+
+// charge adds a minute of funding, which long positions pay to short ones.
+func (b *Bot) charge() {
+	for i := range b.mem.Forecasts.Now {
+		if f := &b.mem.Forecasts.Now[i]; f.From != 0 {
+			f.Paid -= float64(f.Side) * b.e.Market.Ctx.Funding / 60
+		}
 	}
 }
 
@@ -253,4 +275,6 @@ func (b *Bot) forecasts() Forecasts {
 		Rule: x.Tally[Rule].record(), Agent: x.Tally[engine.Agent].record()}
 }
 
+// clock and stamp write a time in the zone of this computer.
 func clock(ms int64) string { return time.UnixMilli(ms).Format("15:04") }
+func stamp(ms int64) string { return time.UnixMilli(ms).Format("Jan 2 15:04") }
