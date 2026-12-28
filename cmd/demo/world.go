@@ -27,6 +27,7 @@ var scenes = []struct{ name, what string }{
 	{"alarm", "an alarm that waits for a person"},
 	{"agenthold", "the agent holds the bot back"},
 	{"newshold", "a news item holds the bot back"},
+	{"newsfall", "five hours after an exchange removed Monero"},
 	{"blind", "the bot has no connection to Hyperliquid"},
 	{"offline", "the page loses the bot after a few seconds"},
 	{"starting", "the bot still learns the market"},
@@ -70,6 +71,7 @@ type world struct {
 	fills   []store.Fill // oldest first
 	journal []store.Entry
 	news    []store.News
+	expects bot.Forecasts
 	history []store.Point
 	holds   []bot.Limit
 	needs   []bot.Need
@@ -87,6 +89,59 @@ type world struct {
 }
 
 const xmrPrice = 356.0
+
+// The notice in two of the scenes is so many minutes old.
+var noticed = map[string]int64{"newshold": 13, "newsfall": 325}
+
+// fall is what Monero did on 26 November 2026, so many minutes after KuCoin said that it
+// removes it, as a fraction.
+var fall = [][2]float64{{0, 0}, {30, 0.0046}, {60, 0.0065}, {90, -0.0065}, {120, -0.0271}, {180, -0.0544}, {300, -0.113}, {320, -0.1606}, {345, -0.148}, {600, -0.1602}}
+
+// wave is a smooth curve between random heights from -1 to 1, always the same for a seed.
+func wave(x float64, seed uint64) float64 {
+	height := func(i float64) float64 { return 2*rand.New(rand.NewPCG(uint64(int64(i)), seed)).Float64() - 1 }
+	i := math.Floor(x)
+	f := x - i
+	f = f * f * (3 - 2*f)
+	return height(i)*(1-f) + height(i+1)*f
+}
+
+// price is what Monero cost at a time.
+func (w *world) price(ms int64) float64 {
+	h := float64(ms-w.born.UnixMilli()) / float64(hour)
+	px := xmrPrice
+	for i, step := range []float64{31, 9, 2.7, 0.8, 0.25} { // hours
+		px *= 1 + []float64{0.024, 0.013, 0.006, 0.0028, 0.0013}[i]*wave(h/step, uint64(i))
+	}
+	at, ok := noticed[w.scene]
+	if !ok {
+		return px
+	}
+	since := h*60 + float64(at)
+	if w.scene == "newshold" { // it fell at once
+		return px * (1 - 0.0024*min(max(since, 0), 13))
+	}
+	for i := 1; i < len(fall); i++ {
+		if a, b := fall[i-1], fall[i]; since > a[0] {
+			px0 := a[1] + (b[1]-a[1])*min((since-a[0])/(b[0]-a[0]), 1)
+			if since <= b[0] {
+				return px * (1 + px0)
+			}
+		}
+	}
+	return px
+}
+
+// prices is what Monero cost in the last hours.
+func (w *world) prices(hours int) [][2]float64 {
+	now := time.Now().UnixMilli()
+	step := max(int64(hours)*hour/600, 5*minute)
+	out := [][2]float64{}
+	for t := max(now-int64(hours)*hour, now-17*day); t < now; t += step {
+		out = append(out, [2]float64{float64(t), round(w.price(t), 2)})
+	}
+	return out
+}
 
 func newWorld(scene string, now time.Time, every time.Duration) *world {
 	w := &world{scene: scene, born: now, every: every, rng: rand.New(rand.NewPCG(7, 11)), mode: bot.Paper,
@@ -116,6 +171,12 @@ func newWorld(scene string, now time.Time, every time.Duration) *world {
 		w.points1(ms, age)
 	}
 	w.stories(ms, age)
+	if age > day {
+		at := ms - 50*hour
+		w.expects = bot.Forecasts{Agent: bot.Record{N: 7, Right: 3, Mean: -0.0041}, Last: []bot.Forecast{{Who: engine.Agent, Side: -1, News: "n5",
+			Why: "A higher funding rate makes it dearer to be long.", Opens: at, Ends: at + 12*hour, From: w.price(at), To: w.price(at + 12*hour),
+			Gain: 1 - w.price(at+12*hour)/w.price(at) - 0.0015}}}
+	}
 
 	switch scene {
 	case "stopped":
@@ -134,12 +195,28 @@ func newWorld(scene string, now time.Time, every time.Duration) *world {
 		w.held = 25
 		w.note(ms-25*minute, store.Notice, "agent", "hold", "Buys no HXMR for 120 minutes: "+why)
 	case "newshold":
-		fell := -0.031
 		w.hold("news", bot.KindPause, ms-12*minute, ms+48*minute, "Binance: Binance will delist XMR on 2027-01-15", "binance-1")
 		w.news = append([]store.News{{ID: "binance-1", Time: ms - 13*minute, Seen: ms - 12*minute, Source: "Binance", Tier: 1,
 			Title: "Binance will delist XMR on 2027-01-15", URL: "https://www.binance.com/en/support/announcement", Kind: "delisting", Weight: 3,
-			Did: "Takes its orders down for 60 minutes.", Hour: &fell}}, w.news...)
-		w.note(ms-12*minute, store.Notice, "news", "news", "Binance will delist XMR on 2027-01-15 (Binance) Takes its orders down for 60 minutes.")
+			Did: "Takes its orders down for 60 minutes."}}, w.news...)
+		w.note(ms-12*minute, store.Notice, "news", "news", "Binance: Binance will delist XMR on 2027-01-15. Takes its orders down for 60 minutes.")
+		w.expects.Now = append(w.expects.Now, bot.Forecast{Who: bot.Rule, Side: -1, Why: "Binance: Binance will delist XMR on 2027-01-15", News: "binance-1",
+			Opens: ms + 17*minute, Ends: ms + day + 17*minute})
+	case "newsfall":
+		at := ms - noticed[scene]*minute
+		title := "KuCoin Will Delist Monero (XMR) on 2026-11-30"
+		w.news = append([]store.News{{ID: "kucoin-1", Time: at, Seen: at + minute, Source: "KuCoin", Tier: 1, Title: title,
+			URL: "https://www.kucoin.com/announcement/en-kucoin-will-delist-xmr-on-2026-11-30", Kind: "delisting", Weight: 3,
+			Did: "Takes its orders down for 60 minutes.", Verdict: bot.Real, Note: "KuCoin says it on its own site."}}, w.news...)
+		slices.SortFunc(w.news, func(a, b store.News) int { return int(b.Time - a.Time) })
+		w.note(at+minute, store.Notice, "news", "news", "KuCoin: "+title+". Takes its orders down for 60 minutes.")
+		w.note(at+minute, store.Notice, "news", "news", "Forecast: Monero falls after such a notice. It counts from "+time.UnixMilli(at+30*minute).Format("15:04")+" on, for 24 hours. KuCoin: "+title)
+		w.expects.Now = append(w.expects.Now, bot.Forecast{Who: bot.Rule, Side: -1, Why: "KuCoin: " + title, News: "kucoin-1",
+			Opens: at + 30*minute, Ends: at + 30*minute + day, From: w.price(at + 30*minute)})
+	case "live":
+		w.expects.Now = append(w.expects.Now, bot.Forecast{Who: engine.Agent, Side: 1, News: "n3",
+			Why:   "The Monero release fixes the wallet bug that kept two exchanges from opening deposits. Neither has said so yet.",
+			Opens: ms - 2*hour, Ends: ms + 22*hour, From: w.price(ms - 2*hour)})
 	case "keyends":
 		w.needs = append(w.needs, bot.Need{Kind: "key", Text: "The key that lets the bot trade ends in 6 days. Approve a new one on the dashboard."})
 	case "deadkey":
@@ -180,7 +257,7 @@ func (w *world) live(ms, age int64) {
 		p := total*f + bump
 		alone := p - w.worth*math.Max(0, (f-0.55)/0.45)
 		w.history = append(w.history, store.Point{Time: ms - age + int64(f*float64(age)), Mode: w.mode, Profit: p, Alone: alone,
-			XMR: xmrPrice + 6*math.Sin(f*9), Premium: 34 + 8*math.Sin(f*23), Held: w.hxmr * xmrPrice})
+			XMR: xmrPrice, Premium: 34 + 8*math.Sin(f*23), Held: w.hxmr * xmrPrice})
 	}
 	w.note(ms-age*5/8, store.Info, "bot", "ladder", "Orders now stand 3.5 swings from the fair price. On paper that pays 71 bps of the budget a day.")
 	w.note(ms-age/3, store.Info, "you", "setting", "Changed the attention to news from guard to balanced.")
@@ -200,12 +277,12 @@ func (w *world) points1(ms, age int64) {
 
 // trade is one HXMR fill and the hedge for it.
 func (w *world) trade(at int64, scale float64) {
-	side := core.Buy
-	if w.hxmr*xmrPrice > 250*scale || w.hxmr > 0.05 && w.rng.IntN(2) == 0 {
+	side, fair := core.Buy, w.price(at)
+	if w.hxmr*fair > 250*scale || w.hxmr > 0.05 && w.rng.IntN(2) == 0 {
 		side = core.Sell
 	}
 	usd := 25 + w.rng.Float64()*125*scale
-	px := xmrPrice*(1+(34-side.F()*(36+w.rng.Float64()*25))/1e4) + w.rng.Float64()
+	px := fair*(1+(34-side.F()*(36+w.rng.Float64()*25))/1e4) + w.rng.Float64()
 	sz := round(usd/px, 5)
 	if side == core.Sell {
 		sz = math.Min(sz, w.hxmr)
@@ -232,26 +309,20 @@ func (w *world) profitTail(ms int64, by float64) {
 }
 
 func (w *world) stories(ms, age int64) {
-	// moves is what Monero did an hour and a day after the item, in percent.
-	add := func(ago int64, moves [2]float64, source string, tier int, title, url, kind string, weight int, did, verdict, note string) {
+	add := func(ago int64, source string, tier int, title, url, kind string, weight int, did, verdict, note string) {
 		if ago > age && age > hour {
 			return
 		}
-		n := store.News{ID: fmt.Sprintf("n%d", len(w.news)+1), Time: ms - ago, Seen: ms - ago + 40_000, Source: source, Tier: tier,
-			Title: title, URL: url, Kind: kind, Weight: weight, Did: did, Verdict: verdict, Note: note}
-		first, later := moves[0]/100, moves[1]/100
-		if n.Hour = &first; ago > hour {
-			n.Day = &later
-		}
-		w.news = append(w.news, n)
+		w.news = append(w.news, store.News{ID: fmt.Sprintf("n%d", len(w.news)+1), Time: ms - ago, Seen: ms - ago + 40_000, Source: source, Tier: tier,
+			Title: title, URL: url, Kind: kind, Weight: weight, Did: did, Verdict: verdict, Note: note})
 	}
-	add(34*minute, [2]float64{-0.1, 0}, "monero.town", 3, "Is anyone else seeing slow confirmations tonight?", "https://monero.town/post/1", "", 0, "", "", "")
-	add(3*hour, [2]float64{0.4, 0.7}, "CoinDesk", 2, "Monero climbs as traders weigh exchange rules in Europe", "https://www.coindesk.com/", "", 0, "", "", "")
-	add(7*hour, [2]float64{0.2, 0.9}, "Monero", 1, "Monero v0.18.5.0 'Fluorine Fermi' released", "https://github.com/monero-project/monero/releases", "release", 1, "", "", "")
-	add(26*hour, [2]float64{-0.6, 0.3}, "Kraken", 1, "Kraken pauses XMR deposits for a wallet upgrade", "https://status.kraken.com/", "deposits_closed", 2,
+	add(34*minute, "monero.town", 3, "Is anyone else seeing slow confirmations tonight?", "https://monero.town/post/1", "", 0, "", "", "")
+	add(3*hour, "CoinDesk", 2, "Monero climbs as traders weigh exchange rules in Europe", "https://www.coindesk.com/", "", 0, "", "", "")
+	add(7*hour, "Monero", 1, "Monero v0.18.5.0 'Fluorine Fermi' released", "https://github.com/monero-project/monero/releases", "release", 1, "", "", "")
+	add(26*hour, "Kraken", 1, "Kraken pauses XMR deposits for a wallet upgrade", "https://status.kraken.com/", "deposits_closed", 2,
 		"Buys no HXMR for 120 minutes.", bot.Harmless, "Routine, and announced the week before.")
-	add(52*hour, [2]float64{0, -1.2}, "The Block", 2, "Hyperliquid validators vote on a change to funding rates", "https://www.theblock.co/", "hyperliquid_trouble", 1, "", "", "")
-	add(90*hour, [2]float64{-0.9, 0.5}, "Google News", 3, "Monero 'exploit' claim spreads without a source", "https://news.google.com/", "chain_bug", 2, "", bot.Unsure, "No primary source found.")
+	add(52*hour, "The Block", 2, "Hyperliquid validators vote on a change to funding rates", "https://www.theblock.co/", "hyperliquid_trouble", 1, "", "", "")
+	add(90*hour, "Google News", 3, "Monero 'exploit' claim spreads without a source", "https://news.google.com/", "chain_bug", 2, "", bot.Unsure, "No primary source found.")
 }
 
 func (w *world) note(at int64, level store.Level, who, kind, text string) {
@@ -310,7 +381,7 @@ func (w *world) strictest() string {
 func (w *world) state(now time.Time) *bot.State {
 	ms := now.UnixMilli()
 	t := float64(ms%3_600_000) / 1000
-	xmr := xmrPrice + 0.5*math.Sin(t/17) + 0.2*math.Sin(t/3.1)
+	xmr := w.price(ms) + 0.3*math.Sin(t/17) + 0.1*math.Sin(t/3.1)
 	usual := 33.8
 	premium := usual - 9 + 5*math.Sin(t/29)
 	worth, fair := xmr*(1+premium/1e4), xmr*(1+usual/1e4)
@@ -362,6 +433,7 @@ func (w *world) state(now time.Time) *bot.State {
 	w.quotes(s, fair, budget)
 	s.Ladder = w.ladder()
 	s.Helpers = bot.Helpers{Since: w.since, With: profit, Alone: profit - w.worth, Worth: w.worth}
+	s.Forecasts = w.forecasts(ms)
 	s.Agent = bot.AgentUse{Name: w.agent, Seen: w.seen, Calls: w.calls, Held: w.held, HeldMax: 480, Wakes: w.harness,
 		Can: []bot.Harness{{ID: "claude", Name: "Claude Code"}, {ID: "codex", Name: "Codex"}}}
 	if w.scene == "fresh" {
@@ -369,6 +441,19 @@ func (w *world) state(now time.Time) *bot.State {
 	}
 	s.Phase, s.Headline = w.describe(s)
 	return s
+}
+
+// forecasts brings what the rule and the agent expect up to now.
+func (w *world) forecasts(ms int64) bot.Forecasts {
+	x := bot.Forecasts{Now: []bot.Forecast{}, Last: append([]bot.Forecast{}, w.expects.Last...), Rule: w.expects.Rule, Agent: w.expects.Agent}
+	for _, f := range w.expects.Now {
+		if f.From != 0 {
+			f.To = w.price(ms)
+			f.Gain = float64(f.Side)*(f.To/f.From-1) - 0.0015
+		}
+		x.Now = append(x.Now, f)
+	}
+	return x
 }
 
 // quotes places our orders the way the strategy would, roughly.
@@ -490,12 +575,20 @@ func (w *world) entries(after int64, level, n int) []store.Entry {
 }
 
 func (w *world) newsSince(hours, weight, n int) []store.News {
-	since := time.Now().UnixMilli() - int64(hours)*hour
+	now := time.Now().UnixMilli()
 	out := []store.News{}
 	for _, x := range w.news {
-		if x.Seen >= since && x.Weight >= weight && len(out) < n {
-			out = append(out, x)
+		if x.Seen < now-int64(hours)*hour || x.Weight < weight || len(out) == n {
+			continue
 		}
+		move := func(after int64) *float64 {
+			m := w.price(min(x.Time+after, now))/w.price(x.Time) - 1
+			return &m
+		}
+		if x.Hour = move(hour); now-x.Time > hour {
+			x.Day = move(day)
+		}
+		out = append(out, x)
 	}
 	return out
 }
@@ -665,7 +758,7 @@ func (w *world) goPaper(sure bool) error {
 	if w.mode != bot.Live {
 		return errors.New("the bot trades on paper already")
 	}
-	switch usd := w.hxmr * xmrPrice; {
+	switch usd := w.hxmr * w.price(time.Now().UnixMilli()); {
 	case usd <= core.MinOrderUSD:
 	case w.dead() && !sure:
 		return &bot.Confirm{What: "leaving the account as it is", Text: fmt.Sprintf("The account still has %.2f HXMR, a perp position of %+.2f XMR. "+

@@ -1,8 +1,8 @@
 // Profit over time, with the paper twin that no agent and no news steer.
 import { $, h, svg, changed } from "./dom.js";
 import { get } from "./api.js";
-import { signed, clock, date, when } from "./format.js";
-import { ticks, tooltip, table, tableView } from "./chart.js";
+import { signed, when } from "./format.js";
+import { ticks, axes, tooltip, table, tableView } from "./chart.js";
 
 const HEIGHT = 240;
 
@@ -69,7 +69,6 @@ export function history() {
     const room = (high - low) * 0.08;
     [low, high] = [low === 0 ? 0 : low - room, high === 0 ? 0 : high + room];
     const marks = ticks(low, high, 4);
-    const step = marks[1] - marks[0];
 
     const left = 56;
     const right = 8;
@@ -81,21 +80,11 @@ export function history() {
     const y = (v) => top + ((high - v) / (high - low)) * (HEIGHT - top - bottom);
     const path = (key) => points.map((p, i) => `${i ? "L" : "M"}${x(p.time).toFixed(1)} ${y(p[key]).toFixed(1)}`).join("");
 
-    const long = t1 - t0 > 2 * 86400000;
-    const times = stamps(t0, t1, Math.max(2, Math.min(6, Math.floor(width / 130))));
     const last = points.at(-1);
     const cross = svg("g", { class: "cross", visibility: "hidden" },
       svg("line", { y1: top, y2: HEIGHT - bottom }), svg("circle", { class: "twin", r: 4 }), svg("circle", { class: "own", r: 4 }));
     const chart = svg("svg", { width, height: HEIGHT, role: "img", tabindex: 0, "aria-label": `Profit from ${when(t0)} to ${when(t1)}, ending at ${signed(last.profit)}. Use the arrow keys to read it.` },
-      marks.map((v) => [
-        svg("line", { class: v === 0 ? "zero" : "grid", x1: left, x2: width - right, y1: y(v), y2: y(v) }),
-        svg("text", { class: "tick", x: left - 8, y: y(v) + 4, "text-anchor": "end" }, axis(v, step)),
-      ]),
-      times.map((t) => {
-        // A label near an end of the axis stays inside it.
-        const anchor = x(t) < left + 24 ? "start" : x(t) > width - right - 24 ? "end" : "middle";
-        return svg("text", { class: "tick", x: x(t), y: HEIGHT - 6, "text-anchor": anchor }, long ? date(t) : clock(t));
-      }),
+      axes({ marks, x, y, t0, t1, left, right, width, height: HEIGHT }),
       twin && svg("path", { class: "twin", d: path("alone") }),
       svg("path", { class: "own", d: path("profit") }),
       svg("circle", { class: "own end", cx: x(last.time), cy: y(last.profit), r: 4 }),
@@ -181,21 +170,4 @@ export function history() {
     book = key;
     load().catch(() => {});
   };
-}
-
-// Where the time axis is named. Over several days that is at midnights, so that no
-// date comes twice.
-function stamps(t0, t1, most) {
-  if (t1 - t0 <= 2 * 86400000) return Array.from({ length: most }, (_, i) => t0 + ((t1 - t0) * i) / (most - 1));
-  const midnights = [];
-  const day = new Date(t0);
-  for (day.setHours(24, 0, 0, 0); day.getTime() <= t1; day.setDate(day.getDate() + 1)) midnights.push(day.getTime());
-  const every = Math.ceil(midnights.length / most);
-  return midnights.filter((_, i) => i % every === 0);
-}
-
-function axis(v, step) {
-  if (v === 0) return "$0";
-  const digits = step < 1 ? 2 : Number.isInteger(step) ? 0 : 1;
-  return (v < 0 ? "\u2212$" : "$") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }

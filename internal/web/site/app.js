@@ -8,6 +8,7 @@ import { sheet } from "./sheet.js";
 import { history } from "./history.js";
 import { book } from "./book.js";
 import { balance } from "./balance.js";
+import { news } from "./news.js";
 import { settings } from "./settings.js";
 import { holds } from "./holds.js";
 import { ladder } from "./ladder.js";
@@ -22,7 +23,7 @@ let again; // the timer for the next try
 let retry = 1000;
 
 const live = golive(() => state);
-const parts = [hero(live), power(), sheet(), history(), book(), balance(), settings(live), holds(live), ladder(), record()];
+const parts = [hero(live), power(), sheet(), history(), book(), balance(), news(), settings(live), holds(live), ladder(), record()];
 
 function show(next) {
   state = next;

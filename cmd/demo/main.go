@@ -135,6 +135,7 @@ func (d *demo) handler(site string) http.Handler {
 	get("/api/news", func(w *world, r *http.Request) any {
 		return w.newsSince(number(r, "hours", 48), number(r, "weight", 0), number(r, "n", 100))
 	})
+	get("/api/prices", func(w *world, r *http.Request) any { return w.prices(number(r, "hours", 48)) })
 	get("/api/history", func(w *world, r *http.Request) any { return w.points(r.URL.Query().Get("range")) })
 
 	mux.HandleFunc("GET /api/stream", d.stream)

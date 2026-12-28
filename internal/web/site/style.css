@@ -309,6 +309,29 @@ th:last-child, td:last-child { padding-right: 0; }
 .meter.bad .meter-fill { background: var(--bad); }
 .worst { margin: 20px 0 0; font-family: var(--display); font-size: 1.125rem; font-weight: 600; line-height: 1.35; }
 
+/* The news */
+
+.segs { display: flex; flex-wrap: wrap; gap: 8px; }
+.mark-box { display: inline-grid; place-items: center; width: 15px; height: 15px; margin-right: 6px; vertical-align: middle; }
+.mark { width: 9px; height: 9px; border: 1.5px solid var(--ink-2); border-radius: 50%; background: var(--surface); }
+.mark.w0 { width: 7px; height: 7px; border-color: var(--ink-3); }
+.mark.w2 { width: 12px; height: 12px; border-color: var(--paper); background: var(--warn); }
+.mark.w3 { width: 15px; height: 15px; border-color: var(--paper); background: var(--bad); }
+circle.mark { fill: var(--surface); stroke: var(--ink-2); stroke-width: 1.5; }
+circle.mark.w0 { stroke: var(--ink-3); }
+circle.mark.w2 { fill: var(--warn); stroke: var(--paper); stroke-width: 2; }
+circle.mark.w3 { fill: var(--bad); stroke: var(--paper); stroke-width: 2; }
+circle.mark.on { stroke: var(--ink); stroke-width: 2.5; }
+#news-chart .legend > span { gap: 0; }
+#news-chart .tip p:nth-child(2) { white-space: normal; }
+.forecasts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 64px; margin: 4px 0 28px; }
+.forecasts .limits li { padding: 0 0 16px; }
+.forecasts .limits li + li { padding-top: 16px; }
+.gain { flex: none; text-align: right; }
+.gain strong { display: block; font-family: var(--display); font-size: 1.75rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+#forecast-note { margin-top: 10px; }
+.move { display: block; white-space: nowrap; }
+
 /* Settings */
 
 .settings { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr) minmax(0, 5fr); gap: 28px 32px; align-items: start; }
@@ -387,7 +410,7 @@ th:last-child, td:last-child { padding-right: 0; }
 .records.journal td:nth-child(2) { color: var(--ink-2); width: 5em; }
 .records.journal td:last-child { width: 100%; white-space: pre-line; overflow-wrap: anywhere; }
 .records.trades td:nth-child(n+3), .records.trades th:nth-child(n+3) { text-align: right; }
-.records.news td:nth-child(3) { min-width: 220px; overflow-wrap: anywhere; }
+.records.news td:first-child { width: 48%; color: inherit; white-space: normal; overflow-wrap: anywhere; }
 .tag { display: inline-block; margin-right: 8px; padding: 0 8px; border-radius: 6px; background: var(--sunken); color: var(--ink-2); font-size: 0.75rem; font-weight: 650; white-space: nowrap; }
 .records .side + .tag, .records td .tag:last-child { margin-right: 0; }
 .side + .tag { margin-left: 8px; }
@@ -486,7 +509,7 @@ dialog .buttons.start { justify-content: flex-start; margin: 12px 0; }
   .headline { min-height: 0; }
   .pair { grid-template-columns: minmax(0, 1fr); }
   .settings { grid-template-columns: minmax(0, 1fr); }
-  .agent { grid-template-columns: minmax(0, 1fr); }
+  .agent, .forecasts { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 720px) {
@@ -500,9 +523,10 @@ dialog .buttons.start { justify-content: flex-start; margin: 12px 0; }
   .records.journal td:nth-child(2) { width: auto; color: var(--ink-3); }
   .records.trades td, .records.news td { display: flex; justify-content: space-between; gap: 16px; text-align: right; }
   .records.trades td::before, .records.news td::before { content: attr(data-label); color: var(--ink-3); text-align: left; flex: none; }
-  .records.news td:nth-child(3) { display: block; min-width: 0; text-align: left; margin: 4px 0; font-weight: 550; }
-  .records.news td:nth-child(3)::before { content: none; }
-  .records.news td:empty { display: none; }
+  .records.news td:first-child { display: block; width: auto; margin-bottom: 4px; text-align: left; font-weight: 550; }
+  .records.news td:first-child::before { content: none; }
+  .records.news td:first-child .sub { display: block; margin: 0; font-weight: 400; }
+  .records.news td:has(> span:empty) { display: none; }
   .records .sub { display: inline; margin-left: 6px; }
 }
 
@@ -517,6 +541,7 @@ dialog .buttons.start { justify-content: flex-start; margin: 12px 0; }
   .need { grid-template-columns: auto 1fr; }
   .need .btn { grid-column: 2; justify-self: start; margin-top: 8px; }
   .limits li { flex-direction: column; align-items: flex-start; }
+  .gain { text-align: left; }
   .parts li, .total { grid-template-columns: minmax(84px, 1fr) 6.2em minmax(0, 1fr); gap: 0 10px; }
   .ladder { gap: 2px; }
   .rung-bar { width: 18px; margin-left: -9px; }

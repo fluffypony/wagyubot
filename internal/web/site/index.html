@@ -93,6 +93,40 @@
     </section>
   </div>
 
+  <section aria-labelledby="h-news">
+    <div class="head">
+      <h2 id="h-news">News</h2>
+      <div class="segs">
+        <fieldset class="seg" id="news-level">
+          <legend class="sr">Which news</legend>
+          <label><input type="radio" name="news-level" value="1" checked><span>Important</span></label>
+          <label><input type="radio" name="news-level" value="0"><span>All</span></label>
+        </fieldset>
+        <fieldset class="seg" id="news-span">
+          <legend class="sr">Time span</legend>
+          <label><input type="radio" name="news-span" value="day"><span>Day</span></label>
+          <label><input type="radio" name="news-span" value="week" checked><span>Week</span></label>
+          <label><input type="radio" name="news-span" value="month"><span>Month</span></label>
+        </fieldset>
+      </div>
+    </div>
+    <p class="lead">Each dot is a news item, on the price that Monero had at that moment.</p>
+    <div id="news-chart"></div>
+    <div class="forecasts">
+      <div>
+        <h3>Forecast</h3>
+        <div id="forecasts"></div>
+      </div>
+      <div>
+        <h3>What forecasts were worth</h3>
+        <dl id="forecasters" class="rows"></dl>
+        <p id="forecast-note" class="quiet"></p>
+      </div>
+    </div>
+    <div id="news-list"></div>
+    <button type="button" class="btn more" id="news-more" hidden>Show more</button>
+  </section>
+
   <section id="settings" aria-labelledby="h-settings">
     <div class="head"><h2 id="h-settings">Settings</h2></div>
     <form id="controls" novalidate>
@@ -112,7 +146,7 @@
           <p class="quiet">At the day limit it stops buying. At the total limit it stops buying too, and after half an hour there it sells its HXMR and stops.</p>
         </fieldset>
         <fieldset>
-          <legend class="field-title">Attention to news</legend>
+          <legend class="field-title">Reaction to news</legend>
           <div id="news" class="choices"></div>
           <p class="quiet">News can only make the bot more careful, and only for a limited time.</p>
         </fieldset>
@@ -157,7 +191,6 @@
       <div class="tabs" role="tablist" aria-label="Record">
         <button type="button" role="tab" id="tab-journal" aria-controls="record" aria-selected="true">Journal</button>
         <button type="button" role="tab" id="tab-trades" aria-controls="record" aria-selected="false" tabindex="-1">Trades</button>
-        <button type="button" role="tab" id="tab-news" aria-controls="record" aria-selected="false" tabindex="-1">News</button>
       </div>
     </div>
     <fieldset class="seg" id="filter">

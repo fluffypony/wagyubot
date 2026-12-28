@@ -1,0 +1,221 @@
+// The news on the price of Monero, and what the rule and the agent expect of it.
+import { $, h, svg, changed, text } from "./dom.js";
+import { get } from "./api.js";
+import { money, change, when } from "./format.js";
+import { ticks, axes, tooltip } from "./chart.js";
+
+const HEIGHT = 220;
+const HOURS = { day: 24, week: 168, month: 720 };
+const WEIGHTS = ["Noise", "Worth knowing", "Serious", "Critical"];
+const TIERS = ["", "official", "press", "rumour"];
+const HOUR = 3600e3;
+
+// What Monero did an hour and a day after an item, or has done so far.
+const moves = (n, now) => [[n.hour, HOUR, "in 1 h"], [n.day, 24 * HOUR, "in 24 h"]].filter(([move]) => move !== undefined)
+  .map(([move, after, name]) => [change(move), now - n.time < after ? "so far" : name]);
+
+const mark = (weight) => h("span", { class: "mark-box" }, h("span", { class: `mark w${weight}` }));
+
+export function news() {
+  const host = $("news-chart");
+  const list = $("news-list");
+  const more = $("news-more");
+  const plot = h("div", { class: "plot" });
+  const legend = h("p", { class: "legend" });
+  host.append(plot, legend);
+  const tip = tooltip(plot);
+
+  let span = "week";
+  let level = 1;
+  let rows = 6; // how many the list shows
+  let items = [];
+  let prices = [];
+  let last; // the newest state
+  let asked = 0;
+  let loaded = "";
+  let hovered = false; // a pointer is on the chart
+
+  async function load() {
+    asked = Date.now();
+    const want = `${span} ${level}`;
+    const [n, p] = await Promise.all([get(`/api/news?hours=${HOURS[span]}&weight=${level}&n=300`), get(`/api/prices?hours=${HOURS[span]}`)]);
+    if (want !== `${span} ${level}`) return;
+    [items, prices, loaded] = [n, p, want];
+    fill();
+    if (!hovered) draw();
+  }
+
+  function fill() {
+    // A link that somebody is on stays theirs when the list is built again.
+    const on = list.contains(document.activeElement) && document.activeElement.getAttribute("href");
+    more.hidden = items.length <= rows;
+    const { now, last: over } = last.forecasts;
+    if (!changed("news", [items.slice(0, rows), now.length, over.length, last.controls.news])) return;
+    if (!items.length) {
+      const none = `No ${level ? "important " : ""}news in the last ${span === "day" ? "24 hours" : HOURS[span] / 24 + " days"}.`;
+      list.replaceChildren(h("p", { class: "empty" }, last.controls.news === "off" ? "Reaction to news is off, so the bot reads none." : none));
+      return;
+    }
+    const head = ["News", "Monero since", "The bot", "The agent"];
+    list.replaceChildren(h("table", { class: "records news", role: "table" },
+      h("thead", { role: "rowgroup" }, h("tr", { role: "row" }, head.map((t) => h("th", { scope: "col", role: "columnheader" }, t)))),
+      h("tbody", { role: "rowgroup" }, items.slice(0, rows).map((n) => {
+        const expected = [...now, ...over].filter((f) => f.news === n.id).map((f) => [f.who, `Expects Monero to ${f.side > 0 ? "rise" : "fall"}`]);
+        const by = (who) => expected.filter(([w]) => w === who).map(([, words]) => h("span", { class: "sub" }, words));
+        return h("tr", { role: "row" }, [
+          [/^https:\/\//.test(n.url) ? h("a", { href: n.url, target: "_blank", rel: "noopener noreferrer" }, n.title) : n.title,
+            h("span", { class: "sub" }, mark(n.weight), `${WEIGHTS[n.weight]} · ${n.source}, ${TIERS[n.tier]} · ${when(n.time)}`)],
+          h("span", null, moves(n, last.time).map(([move, name]) => h("span", { class: "move" }, h("strong", null, move), ` ${name}`))),
+          h("span", null, n.did, by("rule")),
+          h("span", null, n.verdict && n.verdict[0].toUpperCase() + n.verdict.slice(1), n.note && h("span", { class: "sub" }, n.note), by("agent")),
+        ].map((c, i) => h("td", { role: "cell", "data-label": head[i] }, c)));
+      }))));
+    if (on) list.querySelector(`a[href="${CSS.escape(on)}"]`)?.focus({ preventScroll: true });
+  }
+
+  function draw() {
+    const width = host.clientWidth;
+    const focused = plot.contains(document.activeElement);
+    tip.hide();
+    plot.querySelector("svg")?.remove();
+    hovered = false;
+    host.hidden = prices.length < 2;
+    if (host.hidden || !width) return;
+    const points = last.market.xmr ? [...prices, [last.time, last.market.xmr]] : prices;
+    const [t0, t1] = [points[0][0], points.at(-1)[0]];
+    const all = points.map((p) => p[1]);
+    const room = Math.max((Math.max(...all) - Math.min(...all)) * 0.1, all[0] * 0.002);
+    const [low, high] = [Math.min(...all) - room, Math.max(...all) + room];
+    const [left, right, top, bottom] = [56, 8, 10, 26];
+    const x = (t) => left + ((t - t0) / (t1 - t0)) * (width - left - right);
+    const y = (v) => top + ((high - v) / (high - low)) * (HEIGHT - top - bottom);
+    const nearest = (t) => points.reduce((best, p) => (Math.abs(p[0] - t) < Math.abs(best[0] - t) ? p : best));
+
+    const { now, last: over } = last.forecasts;
+    const spans = [...over, ...now].filter((f) => f.from && f.ends > t0);
+    const bands = spans.map((f) => {
+      const from = x(Math.max(f.opens, t0));
+      const wide = x(Math.min(f.ends, t1)) - from;
+      return svg("g", { class: f.side > 0 ? "buy" : "sell" },
+        svg("rect", { class: "fill", x: from, y: top, width: Math.max(wide, 1), height: HEIGHT - top - bottom }),
+        // where the line is not, when it goes as expected
+        wide > 110 && svg("text", { x: from + 8, y: f.side > 0 ? top + 16 : HEIGHT - bottom - 8 }, expects(f)));
+    });
+    // The most serious ones lie on top.
+    const marks = items.filter((n) => n.time >= t0).sort((a, b) => a.time - b.time);
+    const dots = new Map(marks.map((n) => [n, svg("circle", { class: `mark w${n.weight}`, cx: x(n.time), cy: y(nearest(n.time)[1]), r: [3.5, 4.5, 6, 7.5][n.weight] })]));
+    const cross = svg("g", { class: "cross", visibility: "hidden" }, svg("line", { y1: top, y2: HEIGHT - bottom }), svg("circle", { class: "own", r: 4 }));
+    const chart = svg("svg", { width, height: HEIGHT, role: "img", tabindex: 0,
+      "aria-label": `The price of Monero from ${when(t0)} to ${when(t1)}, now ${money(all.at(-1))}, with ${marks.length} news items. Use the arrow keys to go from one to the next.` },
+      bands,
+      axes({ marks: ticks(low, high, 3), x, y, t0, t1, left, right, width, height: HEIGHT }),
+      svg("path", { class: "own", d: points.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)} ${y(p[1]).toFixed(1)}`).join("") }),
+      cross,
+      [...dots].sort(([a], [b]) => a.weight - b.weight).map(([, dot]) => dot));
+    plot.append(chart);
+    const kinds = [3, 2, 1, 0].filter((w) => marks.some((n) => n.weight === w));
+    legend.replaceChildren(...kinds.map((w) => h("span", null, mark(w), WEIGHTS[w])));
+
+    let at = marks.length; // the item that is being read
+    function off() {
+      cross.setAttribute("visibility", "hidden");
+      for (const dot of dots.values()) dot.classList.remove("on");
+      tip.hide();
+    }
+    function item(i) {
+      off();
+      at = Math.max(0, Math.min(marks.length - 1, i));
+      const n = marks[at];
+      dots.get(n).classList.add("on");
+      tip.show(x(n.time), top, `${when(n.time)} · ${n.source}`, [[n.title, ""], ...moves(n, last.time)]);
+    }
+    function price(t) {
+      off();
+      const p = nearest(t);
+      const [line, dot] = cross.children;
+      for (const end of ["x1", "x2"]) line.setAttribute(end, x(p[0]));
+      dot.setAttribute("cx", x(p[0]));
+      dot.setAttribute("cy", y(p[1]));
+      cross.setAttribute("visibility", "visible");
+      tip.show(x(p[0]), top, when(p[0]), [[money(p[1]), "a Monero"], ...spans.filter((f) => f.opens <= p[0] && p[0] <= f.ends).map((f) => [expects(f), f.who === "rule" ? "by the rule" : "by the agent"])]);
+    }
+    function read(e) {
+      hovered = true;
+      const near = marks.map((n, i) => [Math.hypot(x(n.time) - e.offsetX, (y(nearest(n.time)[1]) - e.offsetY) / 3), i]).sort((a, b) => a[0] - b[0])[0];
+      if (near && near[0] < 14) item(near[1]);
+      else price(t0 + ((e.offsetX - left) / (width - left - right)) * (t1 - t0));
+    }
+    chart.addEventListener("pointermove", read);
+    chart.addEventListener("pointerdown", read);
+    chart.addEventListener("pointerleave", () => {
+      off();
+      draw(); // what came in the meantime
+    });
+    chart.addEventListener("blur", off);
+    chart.addEventListener("keydown", (e) => {
+      const way = { ArrowLeft: -1, ArrowRight: 1, Home: -marks.length, End: marks.length }[e.key];
+      if (!way || !marks.length) return;
+      e.preventDefault();
+      item(at + way);
+    });
+    if (focused) chart.focus({ preventScroll: true });
+  }
+
+  const reload = () => load().catch((error) => list.replaceChildren(h("p", { class: "empty" }, error.message)));
+  $("news-span").addEventListener("change", (e) => {
+    [span, rows, hovered] = [e.target.value, 6, false];
+    reload();
+  });
+  $("news-level").addEventListener("change", (e) => {
+    [level, rows, hovered] = [Number(e.target.value), 6, false];
+    reload();
+  });
+  more.addEventListener("click", () => {
+    rows += 12;
+    fill();
+  });
+  let width = 0;
+  new ResizeObserver(() => {
+    if (host.parentElement.clientWidth === width) return;
+    width = host.parentElement.clientWidth;
+    if (loaded) draw();
+  }).observe(host.parentElement);
+
+  let seen = "";
+  return (state) => {
+    // A forecast is about hours, so begin with the day when there is one.
+    if (!last && state.forecasts.now.length) {
+      span = "day";
+      $("news-span").querySelector("[value=day]").checked = true;
+    }
+    last = state;
+    forecasts(state);
+    // News arrive without a line in the journal, so look again now and then.
+    const key = `${state.latest} ${state.controls.news} ${state.market.ready}`;
+    if (key === seen && Date.now() - asked < 60000) return;
+    seen = key;
+    reload();
+  };
+}
+
+const expects = (f) => `Expected to ${f.side > 0 ? "rise" : "fall"}`;
+const MAKERS = { rule: "the bot's rule for removals", agent: "your AI agent" };
+
+function forecasts(state) {
+  const { now, rule, agent } = state.forecasts;
+  const shown = now.map((f) => [f.who, f.side, f.why, f.opens, f.ends, f.from, change(f.gain)]);
+  if (!changed("forecasts", [shown, rule, agent])) return;
+  $("forecasts").replaceChildren(now.length ? h("ul", { class: "limits" }, now.map((f) => {
+    const does = `Monero ${f.side > 0 ? "rises" : "falls"}`;
+    return h("li", null,
+      h("div", null,
+        h("h3", null, f.from ? `${does}, until ${when(f.ends)}` : `${does}, from ${when(f.opens)} on`),
+        h("p", null, f.why),
+        h("p", { class: "quiet" }, f.from ? `By ${MAKERS[f.who]}, since ${when(f.opens)} at ${money(f.from)}` : `By ${MAKERS[f.who]}, which waits because such falls begin late`)),
+      f.from ? h("p", { class: "gain" }, h("strong", null, change(f.gain)), h("span", { class: "quiet" }, "after costs")) : null);
+  })) : h("p", { class: "quiet" }, "None now. The bot makes one when an exchange removes Monero, and your AI agent can make its own."));
+  const worth = (r) => (r.n ? `${r.right} of ${r.n} right, ${change(r.mean)} each` : "None finished yet");
+  $("forecasters").replaceChildren(...[["An exchange removes Monero", rule], ["Your AI agent", agent]].map(([name, r]) => h("div", null, h("dt", null, name), h("dd", null, worth(r)))));
+  const known = [rule, agent].some((r) => r.skill);
+  text($("forecast-note"), rule.n || agent.n ? `Play money, after 0.15% for costs. ${known ? "More than luck when it says so for 20 forecasts or more." : "So few say little: any of this can be luck."}` : "Play money scores each one against the real price.");
+}
