@@ -35,8 +35,8 @@ func TestRiskierNamesAll(t *testing.T) {
 		{Budget: 900, Risk: "calm", News: "fast"}:   "",
 		{Budget: 2000, Risk: "calm", News: "fast"}:  "a larger budget",
 		{Budget: 2000, Risk: "bold", News: "fast"}:  "a larger budget and more risk",
-		{Budget: 2000, Risk: "bold", News: "guard"}: "a larger budget, more risk and less attention to news",
-		{Budget: 900, Risk: "steady", News: "off"}:  "more risk and less attention to news",
+		{Budget: 2000, Risk: "bold", News: "guard"}: "a larger budget, more risk and a weaker reaction to news",
+		{Budget: 900, Risk: "steady", News: "off"}:  "more risk and a weaker reaction to news",
 	} {
 		if got := c.Riskier(old); got != want {
 			t.Errorf("%+v: %q, want %q", c, got, want)

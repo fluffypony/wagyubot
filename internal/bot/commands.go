@@ -125,7 +125,7 @@ func changes(old, c engine.Controls) string {
 		s = append(s, "the risk from "+old.Risk+" to "+c.Risk)
 	}
 	if c.News != old.News {
-		s = append(s, "the attention to news from "+old.News+" to "+c.News)
+		s = append(s, "the reaction to news from "+old.News+" to "+c.News)
 	}
 	return "Changed " + strings.Join(s, " and ") + "."
 }

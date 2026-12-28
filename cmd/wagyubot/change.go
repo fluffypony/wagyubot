@@ -111,7 +111,7 @@ func (c *cli) setCmd(f *flag.FlagSet) func(context.Context, []string) error {
 				want.Risk = v
 			case "news":
 				if !slices.Contains(engine.NewsLevels, v) {
-					return usage("the attention to news must be off, guard, balanced or fast")
+					return usage("the reaction to news must be off, guard, balanced or fast")
 				}
 				want.News = v
 			default:

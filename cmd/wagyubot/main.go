@@ -84,7 +84,7 @@ func init() {
 
 		{name: "Change"},
 		{"set", "budget 2000 | risk calm | news balanced [--yes]", "Change the settings; several at once work.",
-			"budget  dollars that the bot may use\nrisk    calm, steady or bold\nnews    attention to news: off, guard, balanced or fast\n" +
+			"budget  dollars that the bot may use\nrisk    calm, steady or bold\nnews    reaction to news: off, guard, balanced or fast\n" +
 				"With real money, a change that allows more risk asks first. Without a terminal it needs --yes.", (*cli).setCmd},
 		{"stop", "[--sell] [--yes]", "Take the orders down. With --sell, also sell everything.",
 			"Without --sell the bot keeps the HXMR and its hedge, in balance, unless an alarm makes it sell them.", (*cli).stopCmd},

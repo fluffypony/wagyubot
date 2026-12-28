@@ -284,7 +284,7 @@ func settings(b *strings.Builder, st *bot.State) {
 	line(b, "%s. Only the user changes settings.", mode(st))
 	line(b, "Budget %s (from %s to %s).", usd(c.Budget), usd(engine.MinBudget), usd(engine.MaxBudget))
 	line(b, "Risk %s: at most %s of HXMR, loss limits %s in a day and %s in total.", c.Risk, usd(m.Cap), usd(m.DayLossMax), usd(m.TotalLossMax))
-	line(b, "Attention to news: %s (of off, guard, balanced, fast).", c.News)
+	line(b, "Reaction to news: %s (of off, guard, balanced, fast).", c.News)
 	wakes := "none"
 	if st.Agent.Wakes != "" {
 		wakes = st.Agent.Wakes

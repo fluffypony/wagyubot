@@ -59,7 +59,7 @@ func (c Controls) Riskier(old Controls) string {
 		more = append(more, "more risk")
 	}
 	if slices.Index(NewsLevels, c.News) < slices.Index(NewsLevels, old.News) {
-		more = append(more, "less attention to news")
+		more = append(more, "a weaker reaction to news")
 	}
 	if n := len(more); n > 1 {
 		return strings.Join(more[:n-1], ", ") + " and " + more[n-1]
