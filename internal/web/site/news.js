@@ -2,7 +2,7 @@
 import { $, h, svg, changed, text } from "./dom.js";
 import { get } from "./api.js";
 import { money, change, when } from "./format.js";
-import { ticks, axes, tooltip } from "./chart.js";
+import { ticks, axes, tooltip, textSize } from "./chart.js";
 
 const HEIGHT = 220;
 const HOURS = { day: 24, week: 168, month: 720 };
@@ -105,7 +105,7 @@ export function news() {
       return svg("g", { class: f.side > 0 ? "buy" : "sell" },
         svg("rect", { class: "fill", x: from, y: top, width: Math.max(wide, 1), height: HEIGHT - top - bottom }),
         // where the line is not, when it goes as expected
-        wide > 110 && svg("text", { class: "expects", x: from + 8, y: f.side > 0 ? top + 16 : HEIGHT - bottom - 8 }, expects(f)));
+        wide > 110 * textSize() && svg("text", { class: "expects", x: from + 8, y: f.side > 0 ? top + 16 : HEIGHT - bottom - 8 }, expects(f)));
     });
     // The most serious ones lie on top.
     const marks = items.filter((n) => n.time >= t0).sort((a, b) => a.time - b.time);
@@ -167,6 +167,7 @@ export function news() {
       if (!way || !marks.length) return;
       e.preventDefault();
       item(at + way);
+      tip.say();
     });
     if (focused) chart.focus({ preventScroll: true });
     const same = marks.findIndex((n) => n.id === place);

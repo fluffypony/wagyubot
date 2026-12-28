@@ -2,6 +2,9 @@
 import { h, svg } from "./dom.js";
 import { clock, date } from "./format.js";
 
+/** How much larger the user reads than usual. */
+export const textSize = () => parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
+
 /** Round values from low to high, about count of them. */
 export function ticks(low, high, count) {
   const raw = (high - low) / count;
@@ -16,7 +19,7 @@ export function ticks(low, high, count) {
 export function axes({ marks, x, y, t0, t1, left, right, width, height }) {
   const step = marks[1] - marks[0];
   const long = t1 - t0 > 2 * 86400000;
-  const size = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16; // of the user's text
+  const size = textSize();
   return [
     marks.map((v) => [
       svg("line", { class: v === 0 ? "zero" : "grid", x1: left, x2: width - right, y1: y(v), y2: y(v) }),
@@ -59,7 +62,8 @@ function axis(v, step) {
  */
 export function tooltip(host, away) {
   const box = h("div", { class: "tip", hidden: true });
-  host.append(box);
+  const heard = h("p", { class: "sr", "aria-live": "polite" });
+  host.append(box, heard);
   document.addEventListener("pointerdown", (e) => box.hidden || host.contains(e.target) || away());
   return {
     /** rows are [value, name, key class]; values lead. The box stands beside the point at x, dot. */
@@ -76,6 +80,8 @@ export function tooltip(host, away) {
       box.style.transform = `translate(${right ? x + 14 : Math.max(0, left)}px, ${Math.max(0, y)}px)`;
     },
     hide: () => (box.hidden = true),
+    /** Reads the box out, for those who went there with the keyboard and may not see it. */
+    say: () => (heard.textContent = [...box.children].map((p) => p.textContent.trim()).join(", ")),
   };
 }
 

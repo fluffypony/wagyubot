@@ -138,6 +138,7 @@ export function history() {
       if (!move) return;
       e.preventDefault();
       point(at + move);
+      tip.say();
     });
     if (focused) chart.focus({ preventScroll: true });
     if (place !== null) point(nearest(place));
