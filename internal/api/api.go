@@ -335,9 +335,13 @@ func (s *Server) routes(site fs.FS) {
 		return b.Store().Journal(r.Context(), number(r, "after", 0, 0, 1<<62), store.Level(number(r, "level", 0, 0, 2)), int(number(r, "n", 100, 1, 500)))
 	})
 	s.handle("GET /api/news", false, func(_ string, r *http.Request) (any, error) {
+		st := b.State()
+		since := st.Time - number(r, "hours", 48, 1, 24*90)*time.Hour.Milliseconds()
+		return b.Store().News(r.Context(), since, st.Time, st.Market.XMR, int(number(r, "weight", 0, 0, 3)), int(number(r, "n", 100, 1, 300)))
+	})
+	s.handle("GET /api/prices", false, func(_ string, r *http.Request) (any, error) {
 		now := b.State().Time
-		since := now - number(r, "hours", 48, 1, 24*90)*time.Hour.Milliseconds()
-		return b.Store().News(r.Context(), since, now, int(number(r, "weight", 0, 0, 3)), int(number(r, "n", 100, 1, 300)))
+		return b.Store().Prices(r.Context(), now-number(r, "hours", 48, 1, 24*90)*time.Hour.Milliseconds(), now, 600)
 	})
 	s.handle("GET /api/history", false, func(_ string, r *http.Request) (any, error) {
 		span, ok := ranges[r.URL.Query().Get("range")]

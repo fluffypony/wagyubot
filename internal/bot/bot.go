@@ -260,6 +260,7 @@ func (b *Bot) Run(ctx context.Context) error {
 		go b.learn(loop)
 	}
 	go b.look(loop, lookEvery)
+	go b.prices(loop, b.store.LastPrice())
 
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
@@ -326,6 +327,34 @@ func (b *Bot) learn(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 		case <-time.After(wait):
+		}
+	}
+}
+
+// prices writes down what Monero cost, five minutes at a time, so that the bot can say
+// what it did after a news item. The exchange also knows the prices from before the bot
+// was there and while the computer slept. last is the time of the last price in the store.
+func (b *Bot) prices(ctx context.Context, last int64) {
+	for ctx.Err() == nil {
+		now := b.now()
+		try, stop := context.WithTimeout(ctx, 20*time.Second)
+		candles, err := b.client.Candles(try, core.XMR, "5m", max(last, now-17*day), now)
+		stop()
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("cannot read the prices of Monero", "err", err)
+		}
+		_ = b.do(ctx, func() error {
+			for _, c := range candles {
+				if c.End < now { // the last one is not over
+					b.store.AddPrice(c.End, c.C.F())
+					last = c.End
+				}
+			}
+			return nil
+		})
+		select {
+		case <-ctx.Done():
+		case <-time.After(5 * time.Minute):
 		}
 	}
 }

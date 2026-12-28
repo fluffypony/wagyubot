@@ -146,7 +146,7 @@ func TestStoreRemembers(t *testing.T) {
 	if e := s.Log(Entry{}); e.ID != 6 {
 		t.Fatalf("numbers must go on after a restart, got %d", e.ID)
 	}
-	n, err := s.News(ctx, 0, 100, 1, 10)
+	n, err := s.News(ctx, 0, 100, 0, 1, 10)
 	if err != nil || len(n) != 1 || n[0].Title != "one" || n[0].Verdict != "harmless" {
 		t.Fatalf("%+v %v", n, err)
 	}
@@ -216,7 +216,7 @@ func TestPointsAreThinned(t *testing.T) {
 	}
 }
 
-// Each news item says what Monero did after it, as far as the bot saw the price.
+// Each news item says what Monero did after it, as far as the price is known.
 func TestWhatMoneroDidAfterNews(t *testing.T) {
 	const minute, hour = int64(60_000), int64(3_600_000)
 	s := open(t, filepath.Join(t.TempDir(), "a.db"))
@@ -224,14 +224,21 @@ func TestWhatMoneroDidAfterNews(t *testing.T) {
 	at := 100 * hour
 	for m := int64(-30); m <= 26*60; m++ { // the price falls by one dollar an hour from 400
 		if m > 5*60 && m < 10*60 {
-			continue // the computer slept
+			continue // the exchange has nothing about these hours
 		}
-		s.AddPoint(Point{Time: at + m*minute, Mode: "paper", XMR: 400 - float64(max(m, 0))/60})
+		s.AddPrice(at+m*minute, 400-float64(max(m, 0))/60)
 	}
 	for id, t := range map[string]int64{"old": at - 20*hour, "one": at + 30_000, "asleep": at + 4*hour + 30*minute, "new": at + 25*hour + 30*minute} {
 		s.AddNews(News{ID: id, Time: t, Seen: t})
 	}
-	l, err := s.News(context.Background(), 0, at+26*hour, 0, 10)
+	if last := s.LastPrice(); last != at+26*hour {
+		t.Error("the newest price is from", last)
+	}
+	p, err := s.Prices(context.Background(), at, at+26*hour, 26)
+	if err != nil || len(p) < 21 || len(p) > 23 || p[0][1] > 400 || p[len(p)-1] != [2]float64{float64(at + 26*hour), 374} {
+		t.Error(p, err)
+	}
+	l, err := s.News(context.Background(), 0, at+26*hour, 370, 0, 10)
 	if err != nil || len(l) != 4 {
 		t.Fatal(l, err)
 	}
@@ -243,10 +250,10 @@ func TestWhatMoneroDidAfterNews(t *testing.T) {
 	}
 	for _, n := range l {
 		want := map[string][2]float64{
-			"old":    {0, 0},                         // from before the bot ran
+			"old":    {0, 0},                         // from before the first price
 			"one":    {399.0/400 - 1, 376.0/400 - 1}, //
-			"asleep": {0, 374.0/395.5 - 1},           // nobody saw the price an hour later; the day is not over
-			"new":    {374.0/(400-25.5) - 1, 0},      // the hour is not over
+			"asleep": {0, 370/395.5 - 1},             // no price an hour later; the day is not over
+			"new":    {370/(400-25.5) - 1, 0},        // the hour is not over
 		}[n.ID]
 		if !near(n.Hour, want[0]) || !near(n.Day, want[1]) {
 			t.Errorf("%s: %v %v, want %v", n.ID, n.Hour, n.Day, want)

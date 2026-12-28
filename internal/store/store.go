@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS news (
 	id TEXT PRIMARY KEY, time INTEGER NOT NULL, seen INTEGER NOT NULL, source TEXT NOT NULL, tier INTEGER NOT NULL, title TEXT NOT NULL,
 	url TEXT NOT NULL, kind TEXT NOT NULL, weight INTEGER NOT NULL, did TEXT NOT NULL, verdict TEXT NOT NULL, note TEXT NOT NULL) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS news_seen ON news (seen);
+CREATE TABLE IF NOT EXISTS prices (time INTEGER PRIMARY KEY, xmr REAL NOT NULL);
 `
 
 // Fill is one execution of the user's account.
@@ -95,8 +96,7 @@ type News struct {
 	Verdict string `json:"verdict"`
 	Note    string `json:"note"` // why the agent judged so
 	// Hour and Day are how far Monero had moved an hour and a day after the item was
-	// published, or has so far, as fractions. They are nil when the bot was not there to
-	// see the price.
+	// published, or has so far, as fractions. They are nil when the price is not known.
 	Hour *float64 `json:"hour,omitempty"`
 	Day  *float64 `json:"day,omitempty"`
 }
@@ -372,6 +372,29 @@ func (s *Store) Thin(now int64) {
 		s.do(`DELETE FROM points WHERE time < ? AND time NOT IN (SELECT max(time) FROM points GROUP BY mode, time / ?)`, now-age*86_400_000, step)
 	}
 	s.do(`DELETE FROM news WHERE seen < ?`, now-90*86_400_000)
+	s.do(`DELETE FROM prices WHERE time < ?`, now-91*86_400_000)
+}
+
+// AddPrice records what Monero cost at a time.
+func (s *Store) AddPrice(at int64, xmr float64) {
+	s.do(`INSERT OR REPLACE INTO prices VALUES (?, ?)`, at, xmr)
+}
+
+// LastPrice is the time of the newest price, or 0.
+func (s *Store) LastPrice() (at int64) {
+	_ = s.Flush()
+	_ = s.db.QueryRow(`SELECT coalesce(max(time), 0) FROM prices`).Scan(&at)
+	return at
+}
+
+// Prices returns what Monero cost since a time, oldest first, as pairs of a time and a
+// price, and at most about n of them.
+func (s *Store) Prices(ctx context.Context, since, now int64, n int) ([][2]float64, error) {
+	scan := func(r *sql.Rows) (p [2]float64, err error) {
+		err = r.Scan(&p[0], &p[1])
+		return
+	}
+	return query(ctx, s, scan, `SELECT max(time), xmr FROM prices WHERE time >= ? GROUP BY time / ? ORDER BY time`, since, max((now-since)/int64(n), 1))
 }
 
 // AddNews records an item. A known ID changes nothing.
@@ -386,13 +409,16 @@ func (s *Store) Judge(id, verdict, note string) {
 }
 
 // News returns items seen since a time with at least a weight, newest first, and what
-// Monero did after each of them until now.
-func (s *Store) News(ctx context.Context, since, now int64, weight, n int) ([]News, error) {
+// Monero did after each of them. Now it costs xmr, or 0 when nobody knows.
+func (s *Store) News(ctx context.Context, since, now int64, xmr float64, weight, n int) ([]News, error) {
 	l, err := query(ctx, s, scanNews, `SELECT * FROM news WHERE seen >= ? AND weight >= ? ORDER BY seen DESC, id LIMIT ?`, since, weight, n)
 	for i := range l {
 		before := s.price(l[i].Time)
 		move := func(after int64) *float64 {
-			px := s.price(min(l[i].Time+after, now))
+			px := xmr
+			if at := l[i].Time + after; at <= now {
+				px = s.price(at)
+			}
 			if before == 0 || px == 0 {
 				return nil
 			}
@@ -407,9 +433,10 @@ func (s *Store) News(ctx context.Context, since, now int64, weight, n int) ([]Ne
 	return l, err
 }
 
-// price is what Monero cost at a time, as the bot saw it in the ten minutes before, or 0.
+// price is what Monero cost at a time, by the last price from the quarter of an hour
+// before it, or 0.
 func (s *Store) price(at int64) (px float64) {
-	_ = s.db.QueryRow(`SELECT xmr FROM points WHERE mode = 'paper' AND time BETWEEN ? AND ? ORDER BY time DESC LIMIT 1`, at-600_000, at).Scan(&px)
+	_ = s.db.QueryRow(`SELECT xmr FROM prices WHERE time BETWEEN ? AND ? ORDER BY time DESC LIMIT 1`, at-900_000, at).Scan(&px)
 	return px
 }
 
