@@ -212,7 +212,6 @@ func (b *Bot) foresee(at int64, px float64, rates []hl.Funding) {
 		}
 	}
 	x.Now = on
-	b.save()
 }
 
 // further begins or scores one forecast. It reports false when that ends it.

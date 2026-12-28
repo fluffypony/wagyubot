@@ -379,6 +379,7 @@ func (b *Bot) priced(candles []hl.Candle, rates []hl.Funding, last, now int64) i
 		b.foresee(at, c.C.F(), rates[:n])
 		last, rates = at, rates[n:]
 	}
+	b.save() // together with the prices, which nobody asks for again
 	return last
 }
 
