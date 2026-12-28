@@ -23,7 +23,8 @@ export function news() {
   const plot = h("div", { class: "plot" });
   const legend = h("p", { class: "legend" });
   host.append(plot, legend);
-  const tip = tooltip(plot);
+  let off = () => {}; // ends the reading
+  const tip = tooltip(plot, () => off());
 
   let span = "week";
   let level = 1;
@@ -34,6 +35,7 @@ export function news() {
   let asked = 0;
   let loaded = "";
   let hovered = false; // a pointer is on the chart
+  let reading = null; // what is being read off the chart: the ID of an item, or a time
 
   async function load() {
     asked = Date.now();
@@ -75,13 +77,16 @@ export function news() {
   }
 
   function draw() {
-    const width = host.clientWidth;
+    host.hidden = prices.length < 2;
+    const width = host.clientWidth; // 0 when it is hidden
+    // The new chart takes over from the old one: the focus, and what is being read.
     const focused = plot.contains(document.activeElement);
+    const place = reading;
     tip.hide();
     plot.querySelector("svg")?.remove();
     hovered = false;
-    host.hidden = prices.length < 2;
-    if (host.hidden || !width) return;
+    reading = null;
+    if (!width) return;
     const points = last.market.xmr ? [...prices, [last.time, last.market.xmr]] : prices;
     const [t0, t1] = [points[0][0], points.at(-1)[0]];
     const all = points.map((p) => p[1]);
@@ -118,27 +123,30 @@ export function news() {
     legend.replaceChildren(...kinds.map((w) => h("span", null, mark(w), WEIGHTS[w])));
 
     let at = marks.length; // the item that is being read
-    function off() {
+    off = () => {
+      reading = null;
       cross.setAttribute("visibility", "hidden");
       for (const dot of dots.values()) dot.classList.remove("on");
       tip.hide();
-    }
+    };
     function item(i) {
       off();
       at = Math.max(0, Math.min(marks.length - 1, i));
       const n = marks[at];
+      reading = n.id;
       dots.get(n).classList.add("on");
-      tip.show(x(n.time), top, `${when(n.time)} · ${n.source}`, [[n.title, ""], ...moves(n, last.time)]);
+      tip.show(x(n.time), top, `${when(n.time)} · ${n.source}`, [[n.title, ""], ...moves(n, last.time)], y(nearest(n.time)[1]));
     }
     function price(t) {
       off();
       const p = nearest(t);
+      reading = p[0];
       const [line, dot] = cross.children;
       for (const end of ["x1", "x2"]) line.setAttribute(end, x(p[0]));
       dot.setAttribute("cx", x(p[0]));
       dot.setAttribute("cy", y(p[1]));
       cross.setAttribute("visibility", "visible");
-      tip.show(x(p[0]), top, when(p[0]), [[money(p[1]), "a Monero"], ...spans.filter((f) => f.opens <= p[0] && p[0] <= f.ends).map((f) => [expects(f), f.who === "rule" ? "by the rule" : "by the agent"])]);
+      tip.show(x(p[0]), top, when(p[0]), [[money(p[1]), "a Monero"], ...spans.filter((f) => f.opens <= p[0] && p[0] <= f.ends).map((f) => [expects(f), f.who === "rule" ? "by the rule" : "by the agent"])], y(p[1]));
     }
     function read(e) {
       hovered = true;
@@ -148,11 +156,12 @@ export function news() {
     }
     chart.addEventListener("pointermove", read);
     chart.addEventListener("pointerdown", read);
-    chart.addEventListener("pointerleave", () => {
-      off();
+    chart.addEventListener("pointerleave", (e) => {
+      if (e.pointerType !== "touch") off();
       draw(); // what came in the meantime
     });
-    chart.addEventListener("blur", off);
+    chart.addEventListener("pointercancel", () => off()); // the finger scrolls the page
+    chart.addEventListener("blur", () => chart.isConnected && off());
     chart.addEventListener("keydown", (e) => {
       const way = { ArrowLeft: -1, ArrowRight: 1, Home: -marks.length, End: marks.length }[e.key];
       if (!way || !marks.length) return;
@@ -160,6 +169,9 @@ export function news() {
       item(at + way);
     });
     if (focused) chart.focus({ preventScroll: true });
+    const same = marks.findIndex((n) => n.id === place);
+    if (same >= 0) item(same);
+    else if (typeof place === "number") price(place);
   }
 
   function reload() {

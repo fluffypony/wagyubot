@@ -53,19 +53,27 @@ function axis(v, step) {
   return (v < 0 ? "\u2212$" : "$") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
-export function tooltip(host) {
+/**
+ * A box that says what somebody reads off a chart. A finger covers the chart, so what it
+ * showed stays when it lifts. away ends it when somebody touches something else.
+ */
+export function tooltip(host, away) {
   const box = h("div", { class: "tip", hidden: true });
   host.append(box);
+  document.addEventListener("pointerdown", (e) => box.hidden || host.contains(e.target) || away());
   return {
-    /** rows are [value, name, key class]; values lead. */
-    show(x, y, title, rows) {
+    /** rows are [value, name, key class]; values lead. The box stands beside the point at x, dot. */
+    show(x, y, title, rows, dot) {
       box.replaceChildren(
         h("p", null, title),
         ...rows.map(([value, name, key]) => h("p", null, key && h("span", { class: `line-key ${key}` }), h("strong", null, value), " ", name)),
       );
       box.hidden = false;
-      const left = x + 14 + box.offsetWidth > host.clientWidth ? x - 14 - box.offsetWidth : x + 14;
-      box.style.transform = `translate(${Math.max(0, left)}px, ${Math.max(0, y)}px)`;
+      const right = x + 14 + box.offsetWidth <= host.clientWidth;
+      const left = x - 14 - box.offsetWidth;
+      // With no room on either side it would lie on the point, so it goes under it.
+      if (!right && left < 0 && dot < y + box.offsetHeight + 10) y = dot + 14;
+      box.style.transform = `translate(${right ? x + 14 : Math.max(0, left)}px, ${Math.max(0, y)}px)`;
     },
     hide: () => (box.hidden = true),
   };

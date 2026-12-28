@@ -65,6 +65,14 @@ function figure(box, draw) {
   return run;
 }
 
+/* Hover texts. A finger covers the figure, so its text stays until the next touch. */
+const gone = (tip) => (e) => e.pointerType === "touch" || (tip.hidden = true);
+function hideTips(but) {
+  for (const tip of document.querySelectorAll(".tip")) if (tip.parentElement !== but) tip.hidden = true;
+}
+document.addEventListener("pointerdown", (e) => hideTips(e.target.closest(".hit")?.ownerSVGElement.parentElement));
+document.addEventListener("pointercancel", () => hideTips()); // the finger scrolls the page
+
 /** Columns from a zero line, each with a hover text. */
 function columns(box, items, { ticks = [], gap = 3, label, format = dollars, low = 0, high }) {
   const tip = document.createElement("div");
@@ -102,7 +110,7 @@ function columns(box, items, { ticks = [], gap = 3, label, format = dollars, low
         tip.style.left = Math.min(Math.max(cx, 60), w - 60) + "px";
         tip.style.top = from + "px";
       });
-      hit.addEventListener("pointerleave", () => (tip.hidden = true));
+      hit.addEventListener("pointerleave", gone(tip));
       s.append(hit, svg("path", { d, class: "bar" + (x.v < 0 ? " loss" : "") + (x.quiet ? " quiet" : ""), "pointer-events": "none" }));
       if (label) label(s, x, cx, from, h, w);
     }
@@ -203,7 +211,7 @@ figure($("#accounts"), (s, w, h) => {
         accountTip.style.left = Math.min(Math.max(cx, 130), w - 130) + "px";
         accountTip.style.top = cy - r + "px";
       });
-      hit.addEventListener("pointerleave", () => (accountTip.hidden = true));
+      hit.addEventListener("pointerleave", gone(accountTip));
       s.append(hit, dot);
     }
   }
@@ -233,26 +241,21 @@ figure($("#notice"), (s, w, h) => {
   s.append(svg("path", { d: line(notice.bitcoin), class: "other" }), svg("path", { d: line(notice.monero) }));
   s.append(svg("text", { x: w, y: y(notice.bitcoin[last]) + 20, "text-anchor": "end", class: "halo" }, "Bitcoin"), svg("text", { x: w, y: y(Math.min(...notice.monero.slice(-30))) + 20, "text-anchor": "end", class: "mine-text halo" }, "Monero"));
 
-  const now = svg("line", { y1: top, y2: base, class: "now", visibility: "hidden" });
+  const now = svg("line", { y1: top, y2: base, class: "now" }); // to be seen with the text
   const area = svg("rect", { x: left, y: 0, width: w - left, height: h, class: "hit" });
-  const off = () => {
-    now.setAttribute("visibility", "hidden");
-    noticeTip.hidden = true;
-  };
   const read = (e) => {
     const i = Math.max(0, Math.min(last, Math.round(((e.offsetX - left) / (w - left)) * last)));
     const at = x(hourOf(i));
     now.setAttribute("x1", at);
     now.setAttribute("x2", at);
-    now.setAttribute("visibility", "visible");
     noticeTip.textContent = `${clock(hourOf(i))}: Monero ${moved(notice.monero[i])}, Bitcoin ${moved(notice.bitcoin[i])}`;
     noticeTip.hidden = false;
     noticeTip.style.left = Math.min(Math.max(at, 125), w - 125) + "px";
     noticeTip.style.top = "12px"; // above the chart, where it hides nothing
   };
   for (const kind of ["pointermove", "pointerdown"]) area.addEventListener(kind, read);
-  area.addEventListener("pointerleave", off);
-  off();
+  area.addEventListener("pointerleave", gone(noticeTip));
+  noticeTip.hidden = true;
   s.append(now, area);
 })();
 asTable($("#notice-table"), $("#notice"), () => table(["Time (UTC)", "Monero", "Bitcoin"], notice.monero.map((v, i) => [clock(hourOf(i)), moved(v), moved(notice.bitcoin[i])]).filter((_, i) => i % 12 === 0)));

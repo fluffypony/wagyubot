@@ -15,7 +15,8 @@ export function history() {
   const empty = h("p", { class: "empty", hidden: true }, "No history yet. The bot records a point every minute, and the line starts to move with the first trade.");
   const { view, body } = tableView("Show as a table");
   host.append(legend, plot, empty, view);
-  const tip = tooltip(plot);
+  let off = () => {}; // ends the reading
+  const tip = tooltip(plot, () => off());
 
   let points = [];
   let range = "day";
@@ -106,9 +107,9 @@ export function history() {
       other.setAttribute("cy", y(p.alone));
       other.style.display = twin ? "" : "none";
       cross.setAttribute("visibility", "visible");
-      tip.show(x(p.time), top, when(p.time), [[signed(p.profit), "your account", "own"], ...(twin ? [[signed(p.alone), "without agent and news", "twin"]] : [])]);
+      tip.show(x(p.time), top, when(p.time), [[signed(p.profit), "your account", "own"], ...(twin ? [[signed(p.alone), "without agent and news", "twin"]] : [])], y(p.profit));
     };
-    const off = () => {
+    off = () => {
       reading = null;
       cross.setAttribute("visibility", "hidden");
       tip.hide();
@@ -125,12 +126,13 @@ export function history() {
     };
     chart.addEventListener("pointermove", read);
     chart.addEventListener("pointerdown", read);
-    chart.addEventListener("pointerleave", () => {
+    chart.addEventListener("pointerleave", (e) => {
       hovered = false;
-      off();
+      if (e.pointerType !== "touch") off();
       if (waiting) draw();
     });
-    chart.addEventListener("blur", off);
+    chart.addEventListener("pointercancel", () => off()); // the finger scrolls the page
+    chart.addEventListener("blur", () => chart.isConnected && off());
     chart.addEventListener("keydown", (e) => {
       const move = { ArrowLeft: -1, ArrowRight: 1, Home: -drawn.length, End: drawn.length }[e.key];
       if (!move) return;
