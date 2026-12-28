@@ -16,7 +16,7 @@ import (
 // rule, when an exchange removes Monero, and the user's AI agent. The bot scores each one
 // with play money, so that the user sees what they are worth.
 //
-// No forecast moves real money. In a study of 115 such notices the coins fell on, but of
+// No forecast moves real money. In a study of 113 such notices the coins fell on, but of
 // those as large as Monero two in three made a loss, and nobody has shown that an agent
 // does better.
 
