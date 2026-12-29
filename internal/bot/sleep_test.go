@@ -441,7 +441,7 @@ func TestSleepSendsNothingInTheDark(t *testing.T) {
 	full.Store(true)
 	r.b.Woke()
 	r.until("word about the fill", func(*State) bool { return len(r.lines()) == 3 })
-	if j := r.lines(); !strings.HasPrefix(j[0], "As the computer went to sleep, orders of the bot were filled: it bought ") {
+	if j := r.lines(); !strings.HasPrefix(j[0], "While the computer slept, orders of the bot were filled: it bought ") {
 		t.Fatalf("%q", j)
 	}
 }
@@ -482,18 +482,17 @@ func TestASecondSleepAfterAFillInTheDark(t *testing.T) {
 	r.sleptThrough()
 }
 
-// As before, but no word of the first sleep came: the bot saw that it was dark, and its
-// orders did not come down.
+// As before, but no word of the first sleep came: the bot saw that it was dark, and took
+// down then what was left.
 func TestASecondSleepAfterASilentOne(t *testing.T) {
-	defer func(d time.Duration) { downIn = d }(downIn)
-	downIn = time.Second
+	t.Parallel()
 	var full atomic.Bool
 	full.Store(true)
 	r, l := sleeper(t, func(o *Options) { o.Full = full.Load })
 	l.dead.Store(true)
 	full.Store(false)
-	r.until("orders that did not come down", func(*State) (so bool) {
-		r.must(r.b.do(ctx, func() error { so = r.b.missed != nil && r.b.missed.left; return nil }))
+	r.until("the dark", func(*State) (so bool) {
+		r.must(r.b.do(ctx, func() error { so = r.b.e.Asleep; return nil }))
 		return so
 	})
 	r.filledInTheDark(l)
