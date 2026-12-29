@@ -16,8 +16,8 @@ func play(dir string, from, to int64, e *engine.Engine, watch func(now int64), e
 	}
 	p := tape.From(t, from)
 	e.Market.Seed(p.Premium.Slow)
-	s := from
-	for ; s < to && s-t.Start < int64(len(t.Perp)); s++ {
+	s := max(from, t.Start+1)
+	for ; s < min(to, t.End()); s++ {
 		ms := s * 1000
 		if first == 0 {
 			first = ms
