@@ -203,10 +203,12 @@ func (r *record) inShown(s *Shown, now int64, live string, worth float64) {
 		switch {
 		case r.fell():
 			say("Wagyu sees your Monero", "Wait. Do not send again.", takes)
+		case r.risen():
+			support(underMinimum, r.seenAndNeeds(xmr), over(xmr(r.Swap.Amount)), withNumber)
 		case r.short() != "" && s.Deposit != nil:
-			say("The deposit is under Wagyu's minimum", "Send "+xmr(owed)+" more to the same address before the deadline.")
+			say(underMinimum, "Send "+xmr(owed)+" more to the same address before the deadline.")
 		case r.short() != "":
-			support("The deposit is under Wagyu's minimum", "Wagyu has seen "+xmr(r.arrived())+".", withNumber)
+			support(underMinimum, "Wagyu has seen "+xmr(r.arrived())+".", withNumber)
 		case owed == "":
 			say("Wagyu sees your Monero", "Wait. Do not send again.", takes)
 		case s.Deposit == nil:
@@ -251,6 +253,10 @@ func (r *record) inShown(s *Shown, now int64, live string, worth float64) {
 			say("Wagyu sees your Monero", "Wait. Do not send again.", takes)
 			break
 		}
+		if r.risen() {
+			support(underMinimum, r.seenAndNeeds(xmr), over(xmr(r.Swap.Amount)), withNumber)
+			break
+		}
 		support("Wagyu paused the order", "Wagyu holds what you sent. Nothing has failed, and the bot keeps looking.", withNumber)
 	case refunded:
 		say("Wagyu sent the Monero back", "Nothing arrived on your account.", "It goes to your refund address, "+short(r.Monero)+".")
@@ -267,6 +273,13 @@ func (r *record) inShown(s *Shown, now int64, live string, worth float64) {
 		support("Wagyu is looking at this order", "Wagyu holds what you sent. A person at Wagyu has to look at it.", withNumber)
 		s.Deposit = nil
 	}
+}
+
+const underMinimum = "The deposit is under Wagyu's minimum"
+
+// seenAndNeeds says what arrived of a deposit that is under Wagyu's minimum, and the minimum.
+func (r *record) seenAndNeeds(xmr func(string) string) string {
+	return "Wagyu has seen " + xmr(r.arrived()) + ", and needs at least " + xmr(r.minimum()) + "."
 }
 
 // bridgeNews is news for an order of the bridge.

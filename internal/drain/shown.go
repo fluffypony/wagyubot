@@ -78,6 +78,11 @@ func short(address string) string {
 	return address[:6] + "…" + address[len(address)-4:]
 }
 
+// over says why nothing more is asked for, when Wagyu's minimum is above what was chosen.
+func over(chosen string) string {
+	return "That is more than the " + chosen + " that you chose to send, so send nothing more."
+}
+
 const (
 	withNumber = "Write to Wagyu support with the order number."
 	noAnswer   = "The bot could not read this order just now. It asks again."
@@ -147,6 +152,8 @@ func (r *record) shown(now int64, live string, trouble bool) Shown {
 				title, text = "The deposit is under Wagyu's minimum", fmt.Sprintf("Wagyu has seen %s, and needs at least %s.", of(r.arrived()), of(o.State.Notice.Minimum))
 			}
 			switch {
+			case r.risen():
+				support(title, text, over(of(r.Swap.Amount)), withNumber)
 			case owed == "":
 				support(title, text, "The bot keeps looking. Do not send again.")
 			case s.Deposit != nil:
@@ -205,6 +212,9 @@ func (r *record) shown(now int64, live string, trouble bool) Shown {
 			say("Wagyu is preparing a refund", "You do not have to do anything. The bot keeps looking.")
 		case o.State.Reason == "below_minimum" && r.fell():
 			say("Wagyu sees your deposit", "Wait. Do not send again.")
+		case r.risen():
+			support("The deposit is under Wagyu's minimum", fmt.Sprintf("Wagyu has seen %s, and needs at least %s.", of(r.arrived()), of(o.State.Minimum)),
+				over(of(r.Swap.Amount)), withNumber)
 		case o.State.Reason == "below_minimum" && s.Deposit != nil:
 			say("The deposit is under Wagyu's minimum", fmt.Sprintf("Wagyu has seen %s, and needs at least %s.", of(r.arrived()), of(o.State.Minimum)),
 				"Send "+of(owed)+" more to the same address, and the order goes on.")

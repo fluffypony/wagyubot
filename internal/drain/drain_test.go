@@ -444,8 +444,8 @@ func TestWhatOnlySupportCanDo(t *testing.T) {
 	o = r.see(func(o *wagyu.Order) { o.State = wagyu.State{Kind: actionRequired, Action: "coinflip"} })
 	r.expect(o, actionRequired, "This program does not offer what Wagyu asks for.")
 	o = r.see(func(o *wagyu.Order) {
-		o.State = wagyu.State{Kind: paused, Reason: "below_minimum", Minimum: "9000000000000000000000000"}
-		o.Arrived = "8000000000000000000000000"
+		o.State = wagyu.State{Kind: paused, Reason: "below_minimum", Minimum: "8000000000000000000000000"}
+		o.Arrived = "7000000000000000000000000"
 	})
 	r.expect(o, paused, "under Wagyu's minimum", "Send 1,000,000 PEPE more")
 	if o.Deposit == nil || o.Deposit.Amount != "1000000" {

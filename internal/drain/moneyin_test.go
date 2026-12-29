@@ -74,3 +74,38 @@ func TestAReadThatSaysLessThanArrived(t *testing.T) {
 		t.Errorf("monero: asks for %q: %s", asksFor(o), text(o))
 	}
 }
+
+// What a person sends in all is never more than they chose. When Wagyu's minimum has risen
+// above it, the page asks for nothing more and says why.
+func TestAMinimumThatRoseAboveWhatWasChosen(t *testing.T) {
+	const all, over = "8000000000000000000000000", "9000000000000000000000000" // PEPE: chosen, and now the least
+	why := []string{"more than the 8,000,000 PEPE that you chose", "send nothing more", "Write to Wagyu support with the order number."}
+	for _, kind := range []string{"below_minimum", ""} {
+		r := newRig(t)
+		r.order()
+		o := r.see(r.shortOf(kind, over, all))
+		if o.Deposit != nil || !o.Support {
+			t.Errorf("%q: asks for %q, support %v: %s", kind, asksFor(o), o.Support, text(o))
+			continue
+		}
+		r.expect(o, o.State, why...)
+		// Also when only a part arrived: the rest would not be enough.
+		o = r.see(r.shortOf(kind, over, all[:len(all)-1]))
+		if o.Deposit != nil {
+			t.Errorf("%q, a part: asks for %q", kind, asksFor(o))
+		}
+	}
+	r := newRig(t)
+	r.fund(0, 1000)
+	r.call = 1
+	_, err := r.s.In(ctx, back)
+	r.must(err)
+	for _, kind := range []string{"below_minimum", ""} {
+		o := r.see(r.shortOf(kind, "700000000000", "500000000000"))
+		if o.Deposit != nil || !o.Support {
+			t.Errorf("monero %q: asks for %q, support %v: %s", kind, asksFor(o), o.Support, text(o))
+			continue
+		}
+		r.expect(o, o.State, "needs at least 0.7 XMR", "more than the 0.5 XMR that you chose", "send nothing more")
+	}
+}

@@ -200,28 +200,34 @@ func (r *record) short() string {
 	return ""
 }
 
-// owed is what is still to be sent to the address, in the smallest unit: all of it, or the
-// rest when too little arrived. It is never more than the person chose to sell, whatever
-// Wagyu says is missing. "" says that nothing should be sent.
-func (r *record) owed() string {
-	if r.Read == nil || r.Doubt != "" || r.fell() {
-		return ""
-	}
-	var owed string
+// minimum is the least that Wagyu now says the deposit must be, or "".
+func (r *record) minimum() string {
 	switch {
-	case r.State == awaitingDeposit && r.arrived() == "" && !r.Read.DepositSeen:
-		owed = r.Swap.Amount
-	case r.short() == "below_expected":
-		owed = remaining(r.Swap.Amount, r.arrived())
 	case r.short() == "below_minimum":
-		owed = remaining(r.Read.State.Notice.Minimum, r.arrived())
+		return r.Read.State.Notice.Minimum
 	case r.State == paused && r.Read.State.Reason == "below_minimum":
-		owed = remaining(r.Read.State.Minimum, r.arrived())
+		return r.Read.State.Minimum
 	}
-	if remaining(owed, r.Swap.Amount) != "" { // it is more
-		return ""
+	return ""
+}
+
+// risen says that the minimum is now more than the person chose to send.
+func (r *record) risen() bool { return remaining(r.minimum(), r.Swap.Amount) != "" }
+
+// owed is what is still to be sent to the address, in the smallest unit: all of it, or the
+// rest when too little arrived. With what arrived it is never more than the person chose to
+// sell, whatever Wagyu says is missing. "" says that nothing should be sent.
+func (r *record) owed() string {
+	switch {
+	case r.Read == nil || r.Doubt != "" || r.fell() || r.risen():
+	case r.State == awaitingDeposit && r.arrived() == "" && !r.Read.DepositSeen:
+		return r.Swap.Amount
+	case r.short() == "below_expected":
+		return remaining(r.Swap.Amount, r.arrived())
+	default:
+		return remaining(r.minimum(), r.arrived())
 	}
-	return owed
+	return ""
 }
 
 // differs says what about an order at Wagyu is not what was asked for, or "". The first
