@@ -356,7 +356,7 @@ func TestNearTheDeadline(t *testing.T) {
 	}
 	r.ms.Add(1000)
 	o := r.newest()
-	r.expect(o, awaitingDeposit, "Start again for a new address", "A deposit that arrives after the deadline needs Wagyu support.")
+	r.expect(o, awaitingDeposit, "Too late to send to this address", "A deposit that arrives after the deadline needs Wagyu support.")
 	if o.Deposit != nil || r.s.View().Busy {
 		t.Fatalf("%+v", o)
 	}

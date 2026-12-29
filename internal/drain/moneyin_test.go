@@ -183,7 +183,7 @@ func TestMoneroCanStillArriveAfterTheAddressIsGone(t *testing.T) {
 	open := func(r *rig) bool { m := r.s.Summary(); return r.s.Coming() && m.Open }
 	r := deposit()
 	o := r.newest()
-	r.expect(o, awaitingDeposit, "Start again for a new address", "once this order has ended")
+	r.expect(o, awaitingDeposit, "Too late to send to this address", "once this order has ended")
 	if o.Deposit != nil || r.s.View().Busy {
 		t.Fatal("the person may still send:", text(o))
 	}

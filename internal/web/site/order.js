@@ -92,8 +92,8 @@ export function enterMoves(form, button) {
  * names it again. */
 export function late(o, sent, it, next = "make a new order") {
   delete o.deposit;
-  o.title = "Start again for a new address";
-  o.text = [`It is too late to send to this address. If you have not sent the ${sent}, ${next}.`, `If you sent ${it}, do not send again.`];
+  o.title = "Too late to send to this address";
+  o.text = [`If you have not sent the ${sent}, ${next}.`, `If you sent ${it}, do not send again.`];
   o.support = true;
 }
 

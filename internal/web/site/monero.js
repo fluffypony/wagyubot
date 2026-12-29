@@ -236,8 +236,8 @@ export function monero(state, swaps) {
 
   const holding = () => `The account holds ${view.hxmr} HXMR, also what rests in the bot's offers.`;
 
-  const most = () => (Math.floor(view.call * 100) / 100).toString();
-  const takes = () => `How much? The call takes up to ${(Math.floor(view.call * 100) / 100).toFixed(2)} XMR. A deposit is at least ${view.least} XMR.`;
+  const most = () => view.call.toFixed(2);
+  const takes = () => `How much? The call takes up to ${view.call.toFixed(2)} XMR. A deposit is at least ${view.least} XMR.`;
 
   // Shared by both forms: the errors, and one request at a time.
   function submit(button, words, out, path, request, done, failed) {

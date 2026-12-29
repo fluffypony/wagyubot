@@ -164,7 +164,7 @@ func (r *record) shown(now int64, live string, trouble bool) Shown {
 		case owed == "":
 			say("Wagyu sees your deposit", "Wait. Do not send again.")
 		case s.Deposit == nil:
-			support("Start again for a new address", "It is too late to send to this address. If you have not sent the coins, make a new order.",
+			support("Too late to send to this address", "If you have not sent the coins, make a new order.",
 				"If you sent them, do not send again: the bot keeps looking. A deposit that arrives after the deadline needs Wagyu support.")
 		default:
 			say("Send the coins", "Send exactly this amount to this address. The bot follows the order, also when this page is closed.")

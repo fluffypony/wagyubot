@@ -69,7 +69,7 @@ func (r *record) outShown(s *Shown, now int64) {
 		say("Sign the transfer in your wallet", "The bot places no order until you sign or cancel.")
 		return
 	case sending:
-		say("Looking for the transfer", "The transfer is signed and went to Hyperliquid, but no answer came. The bot looks for it. It places no order for 2 minutes at most, and then trades on what the account holds. Do not send it again.")
+		say("Looking for the transfer", "The transfer is signed and went to Hyperliquid, but no answer came. The bot looks for it for 2 minutes at most and places no order. Then it reads the account again and goes on. Do not send it again.")
 		return
 	case refused:
 		say("Wagyu did not make the order", r.Problem, kept)
@@ -217,7 +217,7 @@ func (r *record) inShown(s *Shown, now int64, live string, worth float64) {
 		case owed == "":
 			say("Wagyu sees your Monero", "Wait. Do not send again.", takes)
 		case s.Deposit == nil:
-			support("Start again for a new address", "It is too late to send to this address. If you have not sent the Monero, send nothing. The bot can call for Monero again once this order has ended.",
+			support("Too late to send to this address", "If you have not sent the Monero, send nothing. The bot can call for Monero again once this order has ended.",
 				"If you sent it, do not send again: the bot keeps looking. A deposit that arrives after the deadline needs Wagyu support.")
 		default:
 			say("Send the Monero", "Send it to this address. The bot follows the order, also when this page is closed.", takes)
