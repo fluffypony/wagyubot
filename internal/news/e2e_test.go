@@ -445,7 +445,7 @@ func TestASecondPublisher(t *testing.T) {
 		t.Fatal("sold", c.held(), held)
 	}
 	for _, id := range []string{first, second} {
-		if n := c.item(id); n.Status != "Confirmed. Takes its orders down for 60 minutes." || n.Event != first || n.Grade != bot.Critical {
+		if n := c.item(id); !strings.HasSuffix(n.Status, ". Took its orders down for up to 60 minutes.") || n.Event != first || n.Grade != bot.Critical {
 			t.Fatalf("%+v", n)
 		}
 	}

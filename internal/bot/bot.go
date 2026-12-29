@@ -14,6 +14,7 @@ import (
 	"math"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -89,18 +90,17 @@ type memory struct {
 	Spot     hl.Market       `json:"spot"`
 	Perp     hl.Market       `json:"perp"`
 
-	Holds     []engine.Hold    `json:"holds"`
-	HoldID    int64            `json:"holdId"`
-	Guard     risk.Memory      `json:"guard"`
-	Purse     risk.Memory      `json:"purse"`
-	AgentTime spell            `json:"agentTime"`
-	NewsTime  spell            `json:"newsTime"`
-	Harness   string           `json:"harness"` // the one that the bot wakes, or ""
-	WokenAt   []int64          `json:"wokenAt"`
-	Reported  string           `json:"reported"` // the day of the last daily report
-	Events    map[string]heard `json:"events"`   // the news events that the bot answered or told of
-	Forecasts forecasts        `json:"forecasts"`
-	Thinned   int64            `json:"thinned"` // the day on which old history was last removed
+	Holds     []engine.Hold `json:"holds"`
+	HoldID    int64         `json:"holdId"`
+	Guard     risk.Memory   `json:"guard"`
+	Purse     risk.Memory   `json:"purse"`
+	AgentTime spell         `json:"agentTime"`
+	NewsTime  spell         `json:"newsTime"`
+	Harness   string        `json:"harness"` // the one that the bot wakes, or ""
+	WokenAt   []int64       `json:"wokenAt"`
+	Reported  string        `json:"reported"` // the day of the last daily report
+	Forecasts forecasts     `json:"forecasts"`
+	Thinned   int64         `json:"thinned"` // the day on which old history was last removed
 
 	Market market.Memory   `json:"market"`
 	Ladder engine.Ladder   `json:"ladder"`
@@ -821,9 +821,12 @@ func (b *Bot) quit() {
 	}
 }
 
-// note writes a line in the journal.
-func (b *Bot) note(l store.Level, who, kind, text string) {
-	e := b.store.Log(store.Entry{Time: b.now(), Level: l, Who: who, Kind: kind, Text: text})
+// note writes a line in the journal. An urgent one is also shown on the desktop, without
+// what more says: a headline is a publisher's own words, which there would read as the
+// bot's.
+func (b *Bot) note(l store.Level, who, kind, text string, more ...string) {
+	line := strings.Join(append([]string{text}, more...), " ")
+	e := b.store.Log(store.Entry{Time: b.now(), Level: l, Who: who, Kind: kind, Text: line})
 	b.latest = e.ID
 	if l == store.Urgent {
 		b.alert(text)

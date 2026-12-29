@@ -347,3 +347,16 @@ func TestRemovals(t *testing.T) {
 		}
 	}
 }
+
+// A notification names the kind of an event and not its headline, so each kind needs words.
+func TestEveryKindHasAName(t *testing.T) {
+	kinds := []string{deposits} // of a state flag
+	for _, r := range rules {
+		kinds = append(kinds, r.kind)
+	}
+	for _, k := range kinds {
+		if bot.EventName(k) == "" {
+			t.Errorf("internal/bot has no words for %q", k)
+		}
+	}
+}

@@ -469,19 +469,26 @@ func TestReportsAndEvents(t *testing.T) {
 			t.Errorf("%s since %d: %+v %v", c.what, c.since, l, err)
 		}
 	}
-	s.Disown("a")
-	if r, err := s.Report(ctx, "a"); err != nil || r.Witness || r.Publisher != "One" {
+	// A report comes with what became of its event.
+	s.SetEvent(Event{ID: "a", Grade: 3, Held: 2, At: 7, Status: "held"})
+	want := Report{ID: "a", Event: "a", What: "outage", Publisher: "One", Tier: 2, Words: "w", Time: 1, Seen: day, Weight: 3, Witness: true, Grade: 3, Held: 2, HeldAt: 7}
+	if r, err := s.Report(ctx, "a"); err != nil || r != want {
 		t.Fatalf("%+v %v", r, err)
 	}
 	if r, err := s.Report(ctx, "b"); err != nil || r != (Report{}) {
 		t.Fatalf("%+v %v", r, err)
 	}
-	// What the news forget after three months, the reports and events forget too.
-	s.Thin(day + 91*day)
+	// What the news forget after three months, the reports and events forget too, and only that.
+	s.AddReport(Report{ID: "b", Event: "b", What: "outage", Publisher: "Two", Seen: 2 * day})
+	s.SetEvent(Event{ID: "b", Status: "waits"})
+	s.Thin(day + day/2 + 90*day)
 	if r, _ := s.Report(ctx, "a"); r != (Report{}) {
 		t.Fatalf("%+v", r)
 	}
 	if e, _ := s.Event(ctx, "a"); e != (Event{ID: "a"}) {
 		t.Fatalf("%+v", e)
+	}
+	if e, _ := s.Event(ctx, "b"); e.Status != "waits" {
+		t.Fatalf("the event of a kept item is gone: %+v", e)
 	}
 }

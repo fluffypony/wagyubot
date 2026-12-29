@@ -301,12 +301,12 @@ func TestNews(t *testing.T) {
 
 	list := r.ok("news", nil, "4 rated, 1 more rated as noise", "id r1", ": rumour, monero.town (chain_attack), weight 3 critical",
 		"text withheld", `title: "Binance will delist XMR"`, "link: https://www.binance.com/x",
-		"Event reported by Binance, Decrypt: Confirmed. Buys no HXMR for 60 minutes.\n  Published ", "Event reported by monero.town: A rumour: it changes nothing.",
+		"Event reported by Binance, Decrypt: Confirmed on ", ". Bought no HXMR for up to 60 minutes.\n  Published ", "Event reported by monero.town: A rumour: it changes nothing.",
 		"Published 6 Feb 2024 09:30, first seen "+time.Now().Format("2 Jan 2006"))
 	secret(t, "news", list)
 	secret(t, "status", r.ok("status", nil, "Decrypt: Binance removes Monero [news o2]"))
 	secret(t, "wait", r.ok("wait", map[string]any{"seconds": 5}, "This happened", "Binance removes Monero"))
-	secret(t, "history", r.ok("history", nil, "Journal", "Binance and Decrypt report it", "Binance removes Monero"))
+	secret(t, "history", r.ok("history", nil, "Journal", "Binance and Decrypt report a delisting of Monero.", "Binance removes Monero"))
 
 	r.refused("judge_news", map[string]any{"id": "nope", "verdict": "harmless", "note": "x"}, "no news item")
 	r.refused("judge_news", map[string]any{"id": "r1", "verdict": "fine", "note": "x"}, "the verdict must be")

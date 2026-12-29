@@ -52,9 +52,10 @@ CREATE TABLE IF NOT EXISTS prices (time INTEGER PRIMARY KEY, xmr REAL NOT NULL);
 	`
 CREATE TABLE reports (
 	id TEXT PRIMARY KEY, event TEXT NOT NULL, what TEXT NOT NULL, publisher TEXT NOT NULL, tier INTEGER NOT NULL, words TEXT NOT NULL,
-	time INTEGER NOT NULL, seen INTEGER NOT NULL, weight INTEGER NOT NULL, witness INTEGER NOT NULL) WITHOUT ROWID;
+	time INTEGER NOT NULL, seen INTEGER NOT NULL, weight INTEGER NOT NULL, witness INTEGER NOT NULL, told INTEGER NOT NULL) WITHOUT ROWID;
 CREATE INDEX reports_what ON reports (what, seen);
-CREATE TABLE events (id TEXT PRIMARY KEY, grade INTEGER NOT NULL, status TEXT NOT NULL, until INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE events (
+	id TEXT PRIMARY KEY, grade INTEGER NOT NULL, held INTEGER NOT NULL, at INTEGER NOT NULL, status TEXT NOT NULL, until INTEGER NOT NULL) WITHOUT ROWID;
 `,
 }
 
@@ -588,63 +589,69 @@ type Report struct {
 	Time      int64 // 0 when it gives none that can be true
 	Seen      int64
 	Weight    int
-	// Witness says that it counts for its publisher: it is no rumour, it has a time, it is
-	// not another publisher's text, and no person judged it harmless.
+	// Witness says that it counts for its publisher: it is no rumour and has a time.
 	Witness bool
+	// Told says that the user was told of it, as one publisher's word.
+	Told bool
+	// Grade, Held and HeldAt are what Event has of its event. AddReport ignores them.
+	Grade  int
+	Held   int
+	HeldAt int64
 }
 
-const reportCols = `id, event, what, publisher, tier, words, time, seen, weight, witness`
+const reportCols = `id, event, what, publisher, tier, words, time, seen, weight, witness, told`
+
+const reportsWithEvent = `SELECT r.id, r.event, r.what, r.publisher, r.tier, r.words, r.time, r.seen, r.weight, r.witness, r.told,
+	coalesce(e.grade, 0), coalesce(e.held, 0), coalesce(e.at, 0) FROM reports r LEFT JOIN events e ON e.id = r.event`
 
 func scanReport(r *sql.Rows) (v Report, err error) {
-	err = r.Scan(&v.ID, &v.Event, &v.What, &v.Publisher, &v.Tier, &v.Words, &v.Time, &v.Seen, &v.Weight, &v.Witness)
+	err = r.Scan(&v.ID, &v.Event, &v.What, &v.Publisher, &v.Tier, &v.Words, &v.Time, &v.Seen, &v.Weight, &v.Witness, &v.Told,
+		&v.Grade, &v.Held, &v.HeldAt)
 	return
 }
 
 // AddReport records a report. A known ID changes nothing.
 func (s *Store) AddReport(r Report) {
-	s.do(`INSERT OR IGNORE INTO reports (`+reportCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.ID, r.Event, r.What, r.Publisher, r.Tier, r.Words, r.Time, r.Seen, r.Weight, r.Witness)
+	s.do(`INSERT OR IGNORE INTO reports (`+reportCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.ID, r.Event, r.What, r.Publisher, r.Tier, r.Words, r.Time, r.Seen, r.Weight, r.Witness, r.Told)
 }
 
 // Reports returns those of one kind of event that were written or seen since a time,
 // oldest first.
 func (s *Store) Reports(ctx context.Context, what string, since int64) ([]Report, error) {
-	return query(ctx, s, scanReport, `SELECT `+reportCols+` FROM reports WHERE what = ?1 AND (seen >= ?2 OR time >= ?2) ORDER BY seen, time, id`, what, since)
+	return query(ctx, s, scanReport, reportsWithEvent+` WHERE r.what = ?1 AND (r.seen >= ?2 OR r.time >= ?2) ORDER BY r.seen, r.time, r.id`, what, since)
 }
 
 // Report returns the report that an item made. It is empty when the item made none.
 func (s *Store) Report(ctx context.Context, id string) (Report, error) {
-	l, err := query(ctx, s, scanReport, `SELECT `+reportCols+` FROM reports WHERE id = ?`, id)
+	l, err := query(ctx, s, scanReport, reportsWithEvent+` WHERE r.id = ?`, id)
 	if err != nil || len(l) == 0 {
 		return Report{}, err
 	}
 	return l[0], nil
 }
 
-// Disown makes a report count for its publisher no more.
-func (s *Store) Disown(id string) {
-	s.do(`UPDATE reports SET witness = 0 WHERE id = ?`, id)
-}
-
 // Event is what came of the reports of one event.
 type Event struct {
 	ID     string
 	Grade  int    // how grave two publishers make it, or 0
+	Held   int    // the grade that the bot held back for, or 0
+	At     int64  // when it did
 	Status string // for the user
 	Until  int64  // when Status stops being true, or 0
 }
 
 // SetEvent records an event anew.
 func (s *Store) SetEvent(e Event) {
-	s.do(`INSERT OR REPLACE INTO events (id, grade, status, until) VALUES (?, ?, ?, ?)`, e.ID, e.Grade, e.Status, e.Until)
+	s.do(`INSERT OR REPLACE INTO events (id, grade, held, at, status, until) VALUES (?, ?, ?, ?, ?, ?)`, e.ID, e.Grade, e.Held, e.At, e.Status, e.Until)
 }
 
 // Event returns an event, with nothing but its ID when it is new.
 func (s *Store) Event(ctx context.Context, id string) (Event, error) {
 	l, err := query(ctx, s, func(r *sql.Rows) (e Event, err error) {
-		err = r.Scan(&e.ID, &e.Grade, &e.Status, &e.Until)
+		err = r.Scan(&e.ID, &e.Grade, &e.Held, &e.At, &e.Status, &e.Until)
 		return
-	}, `SELECT id, grade, status, until FROM events WHERE id = ?`, id)
+	}, `SELECT id, grade, held, at, status, until FROM events WHERE id = ?`, id)
 	if err != nil || len(l) == 0 {
 		return Event{ID: id}, err
 	}

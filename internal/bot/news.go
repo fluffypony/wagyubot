@@ -121,18 +121,12 @@ func (b *Bot) Judge(ctx context.Context, who, id, verdict, note string) (result 
 			}
 			ended := before - len(b.e.Holds)
 			b.forget(id)
-			counts := false
 			if who == engine.You {
-				if err := b.disown(id); err != nil {
-					return err
-				}
 				news = nil
-			} else {
-				r, err := b.store.Report(b.ctx, id)
-				if err != nil {
-					return err
-				}
-				counts = r.Witness
+			}
+			r, err := b.store.Report(b.ctx, id)
+			if err != nil {
+				return err
 			}
 			switch {
 			case len(news) > 0:
@@ -141,8 +135,8 @@ func (b *Bot) Judge(ctx context.Context, who, id, verdict, note string) (result 
 				result = "Noted. That hold has ended, but something else still holds the bot back."
 			case ended > 0:
 				result = "Noted. The bot trades normally again."
-			case counts:
-				result = "Noted, and the user sees it. The report still counts: a second publisher can still confirm it."
+			case r.Witness:
+				result = "Noted. The report still counts: a second publisher can still confirm it."
 			default:
 				result = "Noted. This item does not hold the bot back."
 			}

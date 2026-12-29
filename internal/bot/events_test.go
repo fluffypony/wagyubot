@@ -1,10 +1,14 @@
 package bot
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/fluffypony/wagyubot/internal/engine"
 	"github.com/fluffypony/wagyubot/internal/store"
@@ -56,6 +60,19 @@ func (d *desk) item(id string) store.News {
 	return n
 }
 
+// journal is every line about the news, the oldest first.
+func (d *desk) journal() (out []string) {
+	d.t.Helper()
+	l, err := d.b.Store().After(ctx, 0, store.Notice, 1000)
+	d.must(err)
+	for _, e := range l {
+		if e.Kind == "news" {
+			out = append(out, e.Text)
+		}
+	}
+	return out
+}
+
 // held returns the holds that the news caused since the last time, and ends them.
 func (d *desk) held() string {
 	d.t.Helper()
@@ -86,9 +103,13 @@ func TestOnePublisherIsNotEnough(t *testing.T) {
 	if n := d.item("aaa"); n.Status != waiting || n.Publisher != "Rogue" || n.Event != "a" || n.Grade != 0 || n.Did != "" {
 		t.Fatalf("%+v", n)
 	}
-	// The person hears of it once, and what to expect.
-	if a := d.told(); len(a) != 1 || !strings.Contains(a[0], "waits for a second one") || !strings.Contains(a[0], "Rogue: Attack!") {
+	// The person hears of it once, and what to expect. The notification has no headline, which
+	// is the publisher's own words; the journal has it.
+	if a := d.told(); len(a) != 1 || a[0] != "Rogue reports an attack on Monero, and the bot waits for a second publisher before it acts." {
 		t.Fatalf("%q", a)
+	}
+	if !slices.ContainsFunc(d.journal(), func(line string) bool { return strings.HasSuffix(line, "before it acts. Rogue: Attack!") }) {
+		t.Fatalf("%q", d.journal())
 	}
 
 	// Rumours are never witnesses: one and a report of the press are one report, and two
@@ -99,7 +120,7 @@ func TestOnePublisherIsNotEnough(t *testing.T) {
 	if k := d.held(); k != "" {
 		t.Fatal(k)
 	}
-	if a := d.told(); len(a) != 1 || !strings.Contains(a[0], "One: Bug") {
+	if a := d.told(); len(a) != 1 || !strings.HasPrefix(a[0], "One reports a fault in Monero") {
 		t.Fatalf("a rumour alone wakes nobody: %q", a)
 	}
 	d.tell(report("r4", "Forum", Rumour, Critical, "theft_flows", 0, "Theft"))
@@ -130,7 +151,9 @@ func TestTwoPublishers(t *testing.T) {
 		t.Fatal(k)
 	}
 	a, b := d.item("a"), d.item("b")
-	if a.Event != "a" || b.Event != "a" || b.Grade != Serious || b.Did != "Buys no HXMR for 60 minutes." || b.Status != "Confirmed. Buys no HXMR for 60 minutes." || a.Status != b.Status {
+	// The line about the event stays true when the hold is over.
+	if a.Event != "a" || b.Event != "a" || b.Grade != Serious || b.Did != "Buys no HXMR for 60 minutes." || a.Status != b.Status ||
+		!strings.HasPrefix(b.Status, "Confirmed on ") || !strings.HasSuffix(b.Status, ". Bought no HXMR for up to 60 minutes.") {
 		t.Fatalf("%+v %+v", a, b)
 	}
 	if got := d.told(); len(got) != 0 {
@@ -210,9 +233,19 @@ func TestNewsHaveEightHours(t *testing.T) {
 		}))
 	}
 	spent(480)
-	d.tell(report("a", "Binance", Official, Critical, "outage", 0, "A"), report("b", "KuCoin", Official, Critical, "outage", 0, "B"))
+	d.tell(report("a", "Binance", Official, Critical, "outage", 0, "A"))
+	d.told()
+	d.tell(report("b", "KuCoin", Official, Critical, "outage", 0, "B"))
 	if n := d.item("b"); !strings.Contains(n.Status, "8 of the last 24 hours") || n.Did != "" || d.held() != "" {
 		t.Fatalf("%+v", n)
+	}
+	// The last that the user heard is that the bot waits, and it goes on trading: say so, once.
+	if a := d.told(); len(a) != 1 || !strings.Contains(a[0], "KuCoin report trouble") && !strings.Contains(a[0], "Binance and KuCoin report") || !strings.Contains(a[0], "Stop it yourself") {
+		t.Fatalf("%q", a)
+	}
+	d.tell(report("b2", "Third", Press, Critical, "outage", 0, "B2"))
+	if a := d.told(); len(a) != 0 || d.held() != "" {
+		t.Fatalf("%q", a)
 	}
 	// What is left runs out while a hold of official publishers is on.
 	spent(478)
@@ -304,15 +337,12 @@ func TestAVerdict(t *testing.T) {
 		t.Fatal(k)
 	}
 
-	// A report that a person judged harmless counts no more.
+	// On a report that waits, it is only noted: a second publisher can still confirm it.
 	d.tell(report("e", "One", Press, Critical, "hack", 0, "E"))
-	judge(engine.You, "e", Harmless, "does not hold the bot back")
-	if n := d.item("e"); n.Status != "You judged it harmless." {
-		t.Fatalf("%+v", n)
-	}
+	judge(engine.You, "e", Harmless, "a second publisher can still confirm it")
 	d.tell(report("f", "Two", Press, Critical, "hack", 0, "F"))
-	if n := d.item("f"); n.Status != waiting || d.kinds() != "" {
-		t.Fatalf("%+v", n)
+	if k := d.held(); k != "news:pause" {
+		t.Fatal(k)
 	}
 
 	// Releasing the hold on the dashboard is as good: the event stays answered.
@@ -341,5 +371,275 @@ func TestByEvent(t *testing.T) {
 	want := []string{"Exchange, Paper, Forum exchange early late forum", " source noise", " source old noise"}
 	if !slices.Equal(ids, want) {
 		t.Fatalf("%q", ids)
+	}
+}
+
+// A minor report of one publisher and a grave one of another confirm only what both say.
+// The grave one still waits, and the user hears of it, at every setting and in either order.
+func TestALesserReportSilencesNothing(t *testing.T) {
+	for _, setting := range []string{"guard", "balanced", "fast"} {
+		t.Run(setting, func(t *testing.T) {
+			d := newsDesk(t, setting)
+			d.tell(report("a", "Decrypt", Press, Worth, "hyperliquid_trouble", 0, "Leverage cut"))
+			d.tell(report("b", "The Block", Press, Critical, "hyperliquid_trouble", 0, "Bridge hacked"))
+			if a := d.told(); len(a) != 1 || !strings.HasPrefix(a[0], "The Block reports trouble at Hyperliquid") {
+				t.Fatalf("%q", a)
+			}
+			n := d.item("b")
+			if setting == "fast" {
+				// Worth knowing is enough to trade carefully, and no more.
+				if k := d.held(); k != "news:careful" || n.Grade != Worth || !strings.HasPrefix(n.Status, "Confirmed") {
+					t.Fatalf("%s %+v", k, n)
+				}
+			} else if k := d.held(); k != "" || n.Status != waiting || n.Grade != 0 {
+				t.Fatalf("%s %+v", k, n)
+			}
+			d.tell(report("c", "Third", Press, Critical, "hyperliquid_trouble", 0, "Bridge drained"))
+			if k := d.held(); k != "news:pause" {
+				t.Fatal(k)
+			}
+		})
+	}
+	d := newsDesk(t, "balanced")
+	d.tell(report("b", "The Block", Press, Critical, "hyperliquid_trouble", 0, "Bridge hacked"), report("a", "Decrypt", Press, Worth, "hyperliquid_trouble", 0, "Leverage cut"))
+	if n := d.item("a"); d.held() != "" || n.Status != waiting || n.Grade != 0 {
+		t.Fatalf("%+v", n)
+	}
+}
+
+// An event that was answered does not swallow a graver report: that one has a line of its
+// own, which waits, and the user hears of it. A second publisher then brings the stronger
+// hold.
+func TestAGraverReportWaits(t *testing.T) {
+	d := newsDesk(t, "balanced")
+	delisted := func(id, publisher string, tier, weight int, title string) store.News {
+		n := report(id, publisher, tier, weight, Delisting, 0, title)
+		n.Venue = "binance"
+		return n
+	}
+	d.tell(delisted("a", "Binance", Official, Serious, "Futures go"), delisted("b", "CoinGape", Press, Serious, "Binance ends XMR futures"))
+	if k := d.held(); k != "news:no_buying" {
+		t.Fatal(k)
+	}
+	d.told()
+	d.tell(delisted("c", "Binance", Official, Critical, "Binance will delist XMR"))
+	n := d.item("c")
+	if a := d.told(); len(a) != 1 || a[0] != "Binance reports a delisting of Monero, and the bot waits for a second publisher before it does more." {
+		t.Fatalf("%q", a)
+	}
+	if d.held() != "" || n.Event != "c" || n.Status != waiting || n.Grade != 0 || n.Did != "" {
+		t.Fatalf("%+v", n)
+	}
+	// What says no more than was answered joins the answered line.
+	d.tell(delisted("d", "Decrypt", Press, Serious, "Binance futures without XMR"))
+	if n := d.item("d"); n.Event != "a" || !strings.HasPrefix(n.Did, "Nothing more") {
+		t.Fatalf("%+v", n)
+	}
+	// A rumour is never the graver report, whatever it says.
+	d.tell(delisted("f", "Forum", Rumour, Critical, "Binance rumour"))
+	if n := d.item("f"); n.Event != "a" {
+		t.Fatalf("%+v", n)
+	}
+	d.tell(delisted("e", "CoinGape", Press, Critical, "Binance drops Monero"))
+	if k := d.held(); k != "news:pause" {
+		t.Fatal(k)
+	}
+	if n := d.item("c"); n.Grade != Critical || d.item("e").Event != "c" {
+		t.Fatalf("%+v", n)
+	}
+}
+
+// One publisher cannot keep the user from hearing of the next one's report, whether or not
+// somebody has judged it.
+func TestNobodyIsMuted(t *testing.T) {
+	d := newsDesk(t, "balanced")
+	delisted := func(id, publisher string, tier int, title string) store.News {
+		n := report(id, publisher, tier, Critical, Delisting, 0, title)
+		n.Venue = "kucoin"
+		return n
+	}
+	d.tell(delisted("a", "Decrypt", Press, "KuCoin to delist Monero, sources say"))
+	if _, err := d.b.Judge(ctx, engine.You, "a", Harmless, "Made up."); err != nil {
+		t.Fatal(err)
+	}
+	d.tell(delisted("a2", "Decrypt", Press, "KuCoin to delist Monero, sources insist"))
+	if a := d.told(); len(a) != 1 {
+		t.Fatalf("once for each publisher: %q", a)
+	}
+	// Three days later the exchange says it itself. The event is the same one still.
+	d.later(72 * time.Hour)
+	d.tell(delisted("b", "KuCoin", Official, "KuCoin Will Delist Monero (XMR)"))
+	if a := d.told(); len(a) != 1 || !strings.HasPrefix(a[0], "KuCoin reports a delisting") || d.item("b").Event != "a" {
+		t.Fatalf("%q", a)
+	}
+	d.tell(delisted("c", "CoinGape", Press, "KuCoin Delists Monero"))
+	if k, a := d.held(), d.told(); k != "news:pause" || len(a) != 0 {
+		t.Fatalf("%s: the user has just heard of it: %q", k, a)
+	}
+
+	// What the user heard three days ago does not make a hold of today old news.
+	d = newsDesk(t, "balanced")
+	d.tell(delisted("a", "Decrypt", Press, "KuCoin to delist Monero, sources say"))
+	d.told()
+	d.later(72 * time.Hour)
+	old := delisted("b", "KuCoin", Official, "KuCoin Will Delist Monero (XMR)")
+	old.Time = d.b.now() - 4*hour
+	d.tell(old, delisted("c", "CoinGape", Press, "KuCoin Delists Monero"))
+	if k, a := d.held(), d.told(); k != "news:pause" || len(a) != 1 || !strings.HasPrefix(a[0], "KuCoin and CoinGape report") {
+		t.Fatalf("%s: %q", k, a)
+	}
+}
+
+// Text that one publisher takes from another is one report of its author's, however it got
+// there first. It takes nothing from the one who wrote it, and nothing from the copier's own words.
+func TestCopiedText(t *testing.T) {
+	const official = "KuCoin Will Delist Monero (XMR)"
+	delisted := func(id, publisher string, tier int, at int64, title string) store.News {
+		n := report(id, publisher, tier, Critical, Delisting, at, title)
+		n.Venue = "kucoin"
+		return n
+	}
+	// A press source has the official title first, with no time or an old one. It vetoes nothing.
+	for name, old := range map[string]func(now int64) store.News{
+		"no time": func(int64) store.News {
+			n := delisted("x", "Rogue", Press, 0, official)
+			n.Undated = true
+			return n
+		},
+		"seven hours old": func(now int64) store.News { return delisted("x", "Rogue", Press, now-7*hour, official) },
+		"in time":         func(now int64) store.News { return delisted("x", "Rogue", Press, now-2*minute, official) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newsDesk(t, "balanced")
+			d.tell(old(d.b.now()))
+			d.told()
+			d.tell(delisted("k", "KuCoin", Official, 0, official))
+			// The party itself is news even when somebody had its words first.
+			if a := d.told(); len(a) != 1 || !strings.HasPrefix(a[0], "KuCoin reports") {
+				t.Fatalf("%q", a)
+			}
+			if k := d.held(); k != "" {
+				t.Fatal(k)
+			}
+			d.tell(delisted("g", "CoinGape", Press, 0, "KuCoin Delists Monero; What's The Reason?"))
+			if k := d.held(); k != "news:pause" {
+				t.Fatal(k, d.item("g"))
+			}
+		})
+	}
+
+	// A paper that first repeats the exchange has its own say afterwards.
+	d := newsDesk(t, "balanced")
+	now := d.b.now()
+	d.tell(delisted("k", "KuCoin", Official, now-3*minute, official), delisted("g", "CoinGape", Press, now-2*minute, official))
+	if k := d.held(); k != "" {
+		t.Fatal(k)
+	}
+	d.tell(delisted("g2", "CoinGape", Press, 0, "KuCoin Delists Monero; What's The Reason?"))
+	if k := d.held(); k != "news:pause" {
+		t.Fatal(k)
+	}
+
+	// One story that another site carries, and then the same publisher's next one, are one witness.
+	d = newsDesk(t, "balanced")
+	now = d.b.now()
+	d.tell(report("a", "One", Press, Critical, "outage", now-10*minute, "First"), report("b", "Two", Press, Critical, "outage", now-5*minute, "First"),
+		report("c", "One", Press, Critical, "outage", now-minute, "Second"))
+	if k := d.held(); k != "" {
+		t.Fatal(k)
+	}
+	d.tell(report("d", "Third", Press, Critical, "outage", 0, "Third"))
+	if k := d.held(); k != "news:pause" {
+		t.Fatal(k)
+	}
+}
+
+// later moves the exchange's clock, which the bot goes by.
+func (d *desk) later(by time.Duration) {
+	d.t.Helper()
+	d.x.SetClock(by)
+	d.until("the exchange's clock", func(s *State) bool {
+		return (time.Duration(s.Time-time.Now().Add(by).UnixMilli()) * time.Millisecond).Abs() < 30*time.Second
+	})
+}
+
+// What one answer used up cannot help to set off a second one: one publisher alone would
+// bring it by reporting an old time, as soon as the bot has forgotten the first.
+func TestUsedReportsAnswerNothingAgain(t *testing.T) {
+	d := newsDesk(t, "balanced")
+	d.tell(report("a", "One", Press, Critical, "outage", 0, "A"), report("b", "Two", Press, Critical, "outage", 0, "B"))
+	if k := d.held(); k != "news:pause" {
+		t.Fatal(k)
+	}
+	d.later(6*time.Hour + 11*time.Minute)
+	d.tell(report("c", "Three", Press, Critical, "outage", d.b.now()-150*minute, "C"))
+	if n := d.item("c"); d.held() != "" || n.Status != waiting || n.Event != "c" {
+		t.Fatalf("%+v", n)
+	}
+	// Two new reports are a new event.
+	d.tell(report("d", "Four", Press, Critical, "outage", 0, "D"))
+	if k := d.held(); k != "news:pause" {
+		t.Fatal(k)
+	}
+}
+
+// The line about an event says why the bot waits.
+func TestWhyItWaits(t *testing.T) {
+	d := newsDesk(t, "balanced")
+	delisted := func(id, publisher string, tier int, at int64) store.News {
+		n := report(id, publisher, tier, Critical, Delisting, at, id)
+		n.Venue = "kucoin"
+		return n
+	}
+	d.tell(delisted("kucoin", "KuCoin", Official, d.b.now()-7*hour))
+	d.tell(delisted("forklog", "ForkLog", Press, 0))
+	if n := d.item("forklog"); n.Status != apart || n.Event != "kucoin" {
+		t.Fatalf("%+v", n)
+	}
+	d.tell(report("r", "Monero releases", Official, Worth, "release", 0, "v1"))
+	if n := d.item("r"); n.Status != ignored {
+		t.Fatalf("%+v", n)
+	}
+}
+
+// A publisher that goes on about one kind of event is listened to fifty times. The rest of
+// what it writes is listed with the event, and costs the bot nothing.
+func TestAFlood(t *testing.T) {
+	d := newsDesk(t, "balanced")
+	var items []store.News
+	for i := range mostReports + 30 {
+		items = append(items, report(fmt.Sprint("f", i), "Rogue", Press, Critical, "outage", 0, fmt.Sprint("Outage ", i)))
+	}
+	d.tell(items...)
+	past, err := d.b.Store().Reports(ctx, "outage", 0)
+	if d.must(err); len(past) != mostReports {
+		t.Fatal(len(past))
+	}
+	if n := d.item(fmt.Sprint("f", mostReports+29)); n.Event != "f0" || n.Publisher != "Rogue" {
+		t.Fatalf("%+v", n)
+	}
+	d.tell(report("g", "Honest", Press, Critical, "outage", 0, "Outage"))
+	if k := d.held(); k != "news:pause" {
+		t.Fatal(k)
+	}
+}
+
+// What the bot holds is saved with the item that made it: what the file has at any moment
+// is what a crash leaves.
+func TestACrashKeepsTheHold(t *testing.T) {
+	d := newsDesk(t, "balanced")
+	d.tell(report("a", "One", Press, Critical, "outage", 0, "A"), report("b", "Two", Press, Critical, "outage", 0, "B"),
+		report("c", "One", Press, Critical, "hack", 0, "C"))
+	crashed := t.TempDir()
+	for _, name := range []string{"wagyubot.db", "wagyubot.db-wal"} {
+		data, err := os.ReadFile(filepath.Join(d.dir, name))
+		d.must(err)
+		d.must(os.WriteFile(filepath.Join(crashed, name), data, 0o600))
+	}
+	d.stop()
+	r := run(t, d.x, crashed)
+	r.until("the hold of before the crash", func(s *State) bool { return r.kinds() == "news:pause" })
+	if !r.b.Store().Known("a") || !r.b.Store().Known("b") {
+		t.Fatal("the items are gone")
 	}
 }

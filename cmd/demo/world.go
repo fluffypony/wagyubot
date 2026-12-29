@@ -332,18 +332,26 @@ func (w *world) profitTail(ms int64, by float64) {
 // confirmed adds an event that two publishers report: the second one sets the hold off.
 func (w *world) confirmed(kind string, since, until int64, first, second store.News) {
 	does := map[string]string{bot.KindPause: "Takes its orders down for 60 minutes.", bot.KindNoBuying: "Buys no HXMR for 60 minutes."}[kind]
+	did := map[string]string{bot.KindPause: "Took its orders down", bot.KindNoBuying: "Bought no HXMR"}[kind]
 	for _, n := range []*store.News{&first, &second} {
-		n.Seen, n.Publisher, n.Event, n.Grade, n.Status = n.Time+40_000, n.Source, first.ID, first.Weight, "Confirmed. "+does
+		n.Seen, n.Publisher, n.Event, n.Grade = n.Time+40_000, n.Source, first.ID, first.Weight
+		n.Status = "Confirmed on " + time.UnixMilli(since).Format("Jan 2 15:04") + ". " + did + " for up to 60 minutes."
 	}
 	second.Did = does
 	w.news = append([]store.News{second, first}, w.news...)
 	slices.SortStableFunc(w.news, func(a, b store.News) int { return int(b.Time - a.Time) })
-	why := first.Source + " and " + second.Source + " report it. " + second.Source + ": " + second.Title
+	who := first.Source + " and " + second.Source + " report " + bot.EventName(first.Kind) + "."
+	title := second.Source + ": " + second.Title
 	if until > time.Now().UnixMilli() {
-		w.hold("news", kind, since, until, why, second.ID)
+		w.hold("news", kind, since, until, who+" "+title, second.ID)
 	}
-	w.note(first.Seen, store.Urgent, "news", "news", "One publisher reports it, and the bot waits for a second one before it acts. "+first.Source+": "+first.Title)
-	w.note(since, store.Notice, "news", "news", why+". "+does)
+	w.note(first.Seen, store.Urgent, "news", "news", waits(first))
+	w.note(since, store.Notice, "news", "news", who+" "+does+" "+title)
+}
+
+// waits is what the bot writes about a grave report of one publisher.
+func waits(n store.News) string {
+	return n.Source + " reports " + bot.EventName(n.Kind) + ", and the bot waits for a second publisher before it acts. " + n.Source + ": " + n.Title
 }
 
 func (w *world) stories(ms, age int64) {
@@ -360,19 +368,20 @@ func (w *world) stories(ms, age int64) {
 		w.news = append(w.news, n)
 	}
 	const lapsed = "No second publisher within six hours."
+	const ignored = "At your setting it changes nothing."
 	add(34*minute, "monero.town", 3, "Is anyone else seeing slow confirmations tonight?", "https://monero.town/post/1", "", 0, "", "", "")
 	add(3*hour, "CoinDesk", 2, "Monero climbs as traders weigh exchange rules in Europe", "https://www.coindesk.com/", "", 0, "", "", "")
-	add(7*hour, "Monero", 1, "Monero v0.18.5.0 'Fluorine Fermi' released", "https://github.com/monero-project/monero/releases", "release", 1, lapsed, "", "")
+	add(7*hour, "Monero", 1, "Monero v0.18.5.0 'Fluorine Fermi' released", "https://github.com/monero-project/monero/releases", "release", 1, ignored, "", "")
 	add(26*hour, "Kraken", 1, "Kraken pauses XMR deposits for a wallet upgrade", "https://status.kraken.com/", "deposits_closed", 2,
 		lapsed, bot.Harmless, "Routine, and announced the week before.")
-	add(52*hour, "The Block", 2, "Hyperliquid validators vote on a change to funding rates", "https://www.theblock.co/", "hyperliquid_trouble", 1, lapsed, "", "")
+	add(52*hour, "The Block", 2, "Hyperliquid validators vote on a change to funding rates", "https://www.theblock.co/", "hyperliquid_trouble", 1, ignored, "", "")
 	add(90*hour, "Google News", 3, "Monero 'exploit' claim spreads without a source", "https://news.google.com/", "chain_bug", 2,
 		"A rumour: it changes nothing.", bot.Unsure, "No primary source found.")
 	// A grave report that waits: the user hears of it and the bot does nothing yet.
 	report := "Hyperliquid users say that withdrawals are stuck"
 	add(40*minute, "Decrypt", 2, report, "https://decrypt.co/", "hyperliquid_trouble", 2, "Waits for a second publisher.", "", "")
 	if age > 40*minute {
-		w.note(ms-39*minute, store.Urgent, "news", "news", "One publisher reports it, and the bot waits for a second one before it acts. Decrypt: "+report)
+		w.note(ms-39*minute, store.Urgent, "news", "news", waits(store.News{Source: "Decrypt", Kind: "hyperliquid_trouble", Title: report}))
 	}
 	slices.SortStableFunc(w.news, func(a, b store.News) int { return int(b.Time - a.Time) })
 }

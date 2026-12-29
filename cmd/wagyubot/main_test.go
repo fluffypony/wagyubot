@@ -918,7 +918,7 @@ func TestNewsTogether(t *testing.T) {
 	}
 	for _, want := range []string{
 		"critical  Exchange, Paper\n  Withdrawals of HXMR are stuck\n  Hyperliquid stands still, says Paper (Paper, press, ",
-		"  Bot: Confirmed. Takes its orders down for 60 minutes.\n",
+		". Took its orders down for up to 60 minutes.\n",
 		"critical  Paper, press\n  A theft that only Paper reports\n",
 		"  Bot: Waits for a second publisher.\n",
 	} {

@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
 
@@ -27,6 +26,26 @@ const (
 	HXMRDoubt    = "hxmr_doubt"
 )
 
+// eventNames say what each kind of event is, for a notification: it has no headline,
+// which is one publisher's own words.
+var eventNames = map[string]string{
+	Delisting:             "a delisting of Monero",
+	WagyuTrouble:          "trouble at Wagyu",
+	HXMRDoubt:             "trouble with HXMR",
+	"hyperliquid_trouble": "trouble at Hyperliquid",
+	"deposits_closed":     "closed Monero deposits or withdrawals",
+	"chain_attack":        "an attack on Monero",
+	"chain_bug":           "a fault in Monero",
+	"usdc_depeg":          "trouble with USDC",
+	"theft_flows":         "stolen money going into Monero",
+	"regulation":          "a move against Monero or Hyperliquid",
+	"release":             "a Monero release",
+	"listing":             "a listing of Monero",
+}
+
+// EventName is what a kind of event is called, or "".
+func EventName(kind string) string { return eventNames[kind] }
+
 const (
 	// together is how far apart the reports of two publishers may be.
 	together = 6 * hour
@@ -36,17 +55,25 @@ const (
 	// sameExit is how long an exchange's delisting of Monero is one event: it leaves
 	// once, and articles follow for weeks.
 	sameExit = 14 * day
+	// mostReports is how many reports of one kind of event one publisher is listened to on.
+	// Its later ones are only listed, so that however much it writes, the bot is not held up.
+	mostReports = 50
 )
 
 // What the user reads about an event.
 const (
 	waiting  = "Waits for a second publisher."
+	apart    = "Reported more than six hours apart. Waits for another report."
+	ignored  = "At your setting it changes nothing."
 	lapsed   = "No second publisher within six hours."
 	tooOld   = "Two publishers, but too old to act on."
 	rumoured = "A rumour: it changes nothing."
 	noTime   = "It gives no time, so it does not count."
 	copied   = "The same words as another publisher's, so one report. Waits for a second."
 )
+
+// held says what a hold did, for an event that keeps the words after the hold.
+var held = map[string]string{KindCareful: "Traded carefully", KindNoBuying: "Bought no HXMR", KindPause: "Took its orders down"}
 
 // reactions says what an event does from a setting on, by how grave two publishers make it.
 var reactions = []struct {
@@ -91,15 +118,6 @@ func memoryOf(what string) int64 {
 	return together
 }
 
-// heard is an event that the bot answered or told the user of. It answers it once, and
-// once more when two publishers make it graver.
-type heard struct {
-	Event string `json:"event"`
-	At    int64  `json:"at"`
-	Grade int    `json:"grade"` // what it answered, or 0
-	Told  bool   `json:"told"`  // the user has heard of it
-}
-
 // React stores news and does what their events call for.
 func (b *Bot) React(ctx context.Context, items []store.News) error {
 	return b.do(ctx, func() error {
@@ -129,139 +147,219 @@ func (b *Bot) React(ctx context.Context, items []store.News) error {
 }
 
 // count adds the report of an item to its event and does what two publishers together
-// call for. It runs in the loop.
+// call for. It runs in the loop. It reads all before it writes: a read makes the store
+// commit what it was handed, and an event must not be saved without its hold.
 func (b *Bot) count(now int64, n *store.News) error {
 	key := what(*n)
-	if b.mem.Events == nil {
-		b.mem.Events = map[string]heard{}
-	}
-	maps.DeleteFunc(b.mem.Events, func(k string, h heard) bool { return now-h.At > memoryOf(k) })
+	memory := memoryOf(key)
 	// The other report may be up to six hours older than one that is three hours old.
-	past, err := b.store.Reports(b.ctx, key, now-max(memoryOf(key), together+oldNews))
+	past, err := b.store.Reports(b.ctx, key, now-max(memory, together+oldNews))
 	if err != nil {
 		return err
 	}
-
 	r := store.Report{ID: n.ID, Event: n.ID, What: key, Publisher: n.Publisher, Tier: n.Tier, Words: n.Words, Time: n.Time, Seen: now, Weight: n.Weight}
 	if n.Undated {
 		r.Time = 0
 	}
-	// Text that another publisher carries word for word is one witness. A rumour that
-	// repeats a headline takes nothing from the publisher that wrote it.
-	sameText := r.Words != "" && slices.ContainsFunc(past, func(p store.Report) bool {
-		return p.Publisher != r.Publisher && p.Tier != Rumour && p.Words == r.Words
-	})
-	r.Witness = r.Tier != Rumour && r.Time != 0 && !sameText
-	// A report belongs to the event that the bot answered, or else to that of another
-	// report of its time. At the first look the news of weeks arrive together.
-	h := b.mem.Events[key]
-	written := func(at, seen int64) int64 {
-		if at == 0 {
-			return seen
-		}
-		return at
-	}
-	near := func(at int64) bool {
-		mine := written(r.Time, r.Seen)
-		return max(at, mine)-min(at, mine) <= memoryOf(key)
-	}
-	if h.Event != "" && near(h.At) {
-		r.Event = h.Event
-	} else {
-		for _, p := range slices.Backward(past) {
-			if near(written(p.Time, p.Seen)) {
-				r.Event = p.Event
-				break
-			}
-		}
-	}
-	b.store.AddReport(r)
+	r.Witness = r.Tier != Rumour && r.Time != 0
 
-	// grade is how grave this report and one of another publisher make the event now,
-	// and ever how grave they would make it if it were not too old.
-	grade, ever, partner := 0, 0, ""
-	newest, witnessed, press := int64(0), r.Witness, r.Tier != Rumour
-	if r.Witness {
-		newest = r.Time
-	}
+	own, last := 0, ""
 	for _, p := range past {
-		if p.Event == r.Event {
-			press = press || p.Tier != Rumour
-			if p.Witness {
-				witnessed, newest = true, max(newest, p.Time)
-			}
+		if p.Publisher == r.Publisher {
+			own, last = own+1, p.Event
 		}
-		if !r.Witness || !p.Witness || p.Publisher == r.Publisher || max(p.Time, r.Time)-min(p.Time, r.Time) > together {
+	}
+	if own >= mostReports {
+		r.Event, r.What = last, ""
+		b.store.AddReport(r)
+		return nil
+	}
+
+	// answered is the gravest grade that the bot has held back for and still knows of. The
+	// reports of an event that it knows of no more are used up: they answer nothing again.
+	usedUp := func(p store.Report) bool { return p.Held > 0 && now-p.HeldAt > memory }
+	answered := 0
+	for _, p := range past {
+		if !usedUp(p) {
+			answered = max(answered, p.Held)
+		}
+	}
+
+	// r belongs to an event that is confirmed, when it says nothing graver than that or is
+	// a rumour, or else to that of another report of its time which waits. At the first look
+	// the news of weeks arrive together.
+	written := func(x store.Report) int64 { return cmp.Or(x.Time, x.Seen) }
+	near := func(at int64) bool { return max(at, written(r))-min(at, written(r)) <= memory }
+	confirmed, open := "", ""
+	for _, p := range past {
+		switch grave := max(p.Grade, p.Held); {
+		case usedUp(p) || !near(cmp.Or(p.HeldAt, written(p))):
+		case grave == 0:
+			open = p.Event
+		case r.Tier == Rumour || r.Weight <= grave:
+			confirmed = p.Event
+		}
+	}
+	r.Event = cmp.Or(confirmed, open, r.ID)
+
+	// A publisher that carries another's text tells what that one told, so the two are one
+	// witness. Who wrote the text first is its author. A rumour takes nothing from anybody.
+	first := map[string]store.Report{}
+	for _, p := range append(slices.Clip(past), r) {
+		if f, ok := first[p.Words]; p.Tier != Rumour && (!ok || written(p) < written(f)) {
+			first[p.Words] = p
+		}
+	}
+	author := func(p store.Report) string {
+		if f, ok := first[p.Words]; ok && p.Words != "" {
+			return f.Publisher
+		}
+		return p.Publisher
+	}
+
+	// grade is how grave r and a report of another publisher make the event now, and ever
+	// how grave they would make it if they were not too old.
+	grade, ever := 0, 0
+	var partner store.Report
+	for _, p := range past {
+		if !r.Witness || !p.Witness || usedUp(p) || p.Publisher == r.Publisher || author(p) == author(r) || max(p.Time, r.Time)-min(p.Time, r.Time) > together {
 			continue
 		}
 		g := min(p.Weight, r.Weight)
 		ever = max(ever, g)
 		if max(p.Time, r.Time) >= now-oldNews && g > grade {
-			grade, partner = g, p.Publisher
+			grade, partner = g, p
 		}
 	}
 
+	// gravest is what the gravest report of an event says, with r among them.
+	gravest := func(event string) int {
+		w := 0
+		if r.Witness {
+			w = r.Weight
+		}
+		for _, p := range past {
+			if p.Event == event && p.Witness {
+				w = max(w, p.Weight)
+			}
+		}
+		return w
+	}
+	// Two publishers confirm something when they make it graver than what the bot has
+	// answered, and either the bot reacts or they say as much as any report of the event.
+	// Otherwise the graver report goes on waiting.
+	kind, _ := reaction(b.mem.Controls.News, grade)
+	confirms := grade > answered && (kind != "" || grade >= gravest(partner.Event))
+	if confirms {
+		r.Event = partner.Event
+	}
 	event, err := b.store.Event(b.ctx, r.Event)
 	if err != nil {
 		return err
 	}
+
+	// told says that the user has heard from one publisher of something this grave.
+	told := func(weight int, of func(store.Report) bool) bool {
+		return slices.ContainsFunc(past, func(p store.Report) bool { return p.Told && p.Weight >= weight && of(p) })
+	}
+	// A grave report that no confirmation carries does nothing by itself, but a person
+	// should look. Each publisher gets this once, so that whoever writes one cannot keep
+	// the next one quiet. A paper that only repeats the words is no second time, but the
+	// party itself always is news.
+	covered := max(answered, event.Grade)
+	r.Told = r.Witness && r.Weight >= Serious && now-r.Time <= oldNews && r.Weight > covered && !(confirms && grade >= Serious) &&
+		!told(r.Weight, func(p store.Report) bool {
+			return now-p.Seen <= memory && (p.Publisher == r.Publisher || r.Tier != Official && p.Words == r.Words)
+		})
+	b.store.AddReport(r)
+
 	switch {
-	case grade > 0:
-		b.confirmed(now, n, &event, h, key, grade, partner)
-	case event.Grade > 0:
-		// It is confirmed already, and this report changes nothing.
-	case ever > 0:
+	case confirms:
+		heard := told(grade, func(p store.Report) bool { return p.Event == r.Event && now-p.Seen <= together })
+		b.confirmed(now, n, &event, partner.Publisher, grade, heard)
+	case event.Grade > 0 || grade > 0 && r.Weight <= answered:
+		if grade > 0 && grade <= answered {
+			n.Did = "Nothing more: the bot reacted to this event already."
+		}
+	case !r.Witness:
+		// A rumour, or a report without a time, changes nothing of what an event waits for.
+		if event.Status == "" || event.Status == rumoured && r.Tier != Rumour {
+			event.Status = rumoured
+			if r.Tier != Rumour {
+				event.Status = noTime
+			}
+		}
+	case ever > 0 && grade == 0:
 		event.Status, event.Until = tooOld, 0
-	case witnessed:
+	default:
+		newest, far, same := r.Time, false, false
+		for _, p := range past {
+			same = same || p.Publisher != r.Publisher && p.Tier != Rumour && p.Words == r.Words && r.Words != ""
+			if p.Event == r.Event && p.Witness {
+				newest = max(newest, p.Time)
+				far = far || p.Publisher != r.Publisher && author(p) != author(r) && max(p.Time, r.Time)-min(p.Time, r.Time) > together
+			}
+		}
 		event.Status, event.Until = waiting, newest+together
-		if sameText {
-			event.Status = copied
-		}
-		if newest+together < now {
+		switch kind, _ := reaction(b.mem.Controls.News, gravest(r.Event)); {
+		case kind == "":
+			event.Status, event.Until = ignored, 0
+		case newest+together < now:
 			event.Status, event.Until = lapsed, 0
+		case same:
+			event.Status = copied
+		case far && grade == 0:
+			event.Status = apart
 		}
-	case !press:
-		event.Status, event.Until = rumoured, 0
-	case n.Undated:
-		event.Status, event.Until = noTime, 0
-	case sameText:
-		event.Status, event.Until = copied, 0
 	}
 	b.store.SetEvent(event)
 
-	// A grave report from one publisher does nothing by itself, but a person should look.
-	if grade == 0 && r.Witness && n.Weight >= Serious && now-r.Time <= oldNews && !h.Told {
-		h.Event, h.At, h.Told = r.Event, now, true
-		b.mem.Events[key] = h
-		b.note(store.Urgent, engine.News, "news", "One publisher reports it, and the bot waits for a second one before it acts. "+subject(*n))
+	if r.Told {
+		does := "acts"
+		if covered > 0 || confirms {
+			does = "does more"
+		}
+		b.note(store.Urgent, engine.News, "news", fmt.Sprintf("%s reports %s, and the bot waits for a second publisher before it %s.",
+			n.Publisher, cmp.Or(eventNames[n.Kind], "an event"), does), subject(*n))
 	}
 	return nil
 }
 
-// confirmed answers an event that two publishers report.
-func (b *Bot) confirmed(now int64, n *store.News, event *store.Event, h heard, key string, grade int, partner string) {
-	event.Grade, event.Until = max(event.Grade, grade), 0
+// confirmed answers an event that two publishers report. heard says that the user was
+// told of it already.
+func (b *Bot) confirmed(now int64, n *store.News, event *store.Event, partner string, grade int, heard bool) {
+	before := event.Grade
+	event.Grade, event.Until = max(before, grade), 0
 	kind, minutes := reaction(b.mem.Controls.News, grade)
+	who := fmt.Sprintf("%s and %s report %s.", partner, n.Publisher, cmp.Or(eventNames[n.Kind], "an event"))
+	level := store.Notice
+	if grade >= Serious && !heard {
+		level = store.Urgent
+	}
 	switch {
-	case h.Grade >= grade:
-		n.Did = "Nothing more: the bot reacted to this event already."
 	case kind == "":
-		if h.Grade == 0 {
-			event.Status = "Confirmed. At your setting it changes nothing."
+		if before == 0 {
+			event.Status = "Confirmed. " + ignored
 		}
 	case b.mem.NewsTime.used(now) >= maxHeld:
-		event.Status = fmt.Sprintf("Confirmed. News has held the bot back for %d of the last 24 hours, so it changes nothing more.", maxHeld/60)
-	default:
-		why := fmt.Sprintf("%s and %s report it. %s", partner, n.Publisher, subject(*n))
-		b.hold(engine.News, kind, now+minutes*minute, why, n.ID)
-		n.Did = fmt.Sprintf("%s for %d minutes.", doing[kind], minutes)
-		event.Status = "Confirmed. " + n.Did
-		level := store.Notice
-		if !h.Told && grade >= Serious {
+		// The user heard at most that the bot waits, and it goes on trading: say so, once.
+		if grade <= before {
+			break
+		}
+		event.Status = fmt.Sprintf("Confirmed on %s. News had held the bot back for %d of the last 24 hours then, so it changed nothing.", stamp(now), maxHeld/60)
+		if grade >= Serious {
 			level = store.Urgent
 		}
-		b.note(level, engine.News, "news", why+". "+n.Did)
-		b.mem.Events[key] = heard{Event: event.ID, At: now, Grade: grade, Told: true}
+		b.note(level, engine.News, "news", fmt.Sprintf("%s News has held the bot back for %d of the last 24 hours, so it changes nothing more. Stop it yourself if you think that you should.",
+			who, maxHeld/60), subject(*n))
+	default:
+		b.hold(engine.News, kind, now+minutes*minute, who+" "+subject(*n), n.ID)
+		// The hold is saved with the report and the event: a crash keeps all or none of them.
+		b.save()
+		n.Did = fmt.Sprintf("%s for %d minutes.", doing[kind], minutes)
+		event.Status = fmt.Sprintf("Confirmed on %s. %s for up to %d minutes.", stamp(now), held[kind], minutes)
+		event.Held, event.At = grade, now
+		b.note(level, engine.News, "news", who+" "+n.Did, subject(*n))
 	}
 }
 
@@ -289,22 +387,6 @@ func (b *Bot) holdsOf(id string) (out []engine.Hold, err error) {
 		}
 	}
 	return out, nil
-}
-
-// disown makes a report that the user judged harmless count for its publisher no more.
-func (b *Bot) disown(id string) error {
-	r, err := b.store.Report(b.ctx, id)
-	if err != nil || r.ID == "" {
-		return err
-	}
-	b.store.Disown(id)
-	event, err := b.store.Event(b.ctx, r.Event)
-	if err != nil {
-		return err
-	}
-	event.Status, event.Until = "You judged it harmless.", 0
-	b.store.SetEvent(event)
-	return nil
 }
 
 // ByEvent puts the reports of one event together, at the place of the first of them in l.
