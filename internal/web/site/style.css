@@ -510,8 +510,8 @@ dialog .buttons.start { justify-content: flex-start; margin: 12px 0; }
 .support .btn.copy { min-height: 36px; padding-block: 4px; }
 .past { border-top: 1px solid var(--line); }
 .note + .past { margin-top: 14px; }
-.stale-note { display: none; }
-.stale:has(.pay) .stale-note { display: flex; }
+.veil-note { display: none; }
+.stale:has(.pay) .veil-note { display: flex; }
 .stale .swap:has(.pay) { visibility: hidden; }
 .past summary { padding: 11px 0; }
 #monero-title { margin-top: 0; }
