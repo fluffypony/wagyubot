@@ -428,10 +428,7 @@ func TestTheDayOfASecondAccount(t *testing.T) {
 		}
 	}
 	r.must(r.b.Stop(ctx, true))
-	r.until("an empty account", func(s *State) bool {
-		return s.Phase == Stopped && s.Money.HXMRUSD < 10 && math.Abs(s.Money.Perp) < 1e-9
-	})
-	r.must(r.b.GoPaper(ctx, false))
+	r.paper()
 	before("on paper again", -30)
 }
 
@@ -595,10 +592,7 @@ func TestLive(t *testing.T) {
 	// Leaving: only when the account is empty.
 	r.refused(r.b.GoPaper(ctx, true), "still holds")
 	r.must(r.b.Stop(ctx, true))
-	r.until("an empty account", func(s *State) bool {
-		return s.Phase == Stopped && s.Money.HXMRUSD < 10 && math.Abs(s.Money.Perp) < 1e-9
-	})
-	r.must(r.b.GoPaper(ctx, false))
+	r.paper()
 	// In this wild market the paper account may hold so much that it buys nothing for a minute.
 	s = r.until("paper", func(s *State) bool { return s.Mode == Paper && (trading(s) || s.Phase == Careful) })
 	if _, err := os.Stat(r.b.keyPath()); !os.IsNotExist(err) {
@@ -622,6 +616,15 @@ func (r *rig) live(budget float64) {
 	r.must(r.b.GoLive(ctx, budget))
 	r.until("live orders", func(s *State) bool { return s.Mode == Live && trading(s) })
 	r.until("orders at the exchange", func(*State) bool { return r.resting() > 0 })
+}
+
+// paper goes back to paper once the account is empty. An order can be filled while it comes
+// down. Then the bot sells that first, and the person asks again.
+func (r *rig) paper() {
+	r.t.Helper()
+	r.until("an empty account that it may leave", func(s *State) bool {
+		return s.Phase == Stopped && s.Money.HXMRUSD < 10 && math.Abs(s.Money.Perp) < 1e-9 && r.b.GoPaper(ctx, false) == nil
+	})
 }
 
 // resting is how many orders the exchange holds for the account.
