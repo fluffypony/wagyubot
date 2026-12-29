@@ -1013,6 +1013,23 @@ func TestNeverMoreThanWasAsked(t *testing.T) {
 	}
 }
 
+// Wagyu's minimum is worth a sum of dollars, so it moves with the price of the coin. One that
+// goes above the amount and below it again fills no journal.
+func TestTheMinimumMoves(t *testing.T) {
+	r := newRig(t)
+	r.order()
+	r.see(r.shortOf("below_minimum", "7000000000000000000000000", "1000"))
+	for range 3 {
+		if r.see(r.shortOf("below_minimum", "9000000000000000000000001", "1000")); !r.s.Summary().Needs {
+			t.Fatal("nobody can send more than was asked for")
+		}
+		r.see(r.shortOf("below_minimum", "7000000000000000000000000", "1000"))
+	}
+	if n := r.noted(); len(n) != 2 || !strings.Contains(n[0], "only part") || !strings.Contains(n[1], "needs you") {
+		t.Fatalf("%q", n)
+	}
+}
+
 // Nothing that the bot did not ask for is taken: a bonus flip, or USDC with other decimals
 // than it has, which would make the amount that arrived look like another one.
 func TestNoFlipAndNoOtherUSDC(t *testing.T) {

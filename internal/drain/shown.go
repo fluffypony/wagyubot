@@ -322,7 +322,9 @@ func (r *record) news(live string) (key, line string, urgent bool) {
 		if r.beyond() {
 			return "minimum", needs, true
 		}
-		if r.short() != "" && r.owed() != "" {
+		// The minimum moves with the price of the coin. Somebody who was told that the order
+		// needs them is not told each time that it does.
+		if r.short() != "" && r.owed() != "" && r.Noted != "minimum" {
 			return "short " + r.arrived(), "Wagyu has only part of the deposit of " + what + ". The dashboard says what to send.", false
 		}
 	case actionRequired:
