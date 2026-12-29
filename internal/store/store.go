@@ -118,8 +118,8 @@ type News struct {
 	// Undated says that the source gives no time, or one that cannot be true. Such an item
 	// is shown and counts for no publisher.
 	Undated bool `json:"-"`
-	// Venue is the exchange that an item names, and Words are the words of its title that
-	// carry it. The bot needs them to count publishers, and keeps them with the report.
+	// Venue is the exchange that an item names, and Words are the words of its title in
+	// their order. The bot needs them to count publishers, and keeps them with the report.
 	Venue string `json:"-"`
 	Words string `json:"-"`
 	// Publisher owns the source. An item that reports an event belongs to one, with its

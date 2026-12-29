@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/fluffypony/wagyubot/internal/bot"
 	"github.com/fluffypony/wagyubot/internal/outside"
@@ -350,7 +351,10 @@ func (s source) news(it item, now time.Time) (store.News, bool) {
 		Undated: it.at.IsZero(),
 		Removal: s.removals && !it.at.IsZero() && j.kind == delisting && j.weight == bot.Critical && removal(title),
 	}
-	n.Words = strings.Join(wordsOf(n.Title), " ")
+	// Case and punctuation aside, so that a text that two publishers carry is known.
+	n.Words = strings.Join(strings.FieldsFunc(strings.ToLower(n.Title), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}), " ")
 	if j.kind == delisting {
 		n.Venue = venueOf(s.name, n.Title, j.line)
 	}

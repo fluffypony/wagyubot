@@ -398,8 +398,14 @@ func TestOneWitness(t *testing.T) {
 	c.unmoved(held)
 
 	c.say("Decrypt", "Binance will delist Monero")
-	c.say("CoinDesk", "Binance will delist Monero")
+	// Case and punctuation do not make it another text.
+	c.say("CoinDesk", "BINANCE will delist Monero!")
 	c.unmoved(held)
+	// The same news in words of its own is a second report.
+	c.say("CoinGape", "Binance to delist Monero")
+	if h := c.holds(); h != bot.KindPause {
+		t.Fatal(h)
+	}
 }
 
 // Anybody can write a rumour, so it is never a publisher's report.
