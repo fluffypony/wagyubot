@@ -17,8 +17,9 @@ COPY (
 
 -- perp.csv has the middle price of the XMR perp at the end of every second, as far as
 -- anybody could know it then. It is seen in two ways: in the book, which the archive has
--- once a minute, and in every trade, which met the best price of one side and so is half a
--- spread from the middle. The spread is that of the last book before the trade.
+-- once a minute, and in the trades. A sale met the best bid and a purchase the best ask, so
+-- the middle is between the last of each. When the last second had only one of them, the
+-- middle is half a spread away, and the spread is that of the last book before.
 CREATE TEMP TABLE books AS
 SELECT block_time_ms AS ms, bids[1].px::DOUBLE AS bid, asks[1].px::DOUBLE AS ask
 FROM 'raw/books_perp.parquet';
@@ -28,10 +29,16 @@ WITH trades AS (
     SELECT epoch_ms(timestamp) AS ms, if(side = 'buy', 1, -1) AS side, price::DOUBLE AS px, order_id
     FROM 'raw/fills_perp.parquet'
     WHERE crossed
+), sides AS (
+    -- Of the purchases of one moment, or its sales, the last order's furthest price.
+    SELECT ms, side, max(order_id) AS last, arg_max(px, (order_id, side * px)) AS px
+    FROM trades
+    GROUP BY ms, side
 ), traded AS (
-    -- Of the trades of one moment, the last order's furthest price.
-    SELECT t.ms, arg_max(t.px - t.side * (b.ask - b.bid) / 2, (t.order_id, t.side * t.px)) AS mid
-    FROM trades t ASOF JOIN books b ON t.ms > b.ms
+    SELECT t.ms, arg_max(if(t.ms - o.ms <= 1000, (t.px + o.px) / 2, t.px - t.side * (b.ask - b.bid) / 2), t.last) AS mid
+    FROM sides t
+    ASOF LEFT JOIN sides o ON o.side = -t.side AND t.ms >= o.ms
+    ASOF JOIN books b ON t.ms > b.ms
     GROUP BY t.ms
 )
 -- A book shows the moment after its trades.
