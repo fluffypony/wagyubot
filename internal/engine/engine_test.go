@@ -682,3 +682,51 @@ func TestMarksAreSecretAndStable(t *testing.T) {
 		t.Fatal(a, b)
 	}
 }
+
+// With no asks in the perp's book nobody can close a short. An exit that sells the HXMR
+// must not open one, and must not sell while one that it already sent is on its way.
+func TestAnExitLeavesNoShortThatNobodyCanClose(t *testing.T) {
+	for _, exit := range []strategy.Exit{strategy.Orderly, strategy.Urgent, strategy.Flee} {
+		tr := account("main", 1, Steady)
+		tr.Bound = true
+		w := newWorld(6, tr)
+		w.run(900, nil)
+		perp := w.book(w.perp, 1)
+		perp.Asks = nil
+		w.e.Apply(w.now, []core.Event{core.BookEvent{Coin: core.XMR, Book: perp}})
+		tr.Venue.(*paper.Account).Bal = core.Balance{USDC: 1000, HXMR: 1}
+		w.e.Holds = []Hold{{From: You, Limits: strategy.Limits{Exit: exit}}}
+		for range 30 {
+			w.now += 1000
+			w.e.Apply(w.now, []core.Event{core.BookEvent{Coin: core.XMR, Book: perp}, core.BookEvent{Coin: core.HXMR, Book: w.book(w.perp*1.017, 3)}})
+			w.e.Apply(w.now+500, []core.Event{core.TickEvent{}})
+		}
+		if b := tr.Venue.Balance(); b.Perp != 0 || b.HXMR > 0.01 {
+			t.Errorf("exit %v: %.4f HXMR and a perp of %.3f", exit, b.HXMR, b.Perp)
+		}
+	}
+}
+
+func TestAnOrderlySaleWaitsForAShortOnItsWay(t *testing.T) {
+	tr := account("main", 1, Steady)
+	tr.Bound = true
+	w := newWorld(6, tr)
+	w.run(900, nil)
+	w.e.Holds = []Hold{{From: You, Limits: strategy.Limits{Pause: true}}}
+	w.run(5, nil) // the quotes are gone
+	tr.Venue.(*paper.Account).Bal = core.Balance{USDC: 1000, HXMR: 1}
+	w.now += 2000
+	w.e.Apply(w.now, []core.Event{core.BookEvent{Coin: core.XMR, Book: w.book(w.perp, 1)}, core.BookEvent{Coin: core.HXMR, Book: w.book(w.perp*1.017, 3)}}) // the hedge leaves
+	hedge := find(tr.Venue.Open(), "h")
+	if hedge == nil || hedge.Side != core.Sell {
+		t.Fatalf("no hedge on its way: %+v", tr.Venue.Open())
+	}
+	// Its asks go, and a person stops the bot before the short has arrived.
+	perp := w.book(w.perp, 1)
+	perp.Asks = nil
+	w.e.Holds = []Hold{{From: You, Limits: strategy.Limits{Exit: strategy.Orderly}}}
+	w.e.Apply(w.now+150, []core.Event{core.BookEvent{Coin: core.XMR, Book: perp}})
+	if o := find(tr.Venue.Open(), "x"); o != nil {
+		t.Fatalf("sells while a short is on its way: %+v", o)
+	}
+}

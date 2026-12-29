@@ -231,7 +231,12 @@ func (t *Trader) Decide(now int64, m *market.Market, lim strategy.Limits) {
 			t.exitSince = now
 		}
 		if !quotesOpen { // resting offers hold the HXMR until they are gone
-			if o := strategy.Sell(m, bal, t.grids, lim.Exit, now-t.exitSince); o != nil {
+			// A short that is still on its way counts as there.
+			after := bal
+			if h := find(resting, "h"); h != nil && h.Side == core.Sell {
+				after.Perp -= h.Sz
+			}
+			if o := strategy.Sell(m, after, t.grids, lim.Exit, now-t.exitSince); o != nil {
 				want = append(want, *o)
 			}
 		}
