@@ -14,6 +14,7 @@ import (
 	"github.com/fluffypony/wagyubot/internal/bot"
 	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/engine"
+	"github.com/fluffypony/wagyubot/internal/fakehl"
 	"github.com/fluffypony/wagyubot/internal/store"
 )
 
@@ -41,6 +42,12 @@ var scenes = []struct{ name, what string }{
 	{"swapping", "on paper, a swap under way"},
 	{"swapneeds", "on paper, a swap that asks for a refund address"},
 	{"swapdone", "live, a swap that is done"},
+	{"out", "live, with HXMR that can be taken out as Monero"},
+	{"outsign", "live, Monero on its way out, before the signature"},
+	{"outdone", "live, Monero that was taken out"},
+	{"call", "live, a call for Monero stands"},
+	{"callwait", "live, a Monero deposit that waits for the coins"},
+	{"calldone", "live, a Monero deposit that arrived"},
 }
 
 func known(name string) bool {
@@ -52,7 +59,10 @@ const (
 	hour   = 60 * minute
 	day    = 24 * hour
 
-	account = "0x8f3a2c51d09b7e64a1c5f0e2b9d4a7c6e1f04b9d"
+	// The account of the demo is that of a key that anybody can know, so that the demo can
+	// sign for it. Nothing is ever on it.
+	demoKey = "0x0000000000000000000000000000000000000000000000000000000000000001"
+	account = "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf"
 )
 
 // world is the scripted bot of one scene.
@@ -159,7 +169,7 @@ func newWorld(scene string, now time.Time, every time.Duration) *world {
 	case "fresh", "starting", "locked":
 		age = 4 * minute
 		w.harness, w.agent, w.calls, w.seen, w.worth = "", "", 0, 0, 0
-	case "live", "keyends", "deadkey", "swap", "swapdone":
+	case "live", "keyends", "deadkey", "swap", "swapdone", "out", "outsign", "outdone", "call", "callwait", "calldone":
 		age = 9 * hour
 		w.mode, w.controls = bot.Live, engine.Controls{Budget: 2000, Risk: "steady", News: "balanced"}
 		w.full = ms + 15*hour
@@ -435,8 +445,12 @@ func (w *world) state(now time.Time) *bot.State {
 		Orders: []bot.Quote{}, Limits: w.limits(ms), Needs: append([]bot.Need{}, w.needs...), Full: w.full}
 
 	eq := p.Budget + profit
+	hxmr := w.hxmr
+	if w.swaps != nil && w.mode == bot.Live {
+		w.swaps.x.See(account, func(a *fakehl.Account) { hxmr = a.HXMR }) // less what was taken out
+	}
 	s.Money = bot.Money{Known: !starting, Equity: eq, Start: p.Budget, Profit: profit, Day: w.dayGain, Week: w.week, Parts: w.parts,
-		HXMR: w.hxmr, HXMRUSD: w.hxmr * worth, Perp: w.perp, USDC: eq - w.hxmr*worth, Bare: (w.hxmr + w.perp) * xmr,
+		HXMR: hxmr, HXMRUSD: hxmr * worth, Perp: w.perp, USDC: eq - w.hxmr*worth, Bare: (w.hxmr + w.perp) * xmr,
 		Budget: budget, Cap: p.Cap * budget, DayLoss: w.dayLoss, DayLossMax: losses.Day * budget, TotalLoss: w.lost, TotalLossMax: losses.Total * budget,
 		Actions: 9967, Fees: core.BaseFees}
 	if w.mode == bot.Live {
@@ -485,6 +499,7 @@ func (w *world) state(now time.Time) *bot.State {
 	if w.scene == "fresh" {
 		s.Agent.Can = []bot.Harness{}
 	}
+	s.Calls = w.theCalls(ms, xmr, premium, usual)
 	if w.swaps != nil {
 		if s.Drain = w.swaps.Summary(); s.Drain != nil && s.Drain.Needs {
 			s.Needs = append(s.Needs, bot.Need{Kind: "swap", Text: s.Drain.Need()})
@@ -791,7 +806,7 @@ func (w *world) goLive(budget float64) error {
 	w.controls, w.mode, w.since, w.full = c, bot.Live, ms, ms+day
 	w.parts, w.dayGain, w.week, w.dayLoss, w.lost, w.hxmr, w.perp = bot.Parts{}, 0, 0, 0, 0, 0, 0
 	w.fills, w.history = nil, nil
-	w.note(ms, store.Notice, "you", "mode", fmt.Sprintf("Live with %.0f dollars on 0x8f3a…4b9d. On the first day the bot uses %.0f of that.", budget, math.Max(budget/4, engine.MinBudget)))
+	w.note(ms, store.Notice, "you", "mode", fmt.Sprintf("Live with %.0f dollars on 0x7e5f…5bdf. On the first day the bot uses %.0f of that.", budget, math.Max(budget/4, engine.MinBudget)))
 	return nil
 }
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/fluffypony/wagyubot/internal/bot"
 	"github.com/fluffypony/wagyubot/internal/drain"
+	"github.com/fluffypony/wagyubot/internal/fakehl"
 	"github.com/fluffypony/wagyubot/internal/fakewagyu"
 	"github.com/fluffypony/wagyubot/internal/hl"
 	"github.com/fluffypony/wagyubot/internal/store"
@@ -23,7 +24,9 @@ type swaps struct {
 	*drain.Service
 	wagyu *fakewagyu.Server
 	db    *store.Store
-	key   *hl.Key      // the account of a wallet that the demo has in place of yours
+	key   *hl.Key // the account of a wallet that the demo has in place of yours
+	x     *fakehl.Exchange
+	typed any          // what the wallet was last given to sign
 	text  string       // what waits to be signed
 	shift atomic.Int64 // how far the clock is from the real one, to make orders of earlier days
 }
@@ -41,13 +44,13 @@ func openSwaps(w *world, path string) (*swaps, error) {
 	now := func() time.Time { return time.Now().Add(time.Duration(d.shift.Load())) }
 	d.wagyu.Clock(now)
 	var err error
-	if d.key, err = hl.NewKey(); err != nil {
+	if d.key, err = hl.ParseKey(demoKey); err != nil {
 		return nil, err
 	}
 	if d.db, err = store.Open(filepath.Clean(path)); err != nil {
 		return nil, err
 	}
-	d.Service, err = drain.New(drain.Options{Wagyu: d.wagyu.Client(), Store: d.db, Plain: bot.Plain,
+	o := drain.Options{Wagyu: d.wagyu.Client(), Store: d.db, Plain: bot.Plain,
 		Now: func() int64 { return now().UnixMilli() },
 		Live: func() string {
 			if w.mode == bot.Live {
@@ -58,8 +61,9 @@ func openSwaps(w *world, path string) (*swaps, error) {
 		Note: func(_ context.Context, level store.Level, text string) {
 			w.note(now().UnixMilli(), level, "bot", "swap", text)
 		},
-		Changed: func(context.Context) {}})
-	if err != nil {
+		Changed: func(context.Context) {}}
+	d.bridge(w, &o)
+	if d.Service, err = drain.New(o); err != nil {
 		return nil, err
 	}
 	for _, c := range d.View().Coins {
@@ -74,6 +78,7 @@ func openSwaps(w *world, path string) (*swaps, error) {
 
 func (d *swaps) close() {
 	d.wagyu.Close()
+	d.x.Close()
 	_ = d.db.Close()
 }
 
@@ -116,7 +121,7 @@ func (d *swaps) seed(scene string) error {
 		made = []func(*wagyu.Order){done}
 	case "drain":
 	default:
-		return nil
+		return d.seedBridge(scene)
 	}
 	if _, err := d.challenge(); err != nil {
 		return err

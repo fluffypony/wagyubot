@@ -219,6 +219,18 @@ func (d *demo) handler(site string) http.Handler {
 	})
 	post("/api/drain/quote", func(w *world, q request) (any, error) { return w.swaps.Quote(context.Background(), asked(q)) })
 	post("/api/drain/order", func(w *world, q request) (any, error) { return w.swaps.Order(context.Background(), asked(q)) })
+	post("/api/drain/out/quote", func(w *world, q request) (any, error) {
+		return w.swaps.QuoteOut(context.Background(), drain.OutRequest{Amount: q.Amount, Address: q.Address})
+	})
+	post("/api/drain/out", func(w *world, q request) (any, error) {
+		return w.swaps.Out(context.Background(), drain.OutRequest{Amount: q.Amount, Address: q.Address})
+	})
+	post("/api/drain/out/message", func(w *world, q request) (any, error) { return w.swaps.message(q.ID, q.ChainID) })
+	post("/api/drain/out/sign", func(w *world, q request) (any, error) { return w.swaps.sign(q.ID, q.Signature) })
+	post("/api/drain/out/cancel", func(w *world, q request) (any, error) { return w.swaps.Cancel(q.ID) })
+	post("/api/drain/in", func(w *world, q request) (any, error) {
+		return w.swaps.In(context.Background(), drain.InRequest{Amount: q.Amount, Address: q.Address})
+	})
 	post("/api/drain/refund", func(w *world, q request) (any, error) {
 		return w.swaps.Refund(context.Background(), q.ID, q.Address)
 	})

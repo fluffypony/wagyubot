@@ -505,8 +505,7 @@ func (s *Service) Message(id int64, chainID uint64) (any, error) {
 	if !ok || s.op == nil || s.op.id != id || r.State != signing || s.op.over || s.o.Now() >= s.op.until {
 		return nil, errOver
 	}
-	a := hl.SpotSend{Type: "spotSend", SignatureChainID: fmt.Sprintf("0x%x", chainID), HyperliquidChain: "Mainnet",
-		Destination: r.Address, Token: hxmrSymbol + ":" + core.HXMRToken, Amount: wholes(r.Swap.Amount, wagyu.XMRDecimals), Time: r.Time}
+	a := hl.NewSpotSend(chainID, r.Address, hxmrSymbol+":"+core.HXMRToken, wholes(r.Swap.Amount, wagyu.XMRDecimals), r.Time)
 	s.op.action = &a
 	return a.TypedData(chainID), nil
 }

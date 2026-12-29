@@ -111,3 +111,9 @@ func (c *Client) Transfers(ctx context.Context, user string, since int64) ([]Tra
 	}
 	return out, err
 }
+
+// NewSpotSend is a transfer on Hyperliquid's main chain, signed on a chain of the wallet.
+func NewSpotSend(chainID uint64, destination, token, amount string, at uint64) SpotSend {
+	return SpotSend{Type: "spotSend", SignatureChainID: fmt.Sprintf("0x%x", chainID), HyperliquidChain: "Mainnet",
+		Destination: destination, Token: token, Amount: amount, Time: at}
+}
