@@ -2,6 +2,7 @@ package drain
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -212,5 +213,39 @@ func TestMoneroCanStillArriveAfterTheAddressIsGone(t *testing.T) {
 	r.after(followEvery)
 	if r.newest().State != locked || !open(r) {
 		t.Fatal(r.newest().State, r.s.Coming())
+	}
+}
+
+// The order is on the disk before the bot is asked whether it still wants the Monero, and
+// when it does not, Wagyu hears nothing.
+func TestNoAddressIsAskedForWhenTheBotNoLongerWantsIt(t *testing.T) {
+	r := newRig(t)
+	r.fund(0, 1000)
+	r.call = 1
+	r.changed = errors.New("the call has changed, so the bot asked for no Monero")
+	if _, err := r.s.In(ctx, back); !errors.Is(err, r.changed) {
+		t.Fatal(err)
+	}
+	o := r.newest()
+	r.expect(o, cancelled, "Ended before Wagyu was asked", "The call has changed", "no Monero can have moved")
+	if r.w.Count(fakewagyu.Create) != 0 || r.s.Coming() || r.s.View().Busy || o.Deposit != nil {
+		t.Fatal(r.w.Count(fakewagyu.Create), r.s.Coming(), text(o))
+	}
+}
+
+// The page shows no address for Monero for an account that the bot no longer trades on.
+func TestNoAddressForAnAccountThatTheBotLeft(t *testing.T) {
+	r := newRig(t)
+	r.fund(0, 1000)
+	r.call = 1
+	_, err := r.s.In(ctx, back)
+	r.must(err)
+	r.mu.Lock()
+	r.live = ""
+	r.mu.Unlock()
+	o := r.newest()
+	r.expect(o, awaitingDeposit, "Send no Monero", "no longer trades on the account", "do not send it again")
+	if o.Deposit != nil {
+		t.Fatalf("the address is shown: %+v", o.Deposit)
 	}
 }

@@ -395,6 +395,12 @@ func (b *Bot) GoLive(ctx context.Context, budget float64) error {
 func (b *Bot) GoPaper(ctx context.Context, sure bool) error {
 	var account, text string
 	var works, blind bool
+	coming := func() error {
+		if b.drain.Coming() {
+			return errors.New("a Monero deposit is still open, and on paper money the bot would not hedge the HXMR that it brings. Wait until that order has ended. If you sent no Monero, that takes 75 minutes at most")
+		}
+		return nil
+	}
 	check := func() error {
 		if b.mem.Mode != Live {
 			return errors.New("the bot trades on paper already")
@@ -402,8 +408,8 @@ func (b *Bot) GoPaper(ctx context.Context, sure bool) error {
 		if b.e.Sending {
 			return errors.New("HXMR is on its way out of the account. Cancel that on the dashboard, or wait until it is done")
 		}
-		if b.drain.Coming() {
-			return errors.New("a Monero deposit is still open, and on paper money the bot would not hedge the HXMR that it brings. Wait until that order has ended. If you sent no Monero, that takes 75 minutes at most")
+		if err := coming(); err != nil {
+			return err
 		}
 		account, works = b.mem.Account, b.trouble == ""
 		blind = works && !b.seen()
@@ -463,6 +469,12 @@ func (b *Bot) GoPaper(ctx context.Context, sure bool) error {
 			// Without the key nobody could look after that any more.
 			b.plug()
 			return fmt.Errorf("%w, so it stays with real money. Try again in a minute", err)
+		}
+		// Once more, directly before the switch: a deposit may have been asked for while the
+		// orders came down.
+		if err := coming(); err != nil {
+			b.plug()
+			return err
 		}
 		_ = os.Remove(b.keyPath())
 		m := &b.mem

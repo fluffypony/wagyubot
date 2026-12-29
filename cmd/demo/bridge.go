@@ -46,6 +46,7 @@ func (d *swaps) bridge(w *world, o *drain.Options) {
 		}
 		return 0
 	}
+	o.Stands = func(context.Context, string, float64) error { return nil }
 	o.Stand = func(ctx context.Context) error {
 		w.out.Store(true)
 		select {

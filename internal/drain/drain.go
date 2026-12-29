@@ -45,6 +45,9 @@ type Options struct {
 	Holds func() Holdings
 	// Call is the most Monero that a standing call asks for, or 0.
 	Call func() float64
+	// Stands says why the bot asks Wagyu for no address after all for this much Monero and
+	// this account, or nil. It is asked once the order is on the disk.
+	Stands func(ctx context.Context, account string, xmr float64) error
 	// Stand takes every order of the live account down and returns when the exchange has
 	// confirmed it. Until Resume the bot places nothing, also when Stand failed.
 	Stand  func(ctx context.Context) error
@@ -632,11 +635,19 @@ const createWithin = 20 * time.Second
 
 // Coming says that a deposit may still bring HXMR to the account, also when the time to
 // send for it is over.
-func (s *Service) Coming() bool {
+func (s *Service) Coming() bool { return s.coming(true) }
+
+// Awaited is Coming without an order that is still being made, for which nobody can have
+// sent anything. The call waits for what is awaited, and so stands while its order is made.
+func (s *Service) Awaited() bool { return s.coming(false) }
+
+func (s *Service) coming(making bool) bool {
 	now := s.o.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.ContainsFunc(s.orders, func(r *record) bool { return r.Dir == wagyu.Deposit && r.open(now) && !r.goingBack() })
+	return slices.ContainsFunc(s.orders, func(r *record) bool {
+		return r.Dir == wagyu.Deposit && r.open(now) && !r.goingBack() && (making || r.State != asking)
+	})
 }
 
 // Leaving says that a transfer was signed and the ledger has not yet settled whether the

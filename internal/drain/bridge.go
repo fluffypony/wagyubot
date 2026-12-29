@@ -654,6 +654,14 @@ func (s *Service) In(ctx context.Context, q InRequest) (View, error) {
 		return View{}, err
 	}
 	ctx = context.WithoutCancel(ctx)
+	// The call was read before the order was on the disk, and the bot may have left the
+	// account since. From here on whoever leaves it sees the order coming.
+	if err := s.o.Stands(ctx, live, xmrFloat(r.Swap.Amount)); err != nil {
+		r.Problem = sentence(err.Error())
+		r.enter(cancelled, s.o.Now())
+		s.keep(ctx, r)
+		return View{}, err
+	}
 	within, cancel := context.WithTimeout(ctx, createWithin)
 	made, err := s.o.Wagyu.CreateBridge(within, wagyu.Bridge{Asset: wagyu.XMR, Direction: wagyu.Deposit, To: live, Refund: back})
 	cancel()

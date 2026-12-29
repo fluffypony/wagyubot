@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/fluffypony/wagyubot/internal/drain"
@@ -48,6 +49,20 @@ func (b *Bot) asked() float64 {
 		return s.Calls.Now.XMR
 	}
 	return 0
+}
+
+// stillAsks says why the bot asks Wagyu for no Monero after all, or nil. It asks in the
+// loop, so that going back to paper money either has happened or finds the deposit coming.
+func (b *Bot) stillAsks(ctx context.Context, account string, xmr float64) error {
+	return b.do(ctx, func() error {
+		switch c := &b.mem.Call; {
+		case b.mem.Mode != Live || b.mem.Account != account:
+			return errors.New("the bot no longer trades on that account, so it asked for no Monero")
+		case b.trouble != "" || !c.Stands() || xmr > c.XMR+1e-9:
+			return errors.New("the call has changed, so the bot asked for no Monero")
+		}
+		return nil
+	})
 }
 
 // drainNote writes a line in the journal and waits until the file has it.

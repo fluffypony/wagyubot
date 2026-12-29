@@ -177,7 +177,8 @@ func (r *record) inShown(s *Shown, now int64, live string, worth float64) {
 		takes, sells = leftAlone, leftAlone
 	}
 	owed := r.owed()
-	if owed != "" && !r.late(now) {
+	// On an account that the bot has left, nobody would look after what arrives.
+	if owed != "" && !r.late(now) && here {
 		s.Deposit = &Deposit{Address: r.Address, Amount: wholes(owed, wagyu.XMRDecimals), Grouped: grouped(wholes(owed, wagyu.XMRDecimals)),
 			Symbol: xmrSymbol, Chain: "Monero", Ends: r.Expires, Left: (r.Expires - hideBefore.Milliseconds() - now) / 1000,
 			Rules: []string{
@@ -192,6 +193,8 @@ func (r *record) inShown(s *Shown, now int64, live string, worth float64) {
 		say("Making the order", "The bot is asking Wagyu for a Monero address.")
 	case refused:
 		say("Wagyu did not make the order", r.Problem, "Nothing was sent.")
+	case cancelled:
+		say("Ended before Wagyu was asked", r.Problem, "No address was shown, so no Monero can have moved.")
 	case lost:
 		say("The bot got no answer that it can use", "No address was shown, so no Monero can have moved. You can start again.")
 	case checking:
@@ -203,6 +206,8 @@ func (r *record) inShown(s *Shown, now int64, live string, worth float64) {
 		switch {
 		case r.fell():
 			say("Wagyu sees your Monero", "Wait. Do not send again.", takes)
+		case !here && owed != "":
+			say("Send no Monero", leftAlone, "If you already sent it, do not send it again.")
 		case r.risen():
 			support(underMinimum, r.seenAndNeeds(xmr), over(xmr(r.Swap.Amount)), withNumber)
 		case r.short() != "" && s.Deposit != nil:

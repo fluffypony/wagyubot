@@ -9,11 +9,18 @@ import (
 	"testing"
 	"time"
 
+	"bytes"
 	"github.com/fluffypony/wagyubot/internal/drain"
 	"github.com/fluffypony/wagyubot/internal/engine"
 	"github.com/fluffypony/wagyubot/internal/fakewagyu"
 	"github.com/fluffypony/wagyubot/internal/feed"
 	"github.com/fluffypony/wagyubot/internal/store"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"sync/atomic"
 )
 
 // terms says what Wagyu's bridge takes.
@@ -274,4 +281,69 @@ func TestCalls(t *testing.T) {
 	r.until("why no HXMR is bought", func(s *State) bool { return strings.Contains(s.Headline, "your Monero is on its way") })
 	// On paper the bot would not look after the HXMR that comes.
 	r.refused(r.b.GoPaper(ctx, true), "Monero deposit is still open")
+}
+
+// Two pages: one goes back to paper money, and while the orders come down the other asks for
+// a Monero address. No address may come of that on an account that the bot then leaves.
+func TestADepositAskedForWhileGoingToPaper(t *testing.T) {
+	t.Parallel()
+	x := exchange(t)
+	x.AddUser(wallet, "0xnobody", 2000)
+	x.SetStill(true)
+	x.SetPremium(0.006)
+	w := fakewagyu.New()
+	t.Cleanup(w.Close)
+	var hold atomic.Bool
+	held, release := make(chan struct{}), make(chan struct{})
+	to, _ := url.Parse(x.URL)
+	proxy := httputil.NewSingleHostReverseProxy(to)
+	line := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, q *http.Request) {
+		body, _ := io.ReadAll(q.Body)
+		q.Body = io.NopCloser(bytes.NewReader(body))
+		if bytes.Contains(body, []byte("scheduleCancel")) && hold.CompareAndSwap(true, false) {
+			close(held)
+			<-release
+		}
+		proxy.ServeHTTP(rw, q)
+	}))
+	t.Cleanup(line.Close)
+	r := run(t, x, t.TempDir(), func(o *Options) { o.Wagyu, o.API = w.Client(), line.URL })
+	r.premium()
+	r.live(2000)
+	on := r.b.State().Controls
+	on.Calls = true
+	r.must(r.b.Set(ctx, on, true))
+	r.must(r.b.do(ctx, func() error {
+		r.b.mem.CallTwin.Followed, r.b.mem.CallTwin.Premium = engine.Proof, 100
+		return nil
+	}))
+	r.until("a call", func(s *State) bool { return s.Calls.Now != nil })
+
+	hold.Store(true)
+	switched, asked := make(chan error, 1), make(chan error, 1)
+	go func() { switched <- r.b.GoPaper(ctx, false) }()
+	select {
+	case <-held:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the orders never came down")
+	}
+	go func() {
+		_, err := r.b.Drain().In(ctx, drain.InRequest{Amount: "0.1", Address: moneroAt})
+		asked <- err
+	}()
+	for end := time.Now().Add(10 * time.Second); !r.b.Drain().Coming(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the deposit was not written down first")
+		}
+	}
+	close(release)
+	paper, in := <-switched, <-asked
+	mode := r.b.State().Mode
+	if mode == Paper && (in == nil || w.Count(fakewagyu.Create) != 0) {
+		t.Fatalf("on paper money, and Wagyu was asked for an address (%v)", in)
+	}
+	r.refused(paper, "Monero deposit is still open")
+	if mode != Live {
+		t.Fatal(mode)
+	}
 }
