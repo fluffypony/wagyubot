@@ -30,7 +30,7 @@ const mean = (v) => v.reduce((a, b) => a + b, 0) / v.length;
 const median = (v) => { const s = v.toSorted((a, b) => a - b), n = s.length >> 1; return s.length % 2 ? s[n] : (s[n - 1] + s[n]) / 2; };
 const cents = (v) => +v.toFixed(2);
 
-const risks = ["calm", "steady", "bold"], budgets = [1000, 10000, 25000, 100000, 300000];
+const risks = ["calm", "steady", "bold"], budgets = [1000, 3000, 10000, 25000]; // with more, the hedge would need a deeper market than the real one
 const [byRisk, byBudget] = await Promise.all([
   Promise.all(risks.map((r) => replay(r, 1000))),
   Promise.all(budgets.map((b) => replay("steady", b))),
