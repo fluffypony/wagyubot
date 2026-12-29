@@ -311,6 +311,9 @@ func TestDisowned(t *testing.T) {
 	} {
 		if j := rate("", title, ""); j.kind != kind {
 			t.Errorf("%q: %q, want %q", title, j.kind, kind)
+		"Kraken halts Monero deposits, cause not yet confirmed":    deposits,
+		"KuCoin will delist $XMR":                                  delisting,
+		"KuCoin will delist #Monero #XMR":                          delisting,
 		}
 	}
 }

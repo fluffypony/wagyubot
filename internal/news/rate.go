@@ -18,7 +18,8 @@ var (
 	// what it could do is speculation.
 	afterwards = regexp.MustCompile(`(?i) (after|following|despite|amid|(?:(?:that|which) )?(?:could|might|may) (?:allow|let|lead|expose|drain|enable|affect|crash|hit|send|sink|hurt|trigger|push|cost)) `)
 	tidy       = strings.NewReplacer("’", "'", "‘", "'", " 、", ", ", "、", ", ", "U.S.", "US", "U.K.", "UK", "E.U.", "EU")
-	ticker     = regexp.MustCompile(`(?i) ?\(\$?(?:xmr|hxmr|usdc|hype)\)`)
+	tag        = regexp.MustCompile(`[$#](\pL)`) // "$XMR" and "#Monero"
+	ticker     = regexp.MustCompile(`(?i) ?\((?:xmr|hxmr|usdc|hype)\)`)
 	// disowned finds a headline that says of itself that it is not to be taken as news. The
 	// words count only where they speak of the headline: "a fake deposit attack" is an attack.
 	disowned = re(strings.NewReplacer(
@@ -70,6 +71,7 @@ func text(markup string) string {
 // sentences cuts text at line ends and after full stops.
 func sentences(s string) (out []string) {
 	s = tidy.Replace(s)
+	s = tag.ReplaceAllString(s, "$1")
 	s = ticker.ReplaceAllString(s, "")
 	for _, line := range strings.Split(s, "\n") {
 		from := 0
