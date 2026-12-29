@@ -1,5 +1,5 @@
-// Package tape plays recorded data through the engine: a list of real trades and a
-// price of the perp for every second. There is no order book, so one is drawn around
+// Package tape plays recorded data through the engine: a list of real trades, a price of
+// the perp for every second and its funding. There is no order book, so one is drawn around
 // the last trades. That is enough to learn which trades would have reached an order at
 // a given distance, but not who else stood there: our order is the first at its price,
 // unless paper.Account.Ahead says otherwise. The lab and the website's replay use it.
@@ -34,9 +34,10 @@ type Trade struct {
 
 // Tape is a stretch of recorded data.
 type Tape struct {
-	Start  int64     // Unix s of the first price
-	Perp   []float64 // the last price of the perp in every second from Start
-	Trades []Trade   // oldest first
+	Start   int64             // Unix s of the first price
+	Perp    []float64         // the last price of the perp in every second from Start
+	Trades  []Trade           // oldest first
+	Funding map[int64]float64 // what a long paid at a full hour, by its Unix s
 }
 
 // Premium is how far HXMR traded from the perp: usually and lately, in bps, and when
@@ -99,17 +100,17 @@ func book(ms int64, mid, half float64, sizes ...float64) core.Book {
 func (p *Player) Second(e *engine.Engine, s int64, ticked func(ms int64)) {
 	px := p.Tape.Perp[s-p.Tape.Start-1]
 	ms := s * 1000
+	var events []core.Event
+	if s%3600 == 0 {
+		events = append(events, core.CtxEvent{Coin: core.XMR, Funding: p.Tape.Funding[s], Oracle: px})
+	}
 	// The tick comes last. A hedge that is on its way must meet the first price after
-	// it arrives, not the one before.
-	events := []core.Event{
+	// it arrives, not the one before, and funding is paid at the rate of its own hour.
+	e.Apply(ms+delay, append(events,
 		core.BookEvent{Coin: core.XMR, Book: book(ms, px, 1, 5000, 20000)},
 		core.BookEvent{Coin: core.HXMR, Book: book(ms, px*(1+p.Premium.Fast/1e4), halfSpread, 300, 500, 1000, 2000, 4000)},
 		core.TickEvent{},
-	}
-	if s%3600 == 0 {
-		events = append(events, core.CtxEvent{Coin: core.XMR, Funding: 0.0000125, Oracle: px})
-	}
-	e.Apply(ms+delay, events)
+	))
 	ticked(ms)
 	for ; p.next < len(p.Tape.Trades) && p.Tape.Trades[p.next].Ms < ms+1000; p.next++ {
 		tr := p.Tape.Trades[p.next]

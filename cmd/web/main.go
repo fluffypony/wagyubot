@@ -3,17 +3,13 @@
 package main
 
 import (
-	"encoding/csv"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
-	"strconv"
 	"time"
 
-	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/tape"
 )
 
@@ -60,42 +56,14 @@ func main() {
 // cut takes the day before mark and the day of mark from a tape folder.
 func cut(dir string, mark int64) (*day, error) {
 	d := &day{From: mark - 86_400, Mark: mark, To: mark + 86_400}
-	var all tape.Tape
-	rows := func(name string, each func([]float64)) error {
-		f, err := os.Open(filepath.Join(dir, name))
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		recs, err := csv.NewReader(f).ReadAll()
-		for _, rec := range recs {
-			v := make([]float64, len(rec))
-			for i, s := range rec {
-				if v[i], err = strconv.ParseFloat(s, 64); err != nil {
-					return err
-				}
-			}
-			each(v)
-		}
-		return err
-	}
-	if err := rows("perp.csv", func(v []float64) {
-		if all.Perp == nil {
-			all.Start = int64(v[0])
-		}
-		all.Perp = append(all.Perp, v[1])
-	}); err != nil {
-		return nil, err
-	}
-	if err := rows("trades.csv", func(v []float64) {
-		all.Trades = append(all.Trades, tape.Trade{Ms: int64(v[0]), Px: v[1], Sz: v[2], Side: core.Side(v[3])})
-	}); err != nil {
+	all, err := tape.Read(dir)
+	if err != nil {
 		return nil, err
 	}
 	// The premium that the start of the warm-up knows is learned from all that came before.
-	d.Premium = tape.From(&all, d.From).Premium
+	d.Premium = tape.From(all, d.From).Premium
 	first := d.From - 1 - all.Start // the price of the second before the start
-	d.Tape.Start = d.From - 1
+	d.Tape.Start, d.Tape.Funding = d.From-1, all.Funding
 	d.Tape.Perp = all.Perp[first:min(d.To-all.Start, int64(len(all.Perp)))]
 	for _, t := range all.Trades {
 		if t.Ms >= d.From*1000 && t.Ms < d.To*1000 {

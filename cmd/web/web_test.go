@@ -23,9 +23,9 @@ var pinned = map[string]struct {
 	profit, fall float64
 	fills        int
 }{
-	"calm":   {13.43, 75.80, 34},
-	"steady": {21.55, 121.32, 40},
-	"bold":   {33.12, 182.00, 42},
+	"calm":   {13.70, 75.80, 34},
+	"steady": {22.00, 121.32, 40},
+	"bold":   {33.80, 181.99, 42},
 }
 
 func load(t testing.TB) *day {
@@ -169,6 +169,7 @@ func TestCut(t *testing.T) {
 	trades.WriteString("1795651200000,400.000,1.00000,1\n")
 	os.WriteFile(filepath.Join(dir, "perp.csv"), []byte(perp.String()), 0o644)
 	os.WriteFile(filepath.Join(dir, "trades.csv"), []byte(trades.String()), 0o644)
+	os.WriteFile(filepath.Join(dir, "funding.csv"), []byte("1795561200,0.5\n1795564800,0.0000125\n1795651200,-0.0010074627\n"), 0o644)
 	d, err := cut(dir, mark)
 	if err != nil {
 		t.Fatal(err)
@@ -181,6 +182,9 @@ func TestCut(t *testing.T) {
 	if len(back.Tape.Trades) != 2 || back.Tape.Trades[0] != d.Tape.Trades[0] || back.Tape.Trades[1] != d.Tape.Trades[1] ||
 		back.Premium != d.Premium || d.Premium.At == 0 || back.Tape.Start != d.From-1 || len(back.Tape.Perp) != len(d.Tape.Perp) {
 		t.Fatal(d.Premium, back.Premium, back.Tape.Trades)
+	}
+	if f := back.Tape.Funding; len(f) != 48 || f[1795564800] != 0.0000125 || f[mark] != -0.0010074627 {
+		t.Fatal(f)
 	}
 	for i, v := range d.Tape.Perp {
 		if back.Tape.Perp[i] != v {

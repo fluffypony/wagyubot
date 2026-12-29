@@ -26,7 +26,7 @@ func main() {
 	ahead := flag.Float64("ahead", 0, "USD of other orders before each of ours on a tape")
 	set := flag.String("set", "", "overrides, for example cap=0.3,give=0")
 	sweep := flag.String("sweep", "edge=3:4:5:6:7:8:10:13", "one parameter and its values")
-	dir := flag.String("tape", "", "folder with perp.csv and trades.csv")
+	dir := flag.String("tape", "", "folder with perp.csv, trades.csv and funding.csv")
 	from := flag.String("from", "2026-12-19", "first day of the tape")
 	to := flag.String("to", "2027-01-01", "day after the last")
 	guard := flag.Bool("guard", true, "apply the safety rules")

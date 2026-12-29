@@ -38,6 +38,9 @@ func (d *day) encode() []byte {
 	for _, v := range []float64{d.Premium.Slow, d.Premium.Fast, d.Premium.At} {
 		b = binary.LittleEndian.AppendUint64(b, math.Float64bits(v))
 	}
+	for h := d.From; h < d.To; h += 3600 {
+		b = binary.LittleEndian.AppendUint64(b, math.Float64bits(d.Tape.Funding[h]))
+	}
 	b = binary.AppendUvarint(b, uint64(len(d.Tape.Perp)))
 	var last int64
 	for _, v := range d.Tape.Perp {
@@ -110,6 +113,10 @@ func decode(packed []byte) (*day, error) {
 	d := &day{From: num(), Mark: num(), To: num()}
 	d.Tape.Start = num()
 	d.Premium = tape.Premium{Slow: float(), Fast: float(), At: float()}
+	d.Tape.Funding = map[int64]float64{}
+	for h := d.From; h < d.To && !bad; h += 3600 {
+		d.Tape.Funding[h] = float()
+	}
 	d.Tape.Perp = make([]float64, count())
 	var last int64
 	for i := range d.Tape.Perp {
