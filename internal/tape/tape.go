@@ -26,9 +26,9 @@ const (
 )
 
 // Ahead is how many USD of other people's orders stand before each new order of ours in a
-// replay. With this much, a replay of 1 to 20 December 2026 earns in every week what the
-// median account earned that rested orders in HXMR and hedged all of it. As the first at
-// its price it would earn two to three times as much.
+// replay. With this much, a replay of 30 November to 20 December 2026 earns in every week
+// about what the median account earned that rested orders in HXMR and hedged all of it. As
+// the first at its price it would earn two to three times as much.
 const Ahead = 2000
 
 // Trade is one HXMR trade. Side is that of whoever did not wait.
