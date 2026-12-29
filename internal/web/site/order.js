@@ -127,7 +127,8 @@ export function refund(o, flow, current, show) {
     },
   });
   const save = h("button", { type: "submit", class: "btn primary" }, "Save the refund address");
-  return h("form", {
+  // Wagyu saves it only once.
+  return enterMoves(h("form", {
     novalidate: true, class: "refund", onsubmit: async (e) => {
       e.preventDefault();
       save.disabled = true;
@@ -144,5 +145,5 @@ export function refund(o, flow, current, show) {
   },
   h("label", { for: id }, `Your address on ${o.refund}`), input,
   h("p", { class: "quiet" }, "Check every character before you save it."),
-  out, h("div", { class: "buttons" }, save));
+  out, h("div", { class: "buttons" }, save)), save);
 }
