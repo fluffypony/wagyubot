@@ -100,7 +100,8 @@ func Away(m *market.Market, fees core.Fees, edge float64) float64 {
 // for bids and "a0", "a1"… for asks.
 func Want(m *market.Market, bal core.Balance, fees core.Fees, g Grids, p Params, lim Limits) Quotes {
 	perp := m.Price()
-	limit := p.Cap * p.Budget * (1 - lim.Shrink)
+	full := p.Cap * p.Budget
+	limit := full * (1 - lim.Shrink)
 	clip := math.Max(p.Clip*p.Budget*(1-lim.Shrink), minClip)
 	// HXMR that falls below Monero still counts in full, so that a crash does not make
 	// room for more of it.
@@ -108,9 +109,11 @@ func Want(m *market.Market, bal core.Balance, fees core.Fees, g Grids, p Params,
 
 	swing := Swing(m)
 	q := Quotes{Swing: swing, Limit: limit}
+	// A smaller limit stops purchases, but it must not make the HXMR cheaper: whoever can
+	// make the bot careful could otherwise make it sell.
 	lean := 0.0
-	if limit > 0 {
-		lean = p.Skew * swing * math.Min(2*have/limit-1, 2)
+	if full > 0 {
+		lean = p.Skew * swing * math.Min(2*have/full-1, 2)
 	}
 	q.Centre = m.Slow - lean
 	q.Half = Away(m, fees, p.Edge*(1+lim.Wider))

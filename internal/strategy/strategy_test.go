@@ -154,6 +154,38 @@ func TestQuotesLeanAgainstInventory(t *testing.T) {
 	}
 }
 
+// News and the agent can only set limits. A limit must never make the bot buy or sell more
+// at any price than it would without one, or whoever sets it could make the bot trade.
+// (Smaller orders divide what we hold in another way: that can add one of the smallest size.)
+func TestNoLimitMakesUsMoreGenerous(t *testing.T) {
+	r := rand.New(rand.NewPCG(5, 6))
+	// at is how much the orders of a side trade at a price or a worse one for us, give or
+	// take the rounding of prices.
+	at := func(orders []core.Order, side core.Side, px float64) (sz float64) {
+		for _, o := range orders {
+			if o.Side == side && side.F()*(o.Px/px-1) >= -1e-4 {
+				sz += o.Sz
+			}
+		}
+		return sz
+	}
+	for range 20_000 {
+		price := 50 + r.Float64()*1000
+		m := setup(price, r.NormFloat64()*80, r.NormFloat64()*80, randomBook(r, price))
+		p := params
+		p.Edge = 1 + r.Float64()*13
+		bal := core.Balance{USDC: r.Float64() * p.Budget, HXMR: r.Float64() * p.Budget / price}
+		lim := Limits{NoBids: r.IntN(3) == 0, Shrink: r.Float64(), Wider: r.Float64() * float64(r.IntN(3))}
+		free := Want(m, bal, core.BaseFees, grids, p, Limits{}).Orders
+		held := Want(m, bal, core.BaseFees, grids, p, lim).Orders
+		for _, o := range held {
+			if with, without := at(held, o.Side, o.Px), at(free, o.Side, o.Px); with > without+1.1*minClip/o.Px {
+				t.Fatalf("with %+v the bot has %v on the %s side at %v, and %v without it: %+v, %+v", lim, with, o.Side, o.Px, without, held, free)
+			}
+		}
+	}
+}
+
 func TestPlace(t *testing.T) {
 	b := core.Book{
 		Bids: []core.Level{{Px: 350, Sz: 1}, {Px: 349, Sz: 1}, {Px: 348.99, Sz: 1}, {Px: 340, Sz: 1}},
