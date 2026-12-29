@@ -431,6 +431,10 @@ func TestACopyOnAChannel(t *testing.T) {
 		{"Binance will delist Monero", "BREAKING: Binance will delist Monero"},
 		{"Binance will delist Monero", "🚨 JUST IN 🚨 Binance will delist Monero (XMR)"},
 		{"Update: Binance will delist Monero", "Breaking news | Binance will delist Monero"},
+		{"Binance will delist Monero", "NEW: Binance will delist $XMR"},
+		{"Binance will delist Monero", "BREAKING Binance will delist Monero #XMR"},
+		{"Binance will delist Monero", "According to CoinDesk, Binance will delist Monero"},
+		{"Binance will delist Monero, source says", "Binance will delist XMR, source says (via CoinDesk)"},
 	} {
 		t.Run(copied.post, func(t *testing.T) {
 			c := newChain(t, "guard")

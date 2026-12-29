@@ -336,14 +336,19 @@ func (b *Bot) count(now int64, n *store.News) error {
 	return nil
 }
 
-// sameText says whether two reports carry one text. The Words of a report are its sentences,
-// one a line, and a text carries another when all the sentences of that one stand in it, in a
-// row: a post may begin with a paper's title and go on.
+// sameText says whether two reports carry one text: the words of the shorter one stand in
+// the longer one, in a row, whatever a channel put in front of them or behind. Fewer than four
+// words can do so by chance, so they must be whole sentences there. The Words of a report are
+// its sentences, one a line.
 func sameText(a, b string) bool {
 	if len(a) < len(b) {
 		a, b = b, a
 	}
-	return b != "" && strings.Contains("\n"+a+"\n", "\n"+b+"\n")
+	if len(strings.Fields(b)) < 4 {
+		return b != "" && strings.Contains("\n"+a+"\n", "\n"+b+"\n")
+	}
+	run := func(s string) string { return " " + strings.ReplaceAll(s, "\n", " ") + " " }
+	return strings.Contains(run(a), run(b))
 }
 
 // confirmed answers an event that two publishers report. heard says that the user was
