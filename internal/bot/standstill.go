@@ -109,6 +109,8 @@ func (b *Bot) stand(ctx context.Context) error {
 		case b.e.Asleep:
 			no = errors.New("the computer is going to sleep")
 		default:
+			b.mem.Before = b.e.Main.Params.Budget
+			b.save()
 			b.sending(true)
 		}
 	}, func() bool { return b.e.Sending })
@@ -151,13 +153,12 @@ func (b *Bot) mustSell(ctx context.Context) (why string) {
 }
 
 // moved has the live account read again, because money left or reached it outside
-// trading. When money left, the budget may shrink with it, and what was lost before must
-// not pass the smaller loss limits now.
+// trading.
 func (b *Bot) moved(ctx context.Context, out bool) {
 	_ = b.do(ctx, func() error {
-		if out && b.sent == nil {
-			was := b.tooMuch()
-			b.sent = &was
+		// A transfer that is seen long after it was given up on.
+		if out && b.mem.Before == 0 {
+			b.mem.Before = b.e.Main.Params.Budget
 		}
 		b.step(feed.Raw{T: b.now(), Src: "own.moved"})
 		return nil
@@ -180,5 +181,9 @@ func (b *Bot) recountLeft() {
 	if over(t.Params.Budget) && !over(b.mem.Before) {
 		b.recount()
 		b.note(store.Info, "bot", "setting", "Money left the account, so the loss limits count from here.")
+	}
+	if !b.e.Sending && !b.drain.Leaving() {
+		b.mem.Before = 0
+		b.save()
 	}
 }

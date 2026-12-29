@@ -120,6 +120,9 @@ type memory struct {
 	LiveAt    int64        `json:"liveAt"`  // when it began to trade
 	LiveUpTo  live.Memory  `json:"liveUpTo"`
 	LiveBooks engine.Saved `json:"liveBooks"`
+	// Before is the budget that the live account used when HXMR was about to leave it, or
+	// 0 once it is settled whether it left.
+	Before float64 `json:"before,omitempty"`
 	// Real is what the live orders filled, and what the simulation expected of them.
 	Real paper.Tally `json:"real"`
 }
@@ -185,7 +188,6 @@ type Bot struct {
 	mayRest   bool      // it sleeps, and nobody confirmed that the orders are down
 	missed    *missed   // what they do until the bot has looked again
 	wall      time.Time // the clock on the wall when the bot last looked
-	sent      *bool     // HXMR went out; whether the loss limits were passed already then
 }
 
 // caller is what we know about the agent that uses the bot.

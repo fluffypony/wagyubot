@@ -1,9 +1,16 @@
 package bot
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"math"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -212,4 +219,78 @@ func takeOut(b *Bot, amount string) (drain.View, error) {
 	}
 	q.SeenAccount, q.SeenOut = e.Account, e.Out
 	return b.Drain().Out(ctx, q)
+}
+
+// The program ends after Hyperliquid took the transfer, and the ledger answers only later
+// than the account does. The budget shrinks before anybody knows that the HXMR left, and
+// what was lost before must not pass the smaller limits.
+func TestLossLimitsWhenTheLedgerComesLate(t *testing.T) {
+	t.Parallel()
+	x := exchange(t)
+	x.SetStill(true)
+	x.AddUser(wallet, "0xnobody", 500)
+	x.See(wallet, func(a *fakehl.Account) { a.HXMR = 2 })
+	w := fakewagyu.New()
+	t.Cleanup(w.Close)
+	var lost, blind atomic.Bool
+	to, _ := url.Parse(x.URL)
+	p := httputil.NewSingleHostReverseProxy(to)
+	line := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		body, _ := io.ReadAll(q.Body)
+		q.Body = io.NopCloser(bytes.NewReader(body))
+		switch {
+		case blind.Load() && bytes.Contains(body, []byte("userNonFundingLedgerUpdates")):
+			http.Error(w, "no", http.StatusBadGateway)
+		case lost.Load() && bytes.Contains(body, []byte(`"spotSend"`)):
+			p.ServeHTTP(httptest.NewRecorder(), q) // Hyperliquid does it
+			http.Error(w, "no", http.StatusGatewayTimeout)
+		default:
+			p.ServeHTTP(w, q)
+		}
+	}))
+	t.Cleanup(line.Close)
+	dir := t.TempDir()
+	opt := func(o *Options) { o.Wagyu, o.API = w.Client(), line.URL }
+	r := run(t, x, dir, opt)
+	r.live(1000)
+	r.must(r.b.do(ctx, func() error {
+		r.b.mem.LiveAt = 0 // past the first day, which uses a quarter
+		return nil
+	}))
+	r.until("all of the budget", func(s *State) bool { return s.Money.Budget > 900 && math.Abs(s.Money.HXMR+s.Money.Perp) < 0.1 })
+	r.must(r.b.do(ctx, func() error {
+		r.b.e.Main.Score.USD += 15
+		return nil
+	}))
+	time.Sleep(1500 * time.Millisecond)
+	_, err := takeOut(r.b, "1.8")
+	r.must(err)
+	r.until("something to sign", func(*State) bool { return r.newest().State == "signing" })
+	lost.Store(true)
+	blind.Store(true)
+	r.sign(r.newest().ID)
+	r.until("sending", func(*State) bool { return r.newest().State == "sending" })
+	r.stop()
+	r = run(t, x, dir, opt)
+	r.until("a smaller budget", func(s *State) bool {
+		return s.Mode == Live && s.Money.Known && s.Money.HXMR < 0.3 && s.Money.Budget < 700
+	})
+	time.Sleep(3 * time.Second)
+	check := func() {
+		t.Helper()
+		if s := r.b.State(); len(s.Needs) != 0 || s.Phase != Trading {
+			t.Fatal(s.Phase, s.Headline, s.Needs)
+		}
+	}
+	check()
+	blind.Store(false)
+	r.until("seen", func(*State) bool { return r.newest().State == "awaiting_deposit" })
+	time.Sleep(3 * time.Second)
+	check()
+	r.must(r.b.do(ctx, func() error {
+		if r.b.mem.Before != 0 {
+			t.Error("still watched", r.b.mem.Before)
+		}
+		return nil
+	}))
 }

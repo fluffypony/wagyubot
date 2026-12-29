@@ -361,9 +361,11 @@ func (s *Service) withdraw(op *withdrawal, r record) {
 	}
 	slog.Warn("sending HXMR", "err", err)
 	// Nobody knows whether it was sent. The ledger does, and the standstill holds until
-	// it says, or for as long as a late transfer could take.
-	for {
-		if s.lookAgain(ctx, r.ID) {
+	// it says. A ledger that cannot be read must not hold it for good, or hold back a
+	// sale: then the follower goes on looking, and the bot trades on what the account
+	// shows.
+	for !s.lookAgain(ctx, r.ID) {
+		if s.o.Now()-r.Since >= ledgerFor.Milliseconds() || s.o.MustSell(ctx) != "" {
 			return
 		}
 		select {
