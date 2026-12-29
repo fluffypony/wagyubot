@@ -189,7 +189,7 @@ func (b *Bot) Forecast(ctx context.Context, who, expect, why, news string) (f Fo
 // removes makes the rule's forecast when an exchange itself says that it removes Monero.
 func (b *Bot) removes(now int64, n store.News) {
 	x := &b.mem.Forecasts
-	if !n.Removal || now-n.Time > ruleLate || b.blocked[n.ID] || slices.ContainsFunc(x.Now, func(f Forecast) bool { return f.Who == Rule }) {
+	if !n.Removal || now-n.Time > ruleLate || slices.ContainsFunc(x.Now, func(f Forecast) bool { return f.Who == Rule }) {
 		return
 	}
 	opens := max(n.Time+ruleWaits, now+ruleSees)

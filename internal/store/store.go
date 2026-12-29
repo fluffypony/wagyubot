@@ -47,6 +47,15 @@ CREATE TABLE IF NOT EXISTS prices (time INTEGER PRIMARY KEY, xmr REAL NOT NULL);
 `,
 	// The records of orders at Wagyu.
 	`CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY, data TEXT NOT NULL)`,
+	// Which publisher told of which event, and what came of it. Older news have no row
+	// here, so no old item counts as a report.
+	`
+CREATE TABLE reports (
+	id TEXT PRIMARY KEY, event TEXT NOT NULL, what TEXT NOT NULL, publisher TEXT NOT NULL, tier INTEGER NOT NULL, words TEXT NOT NULL,
+	time INTEGER NOT NULL, seen INTEGER NOT NULL, weight INTEGER NOT NULL, witness INTEGER NOT NULL) WITHOUT ROWID;
+CREATE INDEX reports_what ON reports (what, seen);
+CREATE TABLE events (id TEXT PRIMARY KEY, grade INTEGER NOT NULL, status TEXT NOT NULL, until INTEGER NOT NULL) WITHOUT ROWID;
+`,
 }
 
 // Fill is one execution of the user's account.
@@ -107,8 +116,18 @@ type News struct {
 	// the item arrives and is not kept.
 	Removal bool `json:"-"`
 	// Undated says that the source gives no time, or one that cannot be true. Such an item
-	// is shown and the bot does nothing about it.
+	// is shown and counts for no publisher.
 	Undated bool `json:"-"`
+	// Venue is the exchange that an item names, and Words are the words of its title that
+	// carry it. The bot needs them to count publishers, and keeps them with the report.
+	Venue string `json:"-"`
+	Words string `json:"-"`
+	// Publisher owns the source. An item that reports an event belongs to one, with its
+	// number, how grave two publishers make it, and what the bot did or waits for.
+	Publisher string `json:"publisher,omitempty"`
+	Event     string `json:"event,omitempty"`
+	Grade     int    `json:"grade,omitempty"`
+	Status    string `json:"status,omitempty"`
 	// Hour and Day are how far Monero had moved an hour and a day after the item was
 	// published, or has so far, as fractions. They are nil when the price is not known.
 	Hour *float64 `json:"hour,omitempty"`
@@ -405,6 +424,8 @@ func (s *Store) Thin(now int64) {
 		s.do(`DELETE FROM points WHERE time < ? AND time NOT IN (SELECT max(time) FROM points GROUP BY mode, time / ?)`, now-age*86_400_000, step)
 	}
 	s.do(`DELETE FROM news WHERE seen < ?`, now-90*86_400_000)
+	s.do(`DELETE FROM reports WHERE id NOT IN (SELECT id FROM news)`)
+	s.do(`DELETE FROM events WHERE id NOT IN (SELECT event FROM reports)`)
 	s.do(`DELETE FROM prices WHERE time < ?`, now-91*86_400_000)
 }
 
@@ -444,7 +465,7 @@ func (s *Store) Judge(id, verdict, note string) {
 // News returns items seen since a time with at least a weight, the last seen first, and what
 // Monero did after each of them. Now it costs xmr, or 0 when nobody knows.
 func (s *Store) News(ctx context.Context, since, now int64, xmr float64, weight, n int) ([]News, error) {
-	l, err := query(ctx, s, scanNews, `SELECT `+newsCols+` FROM news WHERE seen >= ? AND weight >= ? ORDER BY seen DESC, time DESC, id LIMIT ?`, since, weight, n)
+	l, err := query(ctx, s, scanNews, newsWithEvent+` WHERE n.seen >= ? AND n.weight >= ? ORDER BY n.seen DESC, n.time DESC, n.id LIMIT ?`, since, weight, n)
 	for i := range l {
 		before := s.price(l[i].Time)
 		move := func(after int64) *float64 {
@@ -475,7 +496,7 @@ func (s *Store) price(at int64) (px float64) {
 
 // NewsItem returns one item.
 func (s *Store) NewsItem(ctx context.Context, id string) (News, error) {
-	l, err := query(ctx, s, scanNews, `SELECT `+newsCols+` FROM news WHERE id = ?`, id)
+	l, err := query(ctx, s, scanNews, newsWithEvent+` WHERE n.id = ?`, id)
 	if err == nil && len(l) == 0 {
 		err = fmt.Errorf("no news item %q", id)
 	}
@@ -493,8 +514,13 @@ func (s *Store) Known(id string) bool {
 
 const newsCols = `id, time, seen, source, tier, title, url, kind, weight, did, verdict, note`
 
+const newsWithEvent = `SELECT n.id, n.time, n.seen, n.source, n.tier, n.title, n.url, n.kind, n.weight, n.did, n.verdict, n.note,
+	coalesce(r.publisher, ''), coalesce(r.event, ''), coalesce(e.grade, 0), coalesce(e.status, '')
+	FROM news n LEFT JOIN reports r ON r.id = n.id LEFT JOIN events e ON e.id = r.event`
+
 func scanNews(r *sql.Rows) (n News, err error) {
-	err = r.Scan(&n.ID, &n.Time, &n.Seen, &n.Source, &n.Tier, &n.Title, &n.URL, &n.Kind, &n.Weight, &n.Did, &n.Verdict, &n.Note)
+	err = r.Scan(&n.ID, &n.Time, &n.Seen, &n.Source, &n.Tier, &n.Title, &n.URL, &n.Kind, &n.Weight, &n.Did, &n.Verdict, &n.Note,
+		&n.Publisher, &n.Event, &n.Grade, &n.Status)
 	return
 }
 
@@ -549,6 +575,85 @@ func (s *Store) Orders(ctx context.Context) ([]Record, error) {
 		err = r.Scan(&o.ID, &o.Data)
 		return
 	}, `SELECT id, data FROM orders ORDER BY id`)
+}
+
+// Report is an item that reports an event, as the bot counts publishers by it.
+type Report struct {
+	ID        string // the news item
+	Event     string // the ID of the first report of the event
+	What      string // the kind of event, with the exchange for a delisting
+	Publisher string
+	Tier      int
+	Words     string
+	Time      int64 // 0 when it gives none that can be true
+	Seen      int64
+	Weight    int
+	// Witness says that it counts for its publisher: it is no rumour, it has a time, it is
+	// not another publisher's text, and no person judged it harmless.
+	Witness bool
+}
+
+const reportCols = `id, event, what, publisher, tier, words, time, seen, weight, witness`
+
+func scanReport(r *sql.Rows) (v Report, err error) {
+	err = r.Scan(&v.ID, &v.Event, &v.What, &v.Publisher, &v.Tier, &v.Words, &v.Time, &v.Seen, &v.Weight, &v.Witness)
+	return
+}
+
+// AddReport records a report. A known ID changes nothing.
+func (s *Store) AddReport(r Report) {
+	s.do(`INSERT OR IGNORE INTO reports (`+reportCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.ID, r.Event, r.What, r.Publisher, r.Tier, r.Words, r.Time, r.Seen, r.Weight, r.Witness)
+}
+
+// Reports returns those of one kind of event that were written or seen since a time,
+// oldest first.
+func (s *Store) Reports(ctx context.Context, what string, since int64) ([]Report, error) {
+	return query(ctx, s, scanReport, `SELECT `+reportCols+` FROM reports WHERE what = ?1 AND (seen >= ?2 OR time >= ?2) ORDER BY seen, time, id`, what, since)
+}
+
+// Report returns the report that an item made. It is empty when the item made none.
+func (s *Store) Report(ctx context.Context, id string) (Report, error) {
+	l, err := query(ctx, s, scanReport, `SELECT `+reportCols+` FROM reports WHERE id = ?`, id)
+	if err != nil || len(l) == 0 {
+		return Report{}, err
+	}
+	return l[0], nil
+}
+
+// Disown makes a report count for its publisher no more.
+func (s *Store) Disown(id string) {
+	s.do(`UPDATE reports SET witness = 0 WHERE id = ?`, id)
+}
+
+// Event is what came of the reports of one event.
+type Event struct {
+	ID     string
+	Grade  int    // how grave two publishers make it, or 0
+	Status string // for the user
+	Until  int64  // when Status stops being true, or 0
+}
+
+// SetEvent records an event anew.
+func (s *Store) SetEvent(e Event) {
+	s.do(`INSERT OR REPLACE INTO events (id, grade, status, until) VALUES (?, ?, ?, ?)`, e.ID, e.Grade, e.Status, e.Until)
+}
+
+// Event returns an event, with nothing but its ID when it is new.
+func (s *Store) Event(ctx context.Context, id string) (Event, error) {
+	l, err := query(ctx, s, func(r *sql.Rows) (e Event, err error) {
+		err = r.Scan(&e.ID, &e.Grade, &e.Status, &e.Until)
+		return
+	}, `SELECT id, grade, status, until FROM events WHERE id = ?`, id)
+	if err != nil || len(l) == 0 {
+		return Event{ID: id}, err
+	}
+	return l[0], nil
+}
+
+// Lapse gives the events whose status has stopped being true a new one.
+func (s *Store) Lapse(now int64, status string) {
+	s.do(`UPDATE events SET status = ?, until = 0 WHERE until > 0 AND until < ?`, status, now)
 }
 
 // query reads rows, including those that were handed over a moment ago.

@@ -3,7 +3,6 @@ package bot
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -31,78 +30,8 @@ const (
 	Rumour   = 3
 )
 
-// reactions says what an item does from a setting on. A later row wins.
-var reactions = []struct {
-	from         string
-	tier, weight int
-	kind         string
-	minutes      int64
-}{
-	{"guard", Official, Critical, KindPause, 60},
-	{"guard", Press, Critical, KindNoBuying, 60},
-	{"balanced", Official, Serious, KindNoBuying, 120},
-	{"balanced", Press, Serious, KindCareful, 60},
-	{"balanced", Rumour, Critical, KindCareful, 30},
-	{"fast", Press, Critical, KindPause, 60},
-	{"fast", Official, Worth, KindCareful, 30},
-	{"fast", Press, Worth, KindCareful, 30},
-	{"fast", Rumour, Serious, KindCareful, 30},
-}
-
-func reaction(setting string, tier, weight int) (kind string, minutes int64) {
-	at := slices.Index(engine.NewsLevels, setting)
-	for _, r := range reactions {
-		if r.tier == tier && r.weight == weight && at >= slices.Index(engine.NewsLevels, r.from) {
-			kind, minutes = r.kind, r.minutes
-		}
-	}
-	return kind, minutes
-}
-
-const (
-	// oldNews does nothing: whoever was going to act on it has done so.
-	oldNews = 3 * hour
-	// skew is how far ahead of the exchange's clock the time of an item may be.
-	skew = 5 * minute
-	// sameNews is how long a second report of the same kind of event does nothing, unless
-	// it calls for more.
-	sameNews = 6 * hour
-)
-
-// React stores news and acts on them.
-func (b *Bot) React(ctx context.Context, items []store.News) error {
-	return b.do(ctx, func() error {
-		now := b.now()
-		for _, n := range items {
-			n.Title = Plain(n.Title, 200)
-			n.Seen = now
-			// A time that cannot be true counts as none.
-			if n.Time > now+skew {
-				n.Time, n.Undated = now, true
-			}
-			kind, minutes := reaction(b.mem.Controls.News, n.Tier, n.Weight)
-			switch {
-			case kind == "" || n.Undated || now-n.Time > oldNews || b.blocked[n.ID]:
-			case n.Tier != Official && b.mem.NewsTime.used(now) >= maxHeld:
-			case b.answered(now, n, kind):
-				n.Did = "Nothing more: the bot reacted to this already."
-			default:
-				until := now + minutes*minute
-				b.hold(engine.News, kind, until, subject(n), n.ID)
-				b.e.Holds[len(b.e.Holds)-1].Firm = n.Tier == Official
-				b.mem.Stories[n.Kind+" "+kind] = story{At: now, Tier: n.Tier, News: n.ID}
-				n.Did = fmt.Sprintf("%s for %d minutes.", doing[kind], minutes)
-				b.note(store.Notice, engine.News, "news", subject(n)+". "+n.Did)
-			}
-			b.store.AddNews(n)
-			b.removes(now, n)
-			if n.Weight >= Serious && !n.Undated && now-n.Time <= oldNews {
-				b.wake("A news item needs your judgement.")
-			}
-		}
-		return nil
-	})
-}
+// skew is how far ahead of the exchange's clock the time of an item may be.
+const skew = 5 * minute
 
 // Silent notes that a news source has not answered since a time or, with the zero time,
 // that it answers again.
@@ -144,37 +73,6 @@ func Since(n store.News, now int64) string {
 	return strings.Join(s, ", ")
 }
 
-// story is an event that the bot reacted to.
-type story struct {
-	At   int64  `json:"at"`
-	Tier int    `json:"tier"` // of the source that told us
-	News string `json:"news"` // the item
-}
-
-// stronger lists the reactions, the weakest first.
-var stronger = []string{KindCareful, KindNoBuying, KindPause}
-
-// answered says whether the bot reacted to such an event a short while ago, at least
-// as strongly as it would now, and because of a source that is as good as this one. A
-// rumour must not cover the official report.
-func (b *Bot) answered(now int64, n store.News, kind string) bool {
-	if b.mem.Stories == nil {
-		b.mem.Stories = map[string]story{}
-	}
-	maps.DeleteFunc(b.mem.Stories, func(_ string, s story) bool { return now-s.At > sameNews })
-	return slices.ContainsFunc(stronger[slices.Index(stronger, kind):], func(k string) bool {
-		s, ok := b.mem.Stories[n.Kind+" "+k]
-		return ok && s.Tier <= n.Tier
-	})
-}
-
-// dismiss makes an item count for nothing any more. The next report of such an event
-// is news again: a second source may be right where the first was wrong.
-func (b *Bot) dismiss(id string) {
-	b.blocked[id] = true
-	maps.DeleteFunc(b.mem.Stories, func(_ string, s story) bool { return s.News == id })
-}
-
 // inForce says what a hold does, and until when.
 func inForce(h engine.Hold) string {
 	what := map[string]string{KindCareful: "trades carefully", KindNoBuying: "buys no HXMR", KindPause: "places no orders"}[h.Kind]
@@ -209,7 +107,7 @@ func (b *Bot) Judge(ctx context.Context, who, id, verdict, note string) (result 
 				return false
 			case h.From != engine.News: // from an earlier verdict
 				return h.From == who || who == engine.You
-			case verdict == Real || h.Firm && who != engine.You:
+			case verdict == Real || who != engine.You:
 				own = h
 				return false
 			}
@@ -218,11 +116,10 @@ func (b *Bot) Judge(ctx context.Context, who, id, verdict, note string) (result 
 		ended := n - len(b.e.Holds)
 		switch verdict {
 		case Harmless:
-			b.dismiss(id)
 			b.forget(id)
 			switch {
 			case own.ID != 0:
-				result = "Noted. It comes from an official source, so only the user can end its hold early: the bot " + inForce(own) + ". Report it if the user should do that."
+				result = "Noted. Only the user can end this hold early: the bot " + inForce(own) + ". Report it if the user should do that."
 			case ended == 0:
 				result = "Noted. This item does not hold the bot back."
 			case len(b.e.Holds) > 0:

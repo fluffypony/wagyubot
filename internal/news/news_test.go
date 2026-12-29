@@ -184,6 +184,8 @@ func TestFirstLines(t *testing.T) {
 	}
 }
 
+// The reader drops what a publisher told already, and headlines without an event that
+// another told in the same words. Which publishers together are believed, the bot decides.
 func TestRetellings(t *testing.T) {
 	s := &sink{level: "fast"}
 	r := s.reader()
@@ -199,7 +201,7 @@ func TestRetellings(t *testing.T) {
 		}
 		return len(s.items) - before
 	}
-	// Twenty sites with the same story are one item.
+	// Twenty sites with the same story in one search are one item.
 	var fakes []string
 	for i := range 20 {
 		fakes = append(fakes, fmt.Sprintf("KuCoin to delist Monero - Site %d", i))
@@ -207,26 +209,33 @@ func TestRetellings(t *testing.T) {
 	if n := tell("Google News Monero", fakes...); n != 1 {
 		t.Errorf("%d rumours", n)
 	}
-	// The press telling it is news again, and so is the next outlet of the same tier not.
+	// Each publisher that tells it is kept, and each of its tellings once.
 	if n := tell("CoinDesk", "KuCoin will delist XMR"); n != 1 {
 		t.Errorf("press: %d", n)
 	}
-	if n := tell("Decrypt", "KuCoin announces Monero delisting"); n != 0 {
-		t.Errorf("second press: %d", n)
+	if n := tell("Decrypt", "KuCoin announces Monero delisting"); n != 1 {
+		t.Errorf("another publisher: %d", n)
 	}
-	if n := tell("Bybit", "Delisting of XMRUSDT Perpetual Contract"); n != 1 {
-		t.Errorf("another venue: %d", n)
-	}
-	if n := tell("Binance", "Binance Will Delist XMR"); n != 1 {
-		t.Errorf("official: %d", n)
-	}
-	// The same story posted again, with a new time and a new ID, renews nothing.
-	if n := tell("monero.town", "KuCoin to delist Monero!"); n != 0 {
-		t.Errorf("repost: %d", n)
-	}
-	// However an exchange's leaving is told afterwards, it is the same story.
-	if n := tell("The Block", "Monero falls 12% as KuCoin sets Nov. 30 XMR delisting"); n != 0 {
+	// However an exchange's leaving is told afterwards, it is the same story of this publisher.
+	if n := tell("CoinDesk", "Monero falls 12% as KuCoin sets Nov. 30 XMR delisting"); n != 0 {
 		t.Errorf("follow-up: %d", n)
+	}
+	if n := tell("CoinDesk", "Binance Will Delist XMR"); n != 1 {
+		t.Errorf("another exchange: %d", n)
+	}
+	// A graver report is news again, and one of another source of the same publisher is not.
+	if n := tell("Monero releases", "v0.18.5.5"); n != 1 {
+		t.Errorf("release: %d", n)
+	}
+	if n := tell("Monero blog", "Monero v0.18.5.5"); n != 0 {
+		t.Errorf("same publisher: %d", n)
+	}
+	// A headline that reports nothing is told once.
+	if n := tell("The Block", "Monero community meetup announced"); n != 1 {
+		t.Errorf("no event: %d", n)
+	}
+	if n := tell("Decrypt", "Monero community meetup announced"); n != 0 {
+		t.Errorf("no event, again: %d", n)
 	}
 	// Later the words are free again, but a known ID never returns.
 	for i := range r.stories {
@@ -234,6 +243,36 @@ func TestRetellings(t *testing.T) {
 	}
 	if n := tell("Google News Monero", fakes[0]); n != 0 {
 		t.Errorf("known ID: %d", n)
+	}
+	// What the bot needs to count publishers comes with each item.
+	for _, n := range s.items {
+		if n.Publisher == "" || n.Words == "" {
+			t.Errorf("%+v", n)
+		}
+	}
+	items := map[string]store.News{}
+	for _, n := range s.items {
+		items[n.Title] = n
+	}
+	if n := items["Binance Will Delist XMR"]; n.Venue != "binance" || n.Publisher != "CoinDesk" {
+		t.Errorf("%+v", n)
+	}
+}
+
+// The exchange of a delisting is the source's own, or the first that the text names.
+func TestVenue(t *testing.T) {
+	for _, c := range []struct{ source, title, line, want string }{
+		{"HTX notices", "Announcement on the Delisting of XMR (Monero)", "", "htx"},
+		{"Bitfinex notices", "Bitfinex To Delist XMR", "", "bitfinex"},
+		{"The Block", "KuCoin to delist Monero, following Binance and OKX", "", "kucoin"},
+		{"The Block", "A major exchange says it: Binance to delist Monero", "", "binance"},
+		{"The Block", "Huobi to delist Monero", "", "htx"},
+		{"The Block", "Monero is to go", "KuCoin will delist Monero next week.", "kucoin"},
+		{"The Block", "A top exchange delists Monero", "", ""},
+	} {
+		if got := venueOf(sourceNamed(c.source).name, c.title, c.line); got != c.want {
+			t.Errorf("%s %q: %q", c.source, c.title, got)
+		}
 	}
 }
 

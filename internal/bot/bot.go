@@ -98,7 +98,7 @@ type memory struct {
 	Harness   string           `json:"harness"` // the one that the bot wakes, or ""
 	WokenAt   []int64          `json:"wokenAt"`
 	Reported  string           `json:"reported"` // the day of the last daily report
-	Stories   map[string]story `json:"stories"`  // what the bot reacted to, by the event and the reaction
+	Events    map[string]heard `json:"events"`   // the news events that the bot answered or told of
 	Forecasts forecasts        `json:"forecasts"`
 	Thinned   int64            `json:"thinned"` // the day on which old history was last removed
 
@@ -180,12 +180,11 @@ type Bot struct {
 	harnesses []Harness
 	caller    caller
 	pending   *approval
-	blocked   map[string]bool // news items that must not hold the bot back again
-	silent    []Silent        // news sources that do not answer
-	sleptAt   time.Time       // when the computer said that it will sleep
-	mayRest   bool            // it sleeps, and nobody confirmed that the orders are down
-	missed    *missed         // what they do until the bot has looked again
-	wall      time.Time       // the clock on the wall when the bot last looked
+	silent    []Silent  // news sources that do not answer
+	sleptAt   time.Time // when the computer said that it will sleep
+	mayRest   bool      // it sleeps, and nobody confirmed that the orders are down
+	missed    *missed   // what they do until the bot has looked again
+	wall      time.Time // the clock on the wall when the bot last looked
 }
 
 // caller is what we know about the agent that uses the bot.
@@ -212,7 +211,7 @@ func New(opt Options) (*Bot, error) {
 		return nil, err
 	}
 	b := &Bot{opt: opt, store: db, client: hl.NewClient(opt.API), in: make(chan feed.Raw, 10_000), cmds: make(chan func()),
-		ready: make(chan struct{}), watchers: map[chan struct{}]bool{}, harnesses: []Harness{}, alarms: map[string]risk.Alarm{}, blocked: map[string]bool{}, lag: 400}
+		ready: make(chan struct{}), watchers: map[chan struct{}]bool{}, harnesses: []Harness{}, alarms: map[string]risk.Alarm{}, lag: 400}
 	if _, err := db.Get("bot", &b.mem); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("the bot's memory is damaged: %w", err)
@@ -627,6 +626,7 @@ func (b *Bot) stuck() string {
 
 func (b *Bot) everyMinute(now int64) {
 	b.spells(now)
+	b.store.Lapse(now, lapsed)
 	fees := b.e.Main.Venue.Rates()
 	if fees != (core.Fees{}) {
 		b.mem.Fees = fees

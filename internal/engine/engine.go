@@ -67,7 +67,6 @@ type Hold struct {
 	Kind   string          `json:"kind"`           // careful, no_buying, pause or sell
 	Text   string          `json:"text"`           // why
 	News   string          `json:"news,omitempty"` // the news item behind it
-	Firm   bool            `json:"firm,omitempty"` // from an official source, so only a person may end it early
 	Limits strategy.Limits `json:"limits"`
 	Since  int64           `json:"since"`
 	Until  int64           `json:"until,omitempty"` // 0 means until it is taken away

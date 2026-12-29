@@ -170,7 +170,7 @@ func loadSource(folder fs.FS, file string, publishers map[string]publisher) (sou
 	if !ok {
 		return wrong("publisher %q is not in publishers.toml: add it there", f.Publisher)
 	}
-	s := source{file: strings.TrimSuffix(file, ".toml"), name: f.Name, tier: voices[p.Voice], url: f.URL, about: p.About, hosts: p.Hosts}
+	s := source{file: strings.TrimSuffix(file, ".toml"), name: f.Name, publisher: p.Name, tier: voices[p.Voice], url: f.URL, about: p.About, hosts: p.Hosts}
 	if s.name == "" {
 		s.name = p.Name
 	}

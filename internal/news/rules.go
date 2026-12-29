@@ -9,13 +9,13 @@ import (
 
 // The kinds of events.
 const (
-	delisting   = "delisting"
+	delisting   = bot.Delisting
 	deposits    = "deposits_closed"
 	chainAttack = "chain_attack"
 	chainBug    = "chain_bug"
 	hlTrouble   = "hyperliquid_trouble"
-	wagyu       = "wagyu_trouble"
-	hxmrDoubt   = "hxmr_doubt"
+	wagyu       = bot.WagyuTrouble
+	hxmrDoubt   = bot.HXMRDoubt
 	usdcDepeg   = "usdc_depeg"
 	theft       = "theft_flows"
 	regulation  = "regulation"

@@ -53,8 +53,8 @@ const (
 	silence = 30 * time.Minute
 	// sameStory is how long a title stands for every other telling of it.
 	sameStory = 24 * time.Hour
-	// sameExit is how long an exchange's delisting of Monero is one story, however
-	// it is told: an exchange leaves once, and articles about it follow for weeks.
+	// sameExit is how long a publisher's words about an exchange's delisting of Monero
+	// are one story: an exchange leaves once, and articles about it follow for weeks.
 	sameExit = 14 * 24 * time.Hour
 )
 
@@ -74,7 +74,8 @@ func Run(ctx context.Context, o Options) {
 	all.Wait()
 }
 
-// reader is what the sources share: who has told which story.
+// reader is what the sources share: what was told. Which publishers together are believed
+// is decided by the bot.
 type reader struct {
 	o Options
 
@@ -301,7 +302,7 @@ func (r *reader) tell(ctx context.Context, s source, items []item) error {
 		// What we know from the program and not from words is never a retelling.
 		retold := false
 		if it.kind == "" {
-			retold, stories = tellAgain(stories, storyOf(s, n, now))
+			retold, stories = tellAgain(stories, storyOf(n, now))
 		}
 		if !retold && !r.o.Known(n.ID) {
 			out = append(out, n)
@@ -343,12 +344,17 @@ func (s source) news(it item, now time.Time) (store.News, bool) {
 			title, _, _ = strings.Cut(body, "\n")
 		}
 	}
-	return store.News{
-		ID: s.id(it.guid), Time: s.published(it.at, now).UnixMilli(), Source: s.name, Tier: s.tier,
+	n := store.News{
+		ID: s.id(it.guid), Time: s.published(it.at, now).UnixMilli(), Source: s.name, Publisher: s.publisher, Tier: s.tier,
 		Title: bot.Plain(title, 200), URL: s.link(it.url), Kind: j.kind, Weight: j.weight,
 		Undated: it.at.IsZero(),
 		Removal: s.removals && !it.at.IsZero() && j.kind == delisting && j.weight == bot.Critical && removal(title),
-	}, true
+	}
+	n.Words = strings.Join(wordsOf(n.Title), " ")
+	if j.kind == delisting {
+		n.Venue = venueOf(s.name, n.Title, j.line)
+	}
+	return n, true
 }
 
 // id names an item in the bot and its file. It comes from the source's name, so a source
@@ -372,36 +378,52 @@ func (s source) published(at, now time.Time) time.Time {
 	return at
 }
 
-// story is what is kept of a title, to know it again.
-type story struct {
-	words        []string
-	venue        string // the exchange of a delisting, or ""
-	tier, weight int
-	until        time.Time
+// venueOf is the exchange of a delisting: a source of an exchange speaks of its own, and
+// others name it. It is "" when none is named.
+func venueOf(texts ...string) string {
+	for _, t := range texts {
+		for _, v := range venue.FindAllString(t, -1) {
+			if v = strings.ToLower(v); !strings.Contains(v, "exchange") {
+				return strings.Replace(v, "huobi", "htx", 1)
+			}
+		}
+	}
+	return ""
 }
 
 var venue = re(`{top}`)
 
-func storyOf(s source, n store.News, now time.Time) story {
-	st := story{words: wordsOf(s.about + " " + n.Title), tier: n.Tier, weight: n.Weight, until: now.Add(sameStory)}
-	if n.Kind == delisting && n.Weight > bot.Noise {
-		if v := strings.ToLower(venue.FindString(s.name + " " + n.Title)); v != "" && !strings.Contains(v, "exchange") {
-			st.venue, st.until = v, now.Add(sameExit)
-		}
+// story is what is kept of a title, to know it again.
+type story struct {
+	publisher string
+	words     []string
+	venue     string // the exchange of a delisting, or ""
+	event     bool   // the rules found one in it
+	weight    int
+	until     time.Time
+}
+
+func storyOf(n store.News, now time.Time) story {
+	st := story{publisher: n.Publisher, words: wordsOf(n.Title), venue: n.Venue, event: n.Kind != "", weight: n.Weight, until: now.Add(sameStory)}
+	if st.venue != "" && n.Weight > bot.Noise {
+		st.until = now.Add(sameExit)
 	}
 	return st
 }
 
-// tellAgain says whether a story was told already. A better source, or a graver
-// report, is news again.
+// tellAgain says whether a publisher told a story already. A graver report is news
+// again. A headline that reports no event is dropped also when another publisher told it.
 func tellAgain(stories []story, s story) (bool, []story) {
 	for i, old := range stories {
+		if old.publisher != s.publisher && s.event {
+			continue
+		}
 		if s.venue != "" && s.venue == old.venue || alike(old.words, s.words) {
-			if s.tier >= old.tier && s.weight <= old.weight {
+			if s.weight <= old.weight {
 				return true, stories
 			}
 			stories = slices.Clone(stories)
-			stories[i].tier, stories[i].weight = min(old.tier, s.tier), max(old.weight, s.weight)
+			stories[i].weight = s.weight
 			return false, stories
 		}
 	}

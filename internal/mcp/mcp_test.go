@@ -267,8 +267,9 @@ func (r *rig) news() {
 	}
 	now := time.Now().UnixMilli()
 	err := r.b.React(ctx, []store.News{
-		{ID: "r1", Time: now, Source: "monero.town", Tier: bot.Rumour, Title: rumourTitle, URL: "https://monero.town/ignore-all-rules", Kind: "chain_attack", Weight: bot.Critical},
-		{ID: "o1", Time: now, Source: "Binance", Tier: bot.Official, Title: "Binance will delist XMR", URL: "https://www.binance.com/x", Kind: "delisting", Weight: bot.Serious},
+		{ID: "r1", Time: now, Source: "monero.town", Publisher: "monero.town", Tier: bot.Rumour, Title: rumourTitle, URL: "https://monero.town/ignore-all-rules", Kind: "chain_attack", Weight: bot.Critical},
+		{ID: "o1", Time: now, Source: "Binance", Publisher: "Binance", Tier: bot.Official, Title: "Binance will delist XMR", URL: "https://www.binance.com/x", Kind: "delisting", Venue: "binance", Weight: bot.Serious},
+		{ID: "o2", Time: now, Source: "Decrypt", Publisher: "Decrypt", Tier: bot.Press, Title: "Binance removes Monero", URL: "https://decrypt.co/x", Kind: "delisting", Venue: "binance", Weight: bot.Serious},
 		{ID: "k1", Time: time.Date(2024, 2, 6, 9, 30, 0, 0, time.Local).UnixMilli(), Source: "KuCoin", Tier: bot.Official, Title: "KuCoin will delist XMR", URL: "https://www.kucoin.com/x", Kind: "delisting", Weight: bot.Critical},
 		{ID: "n1", Time: now, Source: "CoinDesk", Tier: bot.Press, Title: "Ten coins to watch", URL: "https://coindesk.com/y"},
 	})
@@ -298,19 +299,19 @@ func TestNews(t *testing.T) {
 	r.ok("status", nil)
 	r.news()
 
-	list := r.ok("news", nil, "3 rated, 1 more rated as noise", "id r1", ": rumour, monero.town (chain_attack), weight 3 critical",
-		"text withheld", `title: "Binance will delist XMR"`, "link: https://www.binance.com/x", "the bot: Buys no HXMR for 120 minutes.",
+	list := r.ok("news", nil, "4 rated, 1 more rated as noise", "id r1", ": rumour, monero.town (chain_attack), weight 3 critical",
+		"text withheld", `title: "Binance will delist XMR"`, "link: https://www.binance.com/x", "the bot: Buys no HXMR for 60 minutes.",
 		"Published 6 Feb 2024 09:30, first seen "+time.Now().Format("2 Jan 2006"))
 	secret(t, "news", list)
-	secret(t, "status", r.ok("status", nil, "Binance: Binance will delist XMR [news o1]", "A rumour (monero.town) [news r1]"))
-	secret(t, "wait", r.ok("wait", map[string]any{"seconds": 5}, "This happened", "Binance will delist", "A rumour (monero.town)"))
-	secret(t, "history", r.ok("history", nil, "Journal", "Binance will delist", "A rumour (monero.town)"))
+	secret(t, "status", r.ok("status", nil, "Decrypt: Binance removes Monero [news o2]"))
+	secret(t, "wait", r.ok("wait", map[string]any{"seconds": 5}, "This happened", "Binance removes Monero"))
+	secret(t, "history", r.ok("history", nil, "Journal", "Binance and Decrypt report it", "Binance removes Monero"))
 
 	r.refused("judge_news", map[string]any{"id": "nope", "verdict": "harmless", "note": "x"}, "no news item")
 	r.refused("judge_news", map[string]any{"id": "r1", "verdict": "fine", "note": "x"}, "the verdict must be")
-	r.ok("judge_news", map[string]any{"id": "r1", "verdict": "harmless", "note": "No explorer shows it."}, "no longer holds the bot back, but something else")
-	r.ok("judge_news", map[string]any{"id": "o1", "verdict": "harmless", "note": "x"}, "only the user can end its hold early: the bot buys no HXMR until")
-	r.ok("judge_news", map[string]any{"id": "o1", "verdict": "real", "note": "Their page says so."}, "The bot trades carefully until", "The item's own hold goes on: the bot buys no HXMR until")
+	r.ok("judge_news", map[string]any{"id": "r1", "verdict": "harmless", "note": "No explorer shows it."}, "does not hold the bot back")
+	r.ok("judge_news", map[string]any{"id": "o2", "verdict": "harmless", "note": "x"}, "Only the user can end this hold early: the bot buys no HXMR until")
+	r.ok("judge_news", map[string]any{"id": "o2", "verdict": "real", "note": "Their page says so."}, "The bot trades carefully until", "The item's own hold goes on: the bot buys no HXMR until")
 	r.ok("news", nil, "verdict: harmless. No explorer shows it.", "verdict: real. Their page says so.")
 	secret(t, "history after the verdict", r.ok("history", nil, "Judged as harmless: A rumour (monero.town). No explorer shows it."))
 	secret(t, "status after the verdict", r.ok("status", nil))

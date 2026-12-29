@@ -19,17 +19,18 @@ import (
 // A source is one place that reports. The files in the folder sources say which there
 // are and whom to believe: nothing that a source sends changes that.
 type source struct {
-	file   string // its name in the folder, without .toml
-	name   string
-	tier   int // its publisher's voice
-	every  time.Duration
-	url    string
-	about  string   // whom its texts speak of when they do not say
-	hosts  []string // its publisher's
-	format string
-	ext    string // what a sample of it is written as
-	most   int    // the largest answer that is read
-	paths  paths  // for the format json
+	file      string // its name in the folder, without .toml
+	name      string
+	publisher string // whose it is: one witness
+	tier      int    // its publisher's voice
+	every     time.Duration
+	url       string
+	about     string   // whom its texts speak of when they do not say
+	hosts     []string // its publisher's
+	format    string
+	ext       string // what a sample of it is written as
+	most      int    // the largest answer that is read
+	paths     paths  // for the format json
 	// removals is set for an exchange's own notices, which say when a coin leaves it.
 	removals bool
 	read     func(s *source, body []byte) ([]item, error)

@@ -433,3 +433,55 @@ func TestWhatMoneroDidAfterNews(t *testing.T) {
 		}
 	}
 }
+
+// An item that reports an event comes with its publisher and with what came of the event.
+func TestReportsAndEvents(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "x.db"))
+	defer s.Close()
+	day := int64(86_400_000)
+	s.AddNews(News{ID: "a", Time: 1, Seen: day, Weight: 3, Publisher: "not kept here"})
+	s.AddNews(News{ID: "b", Time: 2, Seen: 2 * day, Weight: 3})
+	s.AddReport(Report{ID: "a", Event: "a", What: "outage", Publisher: "One", Tier: 2, Words: "w", Time: 1, Seen: day, Weight: 3, Witness: true})
+	s.AddReport(Report{ID: "a", Event: "other", What: "outage", Publisher: "Two"})
+	s.SetEvent(Event{ID: "a", Grade: 0, Status: "waits", Until: 100})
+	n, err := s.NewsItem(ctx, "a")
+	if err != nil || n.Publisher != "One" || n.Event != "a" || n.Status != "waits" || n.Grade != 0 {
+		t.Fatalf("%+v %v", n, err)
+	}
+	if n, err = s.NewsItem(ctx, "b"); err != nil || n.Publisher != "" || n.Event != "" {
+		t.Fatalf("%+v %v", n, err)
+	}
+	s.Lapse(100, "over")
+	if e, err := s.Event(ctx, "a"); err != nil || e.Status != "waits" {
+		t.Fatalf("%+v %v", e, err)
+	}
+	s.Lapse(101, "over")
+	if e, err := s.Event(ctx, "a"); err != nil || e != (Event{ID: "a", Status: "over"}) {
+		t.Fatalf("%+v %v", e, err)
+	}
+	for _, c := range []struct {
+		what  string
+		since int64
+		n     int
+	}{{"outage", 0, 1}, {"outage", day, 1}, {"outage", day + 1, 0}, {"hack", 0, 0}} {
+		if l, err := s.Reports(ctx, c.what, c.since); err != nil || len(l) != c.n {
+			t.Errorf("%s since %d: %+v %v", c.what, c.since, l, err)
+		}
+	}
+	s.Disown("a")
+	if r, err := s.Report(ctx, "a"); err != nil || r.Witness || r.Publisher != "One" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if r, err := s.Report(ctx, "b"); err != nil || r != (Report{}) {
+		t.Fatalf("%+v %v", r, err)
+	}
+	// What the news forget after three months, the reports and events forget too.
+	s.Thin(day + 91*day)
+	if r, _ := s.Report(ctx, "a"); r != (Report{}) {
+		t.Fatalf("%+v", r)
+	}
+	if e, _ := s.Event(ctx, "a"); e != (Event{ID: "a"}) {
+		t.Fatalf("%+v", e)
+	}
+}

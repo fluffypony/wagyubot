@@ -240,9 +240,6 @@ func (b *Bot) Release(ctx context.Context, who string, id int64) error {
 		}
 		h := b.e.Holds[i]
 		b.e.Holds = slices.Delete(b.e.Holds, i, i+1)
-		if h.News != "" {
-			b.dismiss(h.News)
-		}
 		b.note(store.Info, who, "hold", "Ended early: "+h.Text)
 		b.save()
 		return nil
@@ -332,12 +329,12 @@ func (b *Bot) spells(now int64) {
 		who string
 		s   *spell
 	}{{engine.Agent, &b.mem.AgentTime}, {engine.News, &b.mem.NewsTime}} {
-		if !slices.ContainsFunc(b.e.Holds, func(h engine.Hold) bool { return h.From == x.who && !h.Firm }) {
+		if !slices.ContainsFunc(b.e.Holds, func(h engine.Hold) bool { return h.From == x.who }) {
 			continue
 		}
 		x.s.mark(now)
 		if x.s.used(now) >= maxHeld {
-			b.e.Holds = slices.DeleteFunc(b.e.Holds, func(h engine.Hold) bool { return h.From == x.who && !h.Firm })
+			b.lift(x.who)
 			who := map[string]string{engine.Agent: "The agent has", engine.News: "News have"}[x.who]
 			b.note(store.Urgent, "bot", "hold", fmt.Sprintf("%s held the bot back for %d of the last 24 hours. The bot trades normally again. Stop it yourself if you think that it should not.", who, maxHeld/60))
 		}
