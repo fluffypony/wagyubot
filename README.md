@@ -51,7 +51,7 @@ To demo all the states of the dashboard without a live bot, go to http://127.0.0
 
 ## Check it
 
-[CHECK.md](CHECK.md) contains instructions for an AI agent to build a released program from its tag, compare the built version against the installed version byte-for-byte and discover what the code does with keys and funds. WagyuBot has not been audited.
+[CHECK.md](CHECK.md) contains instructions for an AI agent to build a released program from its tag, compare the built version against the installed version byte-for-byte and discover what the code does with keys and funds. WagyuBot has not been audited, and it has not traded real money yet.
 
 ## Release
 
