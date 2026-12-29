@@ -40,7 +40,7 @@ export function drain(state, monero) {
   // The joke and the sentence about $20 are for a new swap. Where money is on its way, the
   // words are literal.
   function heading(asks, orders) {
-    text($("drain-title"), asks ? headline : orders > 1 ? "Your swaps" : "Your swap");
+    text($("drain-title"), asks ? headline : orders === 1 ? "Your swap" : orders ? "Your swaps" : "Swaps");
     $("drain-icon").toggleAttribute("hidden", !asks);
     $("drain-rule").hidden = !asks;
   }
