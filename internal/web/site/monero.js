@@ -5,7 +5,7 @@ import { $, h, icon, text, changed } from "./dom.js";
 import { get, post } from "./api.js";
 import { clock, when, money } from "./format.js";
 import { wallets, lookForWallets } from "./wallets.js";
-import { short, link, failure, copy, number, pay, refund, late, countdown, setEnds, unchanging } from "./order.js";
+import { short, link, failure, copy, number, pay, refund, late, countdown, setEnds, unchanging, enterMoves } from "./order.js";
 
 const BRIDGE = "https://wagyu.xyz/bridge";
 const QUIET = 700; // ms without typing before the bot asks Wagyu for a quote
@@ -38,7 +38,7 @@ const STOPPABLE = ["stilling", "asking", "checking", "signing"];
 // What to know before HXMR leaves, and before Monero is sent. It stands at the button.
 const OUT = [
   "This sends HXMR to Wagyu, and Wagyu pays out Monero. Nobody can take it back.",
-  "Wagyu holds the Monero until then. If it does not pay, this program cannot help.",
+  "Wagyu has your money until it pays the Monero. If it does not pay, this program cannot help.",
   "Your Monero address and the amount become known to Wagyu, and the transfer of the HXMR is public.",
 ];
 const IN = [
@@ -174,6 +174,14 @@ export function monero(state, swaps) {
     const key = JSON.stringify([kind, why]);
     if (parts.start.dataset.key === key) {
       parts.start.querySelector("[data-holds]")?.replaceChildren(holding());
+      // What a call takes changes while it stands.
+      const label = parts.start.querySelector('label[for="monero-amount"][data-call]');
+      if (label) {
+        const input = parts.start.querySelector("#monero-amount");
+        text(label, takes());
+        if (input.value === input.defaultValue) input.value = most();
+        input.defaultValue = most();
+      }
       return;
     }
     parts.start.dataset.key = key;
@@ -213,6 +221,9 @@ export function monero(state, swaps) {
   }
 
   const holding = () => `The account holds ${view.hxmr} HXMR, also what rests in the bot's offers.`;
+
+  const most = () => (Math.floor(view.call * 100) / 100).toString();
+  const takes = () => `How much? The call takes up to ${(Math.floor(view.call * 100) / 100).toFixed(2)} XMR.`;
 
   // Shared by both forms: the errors, and one request at a time.
   function submit(button, words, out, path, request, done, failed) {
@@ -295,22 +306,23 @@ export function monero(state, swaps) {
     }
     amount.addEventListener("input", quote);
     address.addEventListener("input", quote);
-    return h("form", { novalidate: true, onsubmit: submit(button, words, out, "/api/drain/out", () => (decide.hidden ? null : { ...request(), seenAccount: estimated.account, seenOut: estimated.out }), () => { amount.value = ""; quote(); }, () => quote(true)) },
+    return enterMoves(h("form", { novalidate: true, onsubmit: submit(button, words, out, "/api/drain/out", () => (decide.hidden ? null : { ...request(), seenAccount: estimated.account, seenOut: estimated.out }), () => { amount.value = ""; quote(); }, () => quote(true)) },
       h("p", { class: "to", "data-holds": true }, holding()),
-      amountLabel, amount, addressLabel, address, estimate, decide);
+      amountLabel, amount, addressLabel, address, estimate, decide), button);
   }
 
   function depositForm() {
-    const [amountLabel, amount] = field("monero-amount", `How much? The call takes up to ${view.call.toFixed(2)} XMR.`, { inputmode: "decimal", value: (Math.floor(view.call * 100) / 100).toString() });
+    const [amountLabel, amount] = field("monero-amount", takes(), { inputmode: "decimal", value: most() });
+    amountLabel.dataset.call = "";
     const [addressLabel, address] = field("monero-address", "A Monero address of your own, for a refund");
     const out = h("div", { "aria-live": "polite" });
     const words = "Get a Monero address";
     const button = h("button", { type: "submit", class: "btn primary" }, words);
     const request = () => (amount.value.trim() && address.value.trim() ? { amount: amount.value.trim(), address: address.value.trim() } : null);
-    return h("form", { novalidate: true, onsubmit: submit(button, words, out, "/api/drain/in", request, () => {}) },
+    return enterMoves(h("form", { novalidate: true, onsubmit: submit(button, words, out, "/api/drain/in", request, () => {}) },
       amountLabel, amount, addressLabel, address, facts(IN),
       h("p", { class: "quiet" }, "The next step shows where to send the Monero. Nothing is sold until you send it. The bot buys no HXMR while it waits for yours."),
-      out, h("div", { class: "buttons" }, button));
+      out, h("div", { class: "buttons" }, button)), button);
   }
 
   // The button that was pressed is gone, so the keyboard moves to what became of it.
@@ -319,8 +331,12 @@ export function monero(state, swaps) {
     parts.newest.querySelector("h3")?.focus();
   }
 
+  // Where the Monero goes once the HXMR has left, and the transaction that paid it.
   function paid(o) {
-    return o.txid ? h("p", { class: "quiet" }, "Transaction ", h("code", null, o.txid), " ", copy(o.txid, "the transaction id", parts.said)) : null;
+    return [
+      o.paysTo && h("p", { class: "quiet" }, "Monero address ", compared(o.paysTo)),
+      o.txid && h("p", { class: "quiet" }, "Transaction ", h("code", null, o.txid), " ", copy(o.txid, "the transaction id", parts.said)),
+    ];
   }
 
   function card(o) {
@@ -330,7 +346,11 @@ export function monero(state, swaps) {
       h("p", { class: "quiet" }, `${when(o.made)}, ${o.amount} ${o.coin.symbol}${o.expected ? `, about ${o.expected} XMR expected` : ""}`),
       o.text.map((t) => h("p", null, t)),
       o.sign && sign(o),
-      o.deposit && pay(o, parts.said, { amount: "Send", qr: "The address and the amount as a QR code for a Monero wallet" }),
+      // Sending the Monero is what cannot be undone, so what to know stands here too.
+      o.deposit && pay(o, parts.said, {
+        amount: "Send", qr: "The address and the amount as a QR code for a Monero wallet",
+        more: facts([...IN, "Once you send it, nobody can take it back. If you send nothing, nothing is sold."]),
+      }),
       o.refund && refund(o, flow, current(), show),
       paid(o),
       number(o, parts.said),
@@ -366,10 +386,12 @@ export function monero(state, swaps) {
       h("p", { class: "countdown", "data-order": o.id }),
       h("dl", null,
         h("dt", null, "You send"), h("dd", null, h("span", { class: "value" }, `${s.amount} HXMR`)),
-        h("dt", null, "Your wallet shows only this address at Hyperliquid"), h("dd", null, h("span", { class: "value" }, h("code", null, s.to))),
+        h("dt", null, "Your wallet shows the amount and this address at Hyperliquid, not your Monero address"), h("dd", null, h("span", { class: "value" }, h("code", null, s.to))),
         h("dt", null, "Wagyu pays the Monero to"), h("dd", null, h("span", { class: "value" }, compared(s.monero)))),
       h("p", { class: "note" }, icon("info"), "Compare the first and the last six letters with your Monero wallet."),
       facts(OUT),
+      h("p", null, buttons.length ? `Sign with the account ${short(o.account)}.`
+        : "This browser has no wallet. Sign in the browser that has the wallet of the account, or cancel."),
       out,
       h("div", { class: "buttons" }, cancelButton(o), buttons));
   }
@@ -400,7 +422,7 @@ export function monero(state, swaps) {
     const el = $("call");
     const now = s.calls?.now;
     el.hidden = !now;
-    if (!changed("call", now ? [now.xmr.toFixed(2), now.premium, now.usual, now.since, s.calls.earned, s.calls.followed, !!s.drain?.open] : null)) return;
+    if (!changed("call", now ? [now.xmr.toFixed(2), now.premium, now.usual, now.since, s.calls.earned, s.calls.followed] : null)) return;
     if (!now) return el.replaceChildren();
     const percent = (bps) => `${(bps / 100).toFixed(2)}%`;
     el.replaceChildren(
@@ -425,8 +447,8 @@ export function monero(state, swaps) {
       if (flow && d && d.rev !== seen) {
         seen = d.rev;
         refresh();
-      } else if (flow && parts && view && flow.kind === "deposit" && (view.call > 0) !== !!s.calls?.now) {
-        refresh(); // a call has begun or ended
+      } else if (flow && parts && view && flow.kind === "deposit" && (view.call || 0).toFixed(2) !== (s.calls?.now?.xmr || 0).toFixed(2)) {
+        refresh(); // a call has begun, changed or ended
       }
     },
   };

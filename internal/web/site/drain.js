@@ -1,11 +1,11 @@
 // The drain: a coin that a person has becomes USDC on their Hyperliquid account, by a swap
 // at Wagyu. The bot follows each order itself, whether this page is open or not; the page
 // shows what the bot says of it. Money moves only when the person sends the coins.
-import { $, h, svg, icon, text } from "./dom.js";
+import { $, h, icon, text } from "./dom.js";
 import { get, post } from "./api.js";
 import { when } from "./format.js";
 import { wallets, lookForWallets } from "./wallets.js";
-import { short, link, failure, copy, number, refund, late, countdown, setEnds, unchanging } from "./order.js";
+import { short, link, failure, number, pay, refund, late, countdown, setEnds, unchanging, enterMoves } from "./order.js";
 
 const POLICY = "https://docs.wagyu.xyz/compliance-policy";
 const QUIET = 700; // ms without typing before the bot asks Wagyu for a quote
@@ -274,7 +274,7 @@ export function drain(state, monero) {
       h("p", { class: "quiet" }, `${when(o.made)}, ${o.amount} ${named(o.coin)}${o.expected ? `, about ${o.expected} USDC expected` : ""}`),
       !o.coin.listed && h("p", { class: "quiet" }, `It calls itself \u201c${o.coin.name}\u201d. Anyone can give a coin any name.`),
       o.text.map((t) => h("p", null, t)),
-      o.deposit ? pay(o) : goes(o),
+      o.deposit ? send(o) : goes(o),
       o.refund && refund(o, flow, current(), show),
       number(o, parts.said),
       done && view.live && o.account === view.account && h("div", { class: "buttons start" }, h("button", {
@@ -287,34 +287,21 @@ export function drain(state, monero) {
       done && flow.back && h("div", { class: "buttons start" }, h("button", { type: "button", class: "btn primary", onclick: () => dialog.close() }, "Continue going live")));
   }
 
-  // What to send and where. The address is here only while something can be sent to it.
-  function pay(o) {
+  // What to send for a swap, and which account it pays.
+  function send(o) {
     const d = o.deposit;
     // A coin that is not on the list is told by its contract, not by what it calls itself.
     const stranger = !o.coin.listed && d.contract;
-    const coin = stranger ? "of the coin with the contract below" : d.symbol;
-    const value = (label, shown, copied, what) => [
-      h("dt", null, label),
-      h("dd", null, h("span", { class: "value" }, shown), copy(copied, what, parts.said)),
-    ];
-    return h("div", { class: "pay" },
-      h("p", { class: "countdown", "data-order": o.id, "data-ends": d.ends }),
-      view.account && view.account !== o.account && h("p", { class: "note" }, icon("info"),
+    return pay(o, parts.said, {
+      amount: "Send exactly",
+      coin: stranger ? "of the coin with the contract below" : d.symbol,
+      account: o.account,
+      contract: stranger ? `It calls itself ${d.symbol}. Its contract` : `The coin is ${d.symbol} with this contract`,
+      note: view.account && view.account !== o.account && h("p", { class: "note" }, icon("info"),
         view.live ? "This order does not pay the account of the live bot." : "This order does not pay the account that you showed last."),
-      h("dl", null,
-        h("dt", null, "This order pays"),
-        h("dd", null, h("span", { class: "value" }, h("code", null, o.account))),
-        value("Send exactly", `${d.grouped} ${coin}`, d.amount, "the amount"),
-        value(`To this address, on ${d.chain}`, h("code", null, d.address), d.address, "the address"),
-        d.contract ? value(stranger ? `It calls itself ${d.symbol}. Its contract` : `The coin is ${d.symbol} with this contract`,
-          h("code", null, d.contract), d.contract, "the contract") : null),
-      h("ul", { class: "rules" }, d.rules.map((r) => h("li", null, r))),
-      h("figure", { class: "qr" },
-        svg("svg", { viewBox: `-4 -4 ${d.size + 8} ${d.size + 8}`, role: "img", "aria-label": "The address as a QR code", "shape-rendering": "crispEdges" },
-          svg("rect", { x: -4, y: -4, width: d.size + 8, height: d.size + 8, fill: "#fff" }),
-          svg("path", { d: d.qr, fill: "#000" })),
-        h("figcaption", { class: "quiet" },
-          `The code holds only the address. In your wallet, choose ${stranger ? "the coin with the contract above" : d.symbol} on ${d.chain} and type ${d.grouped}.`)));
+      qr: "The address as a QR code",
+      caption: `The code holds only the address. In your wallet, choose ${stranger ? "the coin with the contract above" : d.symbol} on ${d.chain} and type ${d.grouped}.`,
+    });
   }
 
   // The form for a new order: the coin, the amount, what it would bring, and the decision.
@@ -476,13 +463,7 @@ export function drain(state, monero) {
     },
     h("label", { for: "drain-coin" }, "Coin"), coin, other,
     amountLabel, amount, estimate, decide, out);
-    // Enter in a field decides nothing: the last warnings and the button may still be below
-    // the fold. It takes the person there.
-    el.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter" || e.target.tagName !== "INPUT") return;
-      e.preventDefault();
-      if (!decide.hidden) flush.focus();
-    });
+    enterMoves(el, flush);
     el.requote = () => quote(true); // why an order failed stays until the person types
     return el;
   }

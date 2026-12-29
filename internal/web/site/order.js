@@ -30,7 +30,10 @@ export function number(o, said) {
     o.support && h("p", null, link(SUPPORT, "Write to Wagyu support")));
 }
 
-/** What to send and where. The address is here only while something can be sent to it. */
+/** What to send and where. The address is here only while something can be sent to it.
+ * words is what the two kinds of order say differently: amount and qr, the labels of the
+ * amount and of the code, and where they apply the coin's name, the account that is
+ * paid, the label of the contract, a note above, more under the rules and a caption. */
 export function pay(o, said, words) {
   const d = o.deposit;
   const value = (label, shown, copied, what) => [
@@ -39,16 +42,30 @@ export function pay(o, said, words) {
   ];
   return h("div", { class: "pay" },
     h("p", { class: "countdown", "data-order": o.id, "data-ends": d.ends }),
+    words.note,
     h("dl", null,
-      value(words.amount, `${d.grouped} ${d.symbol}`, d.amount, "the amount"),
+      words.account ? [h("dt", null, "This order pays"), h("dd", null, h("span", { class: "value" }, h("code", null, words.account)))] : null,
+      value(words.amount, `${d.grouped} ${words.coin || d.symbol}`, d.amount, "the amount"),
       value(`To this address, on ${d.chain}`, h("code", null, d.address), d.address, "the address"),
-      d.contract ? value(`The coin is ${d.symbol} with this contract`, h("code", null, d.contract), d.contract, "the contract") : null),
+      d.contract ? value(words.contract, h("code", null, d.contract), d.contract, "the contract") : null),
     h("ul", { class: "rules" }, d.rules.map((r) => h("li", null, r))),
+    words.more,
     h("figure", { class: "qr" },
       svg("svg", { viewBox: `-4 -4 ${d.size + 8} ${d.size + 8}`, role: "img", "aria-label": words.qr, "shape-rendering": "crispEdges" },
         svg("rect", { x: -4, y: -4, width: d.size + 8, height: d.size + 8, fill: "#fff" }),
         svg("path", { d: d.qr, fill: "#000" })),
-      h("figcaption", { class: "quiet" }, words.qr)));
+      h("figcaption", { class: "quiet" }, words.caption || words.qr)));
+}
+
+/** Enter in a field decides nothing: the warnings and the button may still be below the
+ * fold. It takes the person to the button, once that is there. */
+export function enterMoves(form, button) {
+  form.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.target.tagName !== "INPUT") return;
+    e.preventDefault();
+    if (!button.closest("[hidden]")) button.focus();
+  });
+  return form;
 }
 
 /** Takes the address away once the time to send is over. sent is what is sent, and it
