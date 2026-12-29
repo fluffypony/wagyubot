@@ -266,6 +266,7 @@ export function golive(state, drain) {
         h("li", null, `On the first day the bot uses ${round(Math.max(flow.budget / 4, MIN_BUDGET))}: a quarter of the budget, but at least ${round(MIN_BUDGET)}.`),
         h("li", null, `The most you can lose is the whole balance of this account, now ${money(c.usdc + c.hxmrUsd)}. The loss limits make that unlikely, not impossible.`),
         h("li", null, inHXMR),
+        h("li", null, "The bot runs on this computer. Keep it on, awake and online: while it sleeps or is offline, nobody looks after what the bot holds."),
         h("li", null, "Hyperliquid's fees are paid from the profit."),
         h("li", null, "Live trading with this program is new. Start small."),
         state().controls.calls && h("li", null, "Calls for Monero are on: the bot may ask you to sell some of your Monero.")),

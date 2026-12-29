@@ -186,6 +186,7 @@ func (c *cli) budget(ctx context.Context, cl *client.Client, now engine.Controls
 		fmt.Sprintf("On the first day the bot uses %s: a quarter of the budget, but at least %s.", usd(math.Max(x.Budget/4, math.Min(x.Budget, engine.MinBudget))), usd(engine.MinBudget)),
 		fmt.Sprintf("The most you can lose is the whole balance of this account, %s.", usd(have)),
 		inHXMR,
+		"The bot runs on this computer. Keep it on, awake and online: while it sleeps or is offline, nobody looks after what the bot holds.",
 		"Hyperliquid's fees are paid from the profit.",
 		"Live trading is new, so start small.",
 	}
