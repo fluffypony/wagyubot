@@ -238,7 +238,10 @@ func TestOut(t *testing.T) {
 	r.sign(s.ID)
 	r.over()
 	s = r.newest()
-	r.expect(s, awaitingDeposit, "The HXMR left your account", "0.1 HXMR went to Wagyu")
+	r.expect(s, awaitingDeposit, "The HXMR left your account", "0.1 HXMR went to Wagyu", "pays the Monero to the address below", "nothing more for you to do")
+	if s.PaysTo != standard {
+		t.Fatal(s.PaysTo)
+	}
 	if hxmr, usdc := r.holding(); hxmr != 0.4 || usdc != 99 {
 		t.Fatal(hxmr, usdc)
 	}
@@ -254,7 +257,7 @@ func TestOut(t *testing.T) {
 		o.State, o.TxOut = wagyu.State{Kind: completed}, "f00d"
 	})
 	r.expect(s, completed, "Wagyu paid out the Monero", "Look for it in your Monero wallet", "budget does not change")
-	if s.TxID != "f00d" || s.Expected != "0.098" || s.Support {
+	if s.PaysTo != standard || s.TxID != "f00d" || s.Expected != "0.098" || s.Support {
 		t.Fatalf("%+v", s)
 	}
 	if e, err := r.s.QuoteOut(ctx, out); err != nil || e.First {

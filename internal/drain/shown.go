@@ -32,7 +32,9 @@ type Shown struct {
 	// Of an order of the bridge.
 	Monero string   `json:"monero,omitempty"` // as Wagyu's order has it: paid, or refunded to
 	Sign   *Signing `json:"sign,omitempty"`
-	TxID   string   `json:"txid,omitempty"` // of the Monero that Wagyu paid
+	// PaysTo is Monero again, once the HXMR has left and Wagyu is to pay there, or has.
+	PaysTo string `json:"paysTo,omitempty"`
+	TxID   string `json:"txid,omitempty"` // of the Monero that Wagyu paid
 }
 
 // Deposit is what to send, and where.

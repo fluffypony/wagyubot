@@ -103,11 +103,15 @@ func (r *record) outShown(s *Shown, now int64) {
 		support("Wagyu is looking at this order", "Wagyu has your "+hxmr+" and has not paid the Monero. A person at Wagyu has to look at it.", withNumber)
 		return
 	}
+	const next = "Wagyu pays the Monero to the address below. There is nothing more for you to do. " +
+		"The bot may place orders again, and it follows this order, also when this page is closed."
 	switch r.State {
 	case awaitingDeposit:
-		say("The HXMR left your account", hxmr+" went to Wagyu. Wagyu has not yet counted it.")
+		s.PaysTo = s.Monero
+		say("The HXMR left your account", hxmr+" went to Wagyu. Wagyu has not yet counted it.", next)
 	case processing:
-		say("Wagyu has your HXMR", "Wagyu is paying out the Monero.")
+		s.PaysTo = s.Monero
+		say("Wagyu has your HXMR", "Wagyu is paying out the Monero.", next)
 	case actionRequired:
 		support("Wagyu asks for something", "Wagyu has your "+hxmr+" and asks for something that this program does not offer.", withNumber)
 	case paused:
@@ -126,7 +130,8 @@ func (r *record) outShown(s *Shown, now int64) {
 		if paid != "" {
 			title = "Wagyu paid " + paid + " XMR"
 		}
-		text := []string{"Look for it in your Monero wallet."}
+		s.PaysTo = s.Monero
+		text := []string{"Look for it in your Monero wallet. Wagyu paid it to the address below."}
 		if s.TxID != "" {
 			text = append(text, "You can look up the transaction by its number.")
 		}
