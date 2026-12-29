@@ -109,7 +109,7 @@ func (b *Bot) stand(ctx context.Context) error {
 		case b.e.Asleep:
 			no = errors.New("the computer is going to sleep")
 		default:
-			b.mem.Before = b.e.Main.Params.Budget
+			b.mem.Outflow = b.watchOutflow()
 			b.save()
 			b.sending(true)
 		}
@@ -157,33 +157,73 @@ func (b *Bot) mustSell(ctx context.Context) (why string) {
 func (b *Bot) moved(ctx context.Context, out bool) {
 	_ = b.do(ctx, func() error {
 		// A transfer that is seen long after it was given up on.
-		if out && b.mem.Before == 0 {
-			b.mem.Before = b.e.Main.Params.Budget
+		if out && b.mem.Outflow == nil {
+			b.mem.Outflow = b.watchOutflow()
 		}
 		b.step(feed.Raw{T: b.now(), Src: "own.moved"})
 		return nil
 	})
 }
 
-// recountLeft counts the loss limits from here when what was lost already passes them
-// only because money that left made the budget smaller. That can happen before anybody
-// knows that it left, so it is watched until the transfer is settled. It runs in the
-// loop, after the budget has taken its size.
+// outflow is what the loss limits of the live account looked like before HXMR left it.
+type outflow struct {
+	Budget float64 `json:"budget"` // that the account used
+	In     float64 `json:"in"`     // what had been put into it, which money that leaves makes less
+	// A loss limit that holds anyway is not for the money that leaves to lift.
+	Day   bool `json:"day,omitempty"`
+	Total bool `json:"total,omitempty"`
+}
+
+// watchOutflow begins to watch, before HXMR leaves. It runs in the loop.
+func (b *Bot) watchOutflow() *outflow {
+	o := &outflow{Budget: b.e.Main.Params.Budget, In: b.e.Main.Score.USD}
+	o.Day, o.Total = b.lossAlarms()
+	return o
+}
+
+// lossAlarms says which loss limits hold.
+func (b *Bot) lossAlarms() (day, total bool) {
+	for _, a := range b.e.Purse.Alarms() {
+		day = day || a.Key == "day"
+		total = total || a.Key == "drawdown" || a.Key == "loss"
+	}
+	return day, total
+}
+
+// recountLeft counts a loss limit from here when what was lost already passes it only
+// because money that left made the budget smaller. That is judged once, when the books
+// show the money gone and the budget has its new size, which can be before anybody
+// knows that the transfer went through. A budget that a person changes is not money that
+// left. It runs in the loop, after the budget has taken its size.
 func (b *Bot) recountLeft() {
-	if b.mem.Before == 0 || !b.seen() || b.acc == nil || !b.acc.Sure() {
+	w := b.mem.Outflow
+	if w == nil || !b.seen() || b.acc == nil || !b.acc.Sure() {
 		return
 	}
 	t := b.e.Main
-	day, total := t.Score.Update(b.now(), t.Score.Profit(t.Equity(b.e.Market)))
-	over := func(budget float64) bool {
-		return day > b.e.Losses.Day*budget || total > b.e.Losses.Total*budget
+	// Every transfer takes at least Hyperliquid's charge of 1 USDC.
+	if w.In-t.Score.USD > 0.9 && t.Params.Budget < w.Budget {
+		profit := t.Score.Profit(t.Equity(b.e.Market))
+		day, total := t.Score.Update(b.now(), profit)
+		passed := func(loss, share float64) bool { return loss > share*t.Params.Budget && loss <= share*w.Budget }
+		newDay, newTotal := !w.Day && passed(day, b.e.Losses.Day), !w.Total && passed(total, b.e.Losses.Total)
+		if newDay || newTotal {
+			t.Score.Forgive(profit, newDay, newTotal)
+			what := "the loss limits count"
+			switch {
+			case !newTotal:
+				what = "the limit on a day's loss counts"
+			case !newDay:
+				what = "the limit on the total loss counts"
+			}
+			b.note(store.Info, "bot", "setting", "Money left the account, so "+what+" from here.")
+		}
+	} else {
+		w.Day, w.Total = b.lossAlarms()
+		if b.e.Sending || b.drain.Leaving() {
+			return
+		}
 	}
-	if over(t.Params.Budget) && !over(b.mem.Before) {
-		b.recount()
-		b.note(store.Info, "bot", "setting", "Money left the account, so the loss limits count from here.")
-	}
-	if !b.e.Sending && !b.drain.Leaving() {
-		b.mem.Before = 0
-		b.save()
-	}
+	b.mem.Outflow = nil
+	b.save()
 }

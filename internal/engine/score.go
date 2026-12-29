@@ -35,6 +35,19 @@ func (s *Score) Update(now int64, profit float64) (day, total float64) {
 	return s.Losses(profit)
 }
 
+// Forgive counts the loss of the last 24 hours, the loss altogether, or both from this
+// profit on.
+func (s *Score) Forgive(profit float64, day, total bool) {
+	if day {
+		for i := range s.Best {
+			s.Best[i] = profit
+		}
+	}
+	if total {
+		s.Peak = profit
+	}
+}
+
 // Losses says how far a profit is below the best of the last 24 hours, and below the
 // best ever.
 func (s *Score) Losses(profit float64) (day, total float64) {

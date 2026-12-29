@@ -210,6 +210,122 @@ func TestLossLimitsAfterMoneyLeft(t *testing.T) {
 	}
 }
 
+// A day's limit that holds already must not stop the total limit from being counted anew:
+// the smaller budget would pass it, and the account would be sold.
+func TestTheTotalLimitAfterMoneyLeft(t *testing.T) {
+	t.Parallel()
+	x := exchange(t)
+	x.SetStill(true)
+	x.AddUser(wallet, "0xnobody", 500)
+	x.See(wallet, func(a *fakehl.Account) { a.HXMR = 2 })
+	w := fakewagyu.New()
+	t.Cleanup(w.Close)
+	r := run(t, x, t.TempDir(), func(o *Options) { o.Wagyu = w.Client() })
+	r.live(1000)
+	r.must(r.b.do(ctx, func() error {
+		r.b.mem.LiveAt = 0 // past the first day, which uses a quarter
+		return nil
+	}))
+	r.until("all of the budget", func(s *State) bool { return s.Money.Budget > 900 && math.Abs(s.Money.HXMR+s.Money.Perp) < 0.1 })
+	// 40 dollars lost: over the day's limit of 1000 dollars and under the total one, which
+	// is under 40 for about 500.
+	r.must(r.b.do(ctx, func() error {
+		r.b.e.Main.Score.USD += 40
+		return nil
+	}))
+	r.until("the day's limit", func(*State) bool { day, _ := r.lossAlarms(); return day })
+	_, err := takeOut(r.b, "1.8")
+	r.must(err)
+	r.until("something to sign", func(*State) bool { return r.newest().State == "signing" })
+	r.sign(r.newest().ID)
+	r.until("a smaller budget", func(s *State) bool { return s.Money.Budget < 700 && s.Money.HXMR < 0.3 })
+	r.until("the end of the watch", func(*State) bool { return !r.watched() })
+	from := r.b.State().Time
+	r.until("two seconds more", func(s *State) bool { return s.Time >= from+2000 })
+	if day, total := r.lossAlarms(); !day || total {
+		t.Fatal("day", day, "total", total)
+	}
+}
+
+// lossAlarms says which loss limits hold.
+func (r *rig) lossAlarms() (day, total bool) {
+	r.t.Helper()
+	r.must(r.b.do(ctx, func() error {
+		day, total = r.b.lossAlarms()
+		return nil
+	}))
+	return day, total
+}
+
+// A refusal is final, also one for too many requests. A budget that the person makes
+// smaller after it is not money that left, and what is then lost counts.
+func TestLossLimitsAfterARefusedTransfer(t *testing.T) {
+	t.Parallel()
+	x := exchange(t)
+	x.SetStill(true)
+	x.SetPremium(0.003)
+	x.AddUser(wallet, "0xnobody", 1000)
+	x.See(wallet, func(a *fakehl.Account) { a.HXMR = 1 })
+	w := fakewagyu.New()
+	t.Cleanup(w.Close)
+	to, _ := url.Parse(x.URL)
+	p := httputil.NewSingleHostReverseProxy(to)
+	line := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		body, _ := io.ReadAll(q.Body)
+		q.Body = io.NopCloser(bytes.NewReader(body))
+		if bytes.Contains(body, []byte(`"spotSend"`)) {
+			http.Error(w, "no", http.StatusTooManyRequests)
+			return
+		}
+		p.ServeHTTP(w, q)
+	}))
+	t.Cleanup(line.Close)
+	r := run(t, x, t.TempDir(), func(o *Options) { o.Wagyu, o.API = w.Client(), line.URL })
+	r.live(1000)
+	r.must(r.b.do(ctx, func() error {
+		r.b.mem.LiveAt = 0
+		return nil
+	}))
+	r.until("all of the budget", func(s *State) bool { return s.Money.Budget > 900 && math.Abs(s.Money.HXMR+s.Money.Perp) < 0.1 })
+	r.sign(r.out().ID)
+	r.until("the end of the watch", func(*State) bool { return r.newest().State == "unsent" && !r.watched() })
+	c := r.b.State().Controls
+	c.Budget = 200
+	r.must(r.b.Set(ctx, c, true))
+	r.must(r.b.do(ctx, func() error {
+		r.b.e.Main.Score.USD += 13 // over both limits of 200 dollars
+		return nil
+	}))
+	r.until("both limits", func(*State) bool { day, total := r.lossAlarms(); return day && total })
+}
+
+// While a transfer is still looked for, the person makes the budget smaller and money is
+// lost: no money has left, so the loss counts.
+func TestASmallerBudgetIsNoMoneyThatLeft(t *testing.T) {
+	t.Parallel()
+	r := holder(t, 0.003)
+	r.must(r.b.do(ctx, func() error {
+		r.b.mem.LiveAt = 0
+		return nil
+	}))
+	r.until("all of the budget", func(s *State) bool { return s.Money.Budget > 900 })
+	r.out() // the watch lasts while this waits for a signature
+	c := r.b.State().Controls
+	c.Budget = 200
+	r.must(r.b.Set(ctx, c, true))
+	r.until("the smaller budget", func(s *State) bool { return s.Money.Budget <= 200 })
+	r.must(r.b.do(ctx, func() error {
+		r.b.e.Main.Score.USD += 13
+		return nil
+	}))
+	r.until("both limits", func(*State) bool { day, total := r.lossAlarms(); return day && total })
+	from := r.b.State().Time
+	r.until("two seconds more", func(s *State) bool { return s.Time >= from+2000 })
+	if day, total := r.lossAlarms(); !day || !total || !r.watched() {
+		t.Fatal("day", day, "total", total)
+	}
+}
+
 // takeOut takes Monero out as the page does: on the estimate that it has just shown.
 func takeOut(b *Bot, amount string) (drain.View, error) {
 	q := drain.OutRequest{Amount: amount, Address: moneroAt}
@@ -286,7 +402,7 @@ func (r *rig) unalarmed() {
 func (r *rig) watched() (yes bool) {
 	r.t.Helper()
 	r.must(r.b.do(ctx, func() error {
-		yes = r.b.mem.Before != 0
+		yes = r.b.mem.Outflow != nil
 		return nil
 	}))
 	return yes

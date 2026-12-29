@@ -360,10 +360,13 @@ func (s *Service) withdraw(op *withdrawal, r record) {
 	cancel()
 	var no *hl.Refused
 	switch {
+	// Both are final: nothing is looked for after them, and the signature goes.
 	case errors.As(err, &no):
+		r.Signed = nil
 		write(unsent, sentence("Hyperliquid refused it: "+s.o.Plain(no.Why, 200)))
 		return
 	case errors.Is(err, hl.ErrRateLimited):
+		r.Signed = nil
 		write(unsent, "Hyperliquid has had too many requests and did not take it.")
 		return
 	case err == nil:

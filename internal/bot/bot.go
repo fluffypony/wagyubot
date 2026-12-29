@@ -120,9 +120,8 @@ type memory struct {
 	LiveAt    int64        `json:"liveAt"`  // when it began to trade
 	LiveUpTo  live.Memory  `json:"liveUpTo"`
 	LiveBooks engine.Saved `json:"liveBooks"`
-	// Before is the budget that the live account used when HXMR was about to leave it, or
-	// 0 once it is settled whether it left.
-	Before float64 `json:"before,omitempty"`
+	// Outflow watches the loss limits while HXMR leaves the live account, or is nil.
+	Outflow *outflow `json:"outflow,omitempty"`
 	// Real is what the live orders filled, and what the simulation expected of them.
 	Real paper.Tally `json:"real"`
 }
