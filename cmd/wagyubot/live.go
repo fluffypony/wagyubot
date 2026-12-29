@@ -18,6 +18,7 @@ import (
 
 	"github.com/fluffypony/wagyubot/internal/bot"
 	"github.com/fluffypony/wagyubot/internal/client"
+	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/engine"
 )
 
@@ -103,19 +104,19 @@ func (c *cli) liveCmd(*flag.FlagSet) func(context.Context, []string) error {
 		c.row("USDC", usd(k.USDC))
 		c.row("HXMR", fmt.Sprintf("%.3f (%s)", k.HXMR, usd(k.HXMRUSD)))
 		for _, b := range k.Blocks {
-			c.say("%s", c.bad(bot.Plain(b, 400)))
+			c.say("%s", c.bad(core.Plain(b, 400)))
 		}
 		if len(k.Blocks) > 0 {
 			return errors.New("the bot cannot trade on this account yet. Solve that, then run wagyubot live again")
 		}
 		for _, n := range k.Notes {
-			c.say("%s", bot.Plain(n, 400))
+			c.say("%s", core.Plain(n, 400))
 		}
 
 		c.line()
 		c.line(c.bold("Step 2 of 3: the key"))
 		if k.Key != "" {
-			c.say("The bot has a key for this account already, named %s.", bot.Plain(k.Key, 60))
+			c.say("The bot has a key for this account already, named %s.", core.Plain(k.Key, 60))
 		} else if err := c.key(ctx, cl, k.Address); err != nil {
 			return err
 		}

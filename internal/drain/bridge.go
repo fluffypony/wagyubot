@@ -145,7 +145,7 @@ func (s *Service) QuoteOut(ctx context.Context, q OutRequest) (*OutEstimate, err
 	}
 	quote, err := s.o.Wagyu.BridgeQuote(ctx, wagyu.Withdraw, amount, live)
 	if err != nil {
-		return nil, plainly(err, s.o.Plain)
+		return nil, plainly(err)
 	}
 	switch {
 	case quote.Available != nil && !*quote.Available:
@@ -286,7 +286,7 @@ func (s *Service) withdraw(op *withdrawal, r record) {
 	case ctx.Err() != nil:
 		return
 	case errors.As(err, &refusal) && refusal.Refused():
-		write(refused, sentence(plainly(err, s.o.Plain).Error()))
+		write(refused, sentence(plainly(err).Error()))
 		return
 	case err != nil || !made.Valid():
 		write(lost, "")
@@ -366,7 +366,7 @@ func (s *Service) withdraw(op *withdrawal, r record) {
 	// Both are final: nothing is looked for after them, and the signature goes.
 	case errors.As(err, &no):
 		r.Signed = nil
-		write(unsent, sentence("Hyperliquid refused it: "+s.o.Plain(no.Why, 200)))
+		write(unsent, sentence("Hyperliquid refused it: "+core.Plain(no.Why, 200)))
 		return
 	case errors.Is(err, hl.ErrRateLimited):
 		r.Signed = nil
@@ -465,7 +465,7 @@ func (s *Service) readBack(ctx context.Context, op *withdrawal, r record) (o *wa
 		case ctx.Err() != nil:
 			return nil, "", ""
 		case errors.As(err, &e) && e.Status == 409:
-			return nil, locked, "Wagyu says: " + s.o.Plain(e.Message, 300)
+			return nil, locked, "Wagyu says: " + core.Plain(e.Message, 300)
 		case err == nil:
 			what := r.bridgeDiffers(o, s.o.Now())
 			if what == "" && o.SendTo != "" {
@@ -685,7 +685,7 @@ func (s *Service) In(ctx context.Context, q InRequest) (View, error) {
 	var refusal *wagyu.Error
 	switch {
 	case errors.As(err, &refusal) && refusal.Refused():
-		r.Problem = sentence(plainly(err, s.o.Plain).Error())
+		r.Problem = sentence(plainly(err).Error())
 		r.enter(refused, now)
 	case err != nil || !made.Valid() || !moneroAddress(made.DepositAddress):
 		r.enter(lost, now)

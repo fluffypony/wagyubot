@@ -62,7 +62,7 @@ func (r *rig) start() {
 	r.t.Helper()
 	db, err := store.Open(r.path)
 	r.must(err)
-	s, err := New(Options{Wagyu: r.w.Client(), Store: db, Plain: plain, Now: r.ms.Load,
+	s, err := New(Options{Wagyu: r.w.Client(), Store: db, Now: r.ms.Load,
 		Live: func() string { r.mu.Lock(); defer r.mu.Unlock(); return r.live },
 		Note: func(_ context.Context, l store.Level, text string) error {
 			r.mu.Lock()

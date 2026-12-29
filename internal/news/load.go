@@ -15,6 +15,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/fluffypony/wagyubot/internal/bot"
+	"github.com/fluffypony/wagyubot/internal/core"
 )
 
 // The list of sources is in the folder sources. Its files are data that anybody may add
@@ -249,7 +250,7 @@ func (s *source) owns(u *url.URL) bool {
 // link keeps an address that an item gives only when it is the publisher's own, and is an
 // address and nothing else: it is stored, shown, and read by the agent.
 func (s *source) link(address string) string {
-	if bot.Plain(address, 500) != address || strings.Contains(address, " ") {
+	if core.Plain(address, 500) != address || strings.Contains(address, " ") {
 		return ""
 	}
 	if u, err := url.Parse(address); err != nil || !s.owns(u) {

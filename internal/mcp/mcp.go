@@ -14,6 +14,7 @@ import (
 
 	"github.com/fluffypony/wagyubot/internal/bot"
 	"github.com/fluffypony/wagyubot/internal/client"
+	"github.com/fluffypony/wagyubot/internal/core"
 )
 
 // Options say which bot to use.
@@ -119,9 +120,9 @@ func agentName(i *mcp.Implementation) string {
 		return n
 	}
 	if i.Title != "" {
-		return bot.Plain(i.Title, 40)
+		return core.Plain(i.Title, 40)
 	}
-	return bot.Plain(i.Name, 40)
+	return core.Plain(i.Name, 40)
 }
 
 type statusIn struct {

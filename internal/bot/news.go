@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/engine"
 	"github.com/fluffypony/wagyubot/internal/store"
 )
@@ -160,7 +161,7 @@ func (b *Bot) Judge(ctx context.Context, who, id, verdict, note string) (result 
 		case Unsure:
 			result = "Noted. Nothing changes."
 		}
-		note = Plain(note, 300)
+		note = core.Plain(note, 300)
 		b.store.Judge(id, verdict, note)
 		b.note(store.Info, who, "news", fmt.Sprintf("Judged as %s: %s. %s", verdict, subject(item), note))
 		b.save()

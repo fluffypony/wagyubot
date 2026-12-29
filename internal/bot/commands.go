@@ -193,7 +193,7 @@ func (b *Bot) Hold(ctx context.Context, who, kind string, minutes int, why strin
 	err = b.change(ctx, func() error {
 		now := b.now()
 		length := int64(minutes) * minute
-		why = Plain(why, 300)
+		why = core.Plain(why, 300)
 		switch {
 		case who != engine.You && who != engine.Agent:
 			return errors.New("only a person or their agent can do this")
@@ -272,7 +272,7 @@ func (b *Bot) lift(from string) bool {
 func (b *Bot) Report(ctx context.Context, who, text string, urgent bool) error {
 	var lines []string
 	for _, l := range strings.SplitN(text, "\n", 20) {
-		if l = Plain(l, 1500); l != "" {
+		if l = core.Plain(l, 1500); l != "" {
 			lines = append(lines, l)
 		}
 	}
@@ -298,7 +298,7 @@ func (b *Bot) Seen(ctx context.Context, name string) {
 	_ = b.do(ctx, func() error {
 		now := b.now()
 		c := &b.caller
-		if name = Plain(name, 40); name != "" {
+		if name = core.Plain(name, 40); name != "" {
 			c.name = name
 		}
 		c.turn(now / hour)
@@ -415,16 +415,13 @@ func (b *Bot) wake(reason string) bool {
 	go func() {
 		if err := b.opt.Wake(b.ctx, id, reason); err != nil && b.ctx.Err() == nil {
 			_ = b.do(b.ctx, func() error {
-				b.note(store.Notice, "bot", "trouble", "The bot could not start your AI agent: "+Plain(err.Error(), 300))
+				b.note(store.Notice, "bot", "trouble", "The bot could not start your AI agent: "+core.Plain(err.Error(), 300))
 				return nil
 			})
 		}
 	}()
 	return true
 }
-
-// Plain makes text from outside harmless to show: see core.Plain.
-var Plain = core.Plain
 
 // round2 is for dollars in messages to people.
 func round2(x float64) float64 { return math.Round(x*100) / 100 }

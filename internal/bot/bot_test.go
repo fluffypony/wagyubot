@@ -1547,16 +1547,6 @@ func TestSpell(t *testing.T) {
 	}
 }
 
-func TestPlain(t *testing.T) {
-	for in, want := range map[string]string{
-		"  a\n\tb  ": "a b", "x\u200b\u202ey\u0007": "xy", "": "", strings.Repeat("é", 30): strings.Repeat("é", 9) + "…", "a\U000E0041b": "ab",
-	} {
-		if got := Plain(in, 10); got != want {
-			t.Errorf("%q: got %q, want %q", in, got, want)
-		}
-	}
-}
-
 // Real orders are compared with paper copies of them. The bot says what came of it when
 // it has seen enough, and a restart forgets none of it.
 func TestRealAgainstPaper(t *testing.T) {

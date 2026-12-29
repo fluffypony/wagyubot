@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/engine"
 	"github.com/fluffypony/wagyubot/internal/store"
 )
@@ -123,7 +124,7 @@ func (b *Bot) React(ctx context.Context, items []store.News) error {
 	return b.do(ctx, func() error {
 		now := b.now()
 		for _, n := range items {
-			n.Title = Plain(n.Title, 200)
+			n.Title = core.Plain(n.Title, 200)
 			n.Seen = now
 			// A time that cannot be true counts as none.
 			if n.Time > now+skew {

@@ -3,6 +3,7 @@ package core
 import (
 	"math"
 	"math/rand"
+	"strings"
 	"testing"
 )
 
@@ -104,5 +105,15 @@ func TestTake(t *testing.T) {
 	}
 	if b.SizeAt(Buy, 98) != 2 || b.SizeAt(Sell, 101.5) != 0 {
 		t.Fatal("SizeAt")
+	}
+}
+
+func TestPlain(t *testing.T) {
+	for in, want := range map[string]string{
+		"  a\n\tb  ": "a b", "x\u200b\u202ey\u0007": "xy", "": "", strings.Repeat("é", 30): strings.Repeat("é", 9) + "…", "a\U000E0041b": "ab",
+	} {
+		if got := Plain(in, 10); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
 	}
 }

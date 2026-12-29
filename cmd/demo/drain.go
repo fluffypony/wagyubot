@@ -51,7 +51,7 @@ func openSwaps(w *world, path string) (*swaps, error) {
 	if d.db, err = store.Open(filepath.Clean(path)); err != nil {
 		return nil, err
 	}
-	o := drain.Options{Wagyu: d.wagyu.Client(), Store: d.db, Plain: bot.Plain,
+	o := drain.Options{Wagyu: d.wagyu.Client(), Store: d.db,
 		Now: func() int64 { return now().UnixMilli() },
 		Live: func() string {
 			if w.mode == bot.Live {

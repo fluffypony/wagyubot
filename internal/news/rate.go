@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/fluffypony/wagyubot/internal/bot"
+	"github.com/fluffypony/wagyubot/internal/core"
 	"golang.org/x/net/html"
 )
 
@@ -45,7 +46,7 @@ func text(markup string) string {
 		case html.ErrorToken:
 			var lines []string
 			for _, l := range strings.Split(links.ReplaceAllString(b.String(), ""), "\n") {
-				if l = bot.Plain(l, 1000); l != "" {
+				if l = core.Plain(l, 1000); l != "" {
 					lines = append(lines, l)
 				}
 			}

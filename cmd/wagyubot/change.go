@@ -14,6 +14,7 @@ import (
 
 	"github.com/fluffypony/wagyubot/internal/bot"
 	"github.com/fluffypony/wagyubot/internal/client"
+	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/engine"
 )
 
@@ -213,10 +214,10 @@ func (c *cli) after(ctx context.Context, cl *client.Client) error {
 	if err != nil {
 		return err
 	}
-	c.say("%s", bot.Plain(s.Headline, 600))
+	c.say("%s", core.Plain(s.Headline, 600))
 	for _, n := range s.Needs {
 		if n.Kind == "clear" {
-			c.say("%s", c.warn("An alarm still waits for you: "+bot.Plain(n.Text, 600)+" When you have checked it, run: wagyubot clear"))
+			c.say("%s", c.warn("An alarm still waits for you: "+core.Plain(n.Text, 600)+" When you have checked it, run: wagyubot clear"))
 		}
 	}
 	return nil
@@ -252,7 +253,7 @@ func (c *cli) stopCmd(f *flag.FlagSet) func(context.Context, []string) error {
 		}
 		switch {
 		case *sell && s.Phase == bot.Paused:
-			c.say("Stopped. %s To follow it, run: wagyubot status", bot.Plain(s.Headline, 600))
+			c.say("Stopped. %s To follow it, run: wagyubot status", core.Plain(s.Headline, 600))
 		case *sell:
 			c.say("Stopped. The bot now sells its HXMR and closes the hedge. To follow it, run: wagyubot status")
 		case s.Phase == bot.Leaving:
@@ -281,11 +282,11 @@ func (c *cli) stopped(ctx context.Context, cl *client.Client, sell bool) (*bot.S
 		dead := slices.ContainsFunc(s.Needs, func(n bot.Need) bool { return n.Kind == "account" })
 		switch late := time.Since(begin); {
 		case dead:
-			return nil, errors.New("The bot has stopped. " + bot.Plain(s.Headline, 600))
+			return nil, errors.New("The bot has stopped. " + core.Plain(s.Headline, 600))
 		case !s.Unsure && (sell && s.Phase != bot.Blind || !sell && down):
 			return s, nil
 		case late > downIn && sell:
-			return nil, errors.New("The bot has the order to sell, but it cannot trade right now. It sells as soon as it can. " + bot.Plain(s.Headline, 600) + " To follow it, run: wagyubot status")
+			return nil, errors.New("The bot has the order to sell, but it cannot trade right now. It sells as soon as it can. " + core.Plain(s.Headline, 600) + " To follow it, run: wagyubot status")
 		case late > downIn:
 			return nil, errors.New("The bot has stopped and places no new orders, but Hyperliquid has not confirmed that the old ones are down. It keeps trying. Look again with wagyubot status, or cancel them yourself at Hyperliquid")
 		case late > 3*time.Second && !said:
@@ -342,7 +343,7 @@ func (c *cli) clearCmd(f *flag.FlagSet) func(context.Context, []string) error {
 		waiting := 0
 		for _, n := range s.Needs {
 			if n.Kind == "clear" {
-				c.say("%s", bot.Plain(n.Text, 600))
+				c.say("%s", core.Plain(n.Text, 600))
 				waiting++
 			}
 		}
@@ -386,7 +387,7 @@ func (c *cli) runAgent(ctx context.Context, what string) error {
 	if err != nil {
 		return err
 	}
-	if what = bot.Plain(what, 1000); what == "" {
+	if what = core.Plain(what, 1000); what == "" {
 		what = "Look at what happened in the last hour."
 	}
 	c.say("%s looks at the bot now. That can take some minutes.", s.Agent.Can[i].Name)

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/hl"
 	"github.com/fluffypony/wagyubot/internal/store"
 	"github.com/fluffypony/wagyubot/internal/wagyu"
@@ -24,8 +25,6 @@ import (
 type Options struct {
 	Wagyu *wagyu.Client
 	Store *store.Store
-	// Plain makes text from outside safe to show: no control characters, at most n long.
-	Plain func(text string, n int) string
 	// Now is the bot's clock, in Unix ms.
 	Now func() int64
 	// Live returns the account of the live bot, or "".
@@ -235,7 +234,7 @@ func (s *Service) check(ctx context.Context, id int64) {
 	trouble, down := false, false
 	switch {
 	case errors.As(err, &e) && e.Status == 409:
-		r.Problem = "Wagyu says: " + s.o.Plain(e.Message, 300)
+		r.Problem = "Wagyu says: " + core.Plain(e.Message, 300)
 		r.enter(locked, now)
 	case errors.As(err, &e) && e.Status == 429:
 		s.mu.Lock()
@@ -526,7 +525,7 @@ func (s *Service) Quote(ctx context.Context, q Request) (*Estimate, error) {
 	swap := wagyu.Swap{FromChain: coin.Chain, ToChain: wagyu.Hyperliquid, FromToken: coin.Address, ToToken: wagyu.USDC, Amount: n.String(), To: to}
 	quote, err := s.o.Wagyu.Quote(ctx, swap)
 	if err != nil {
-		return nil, plainly(err, s.o.Plain)
+		return nil, plainly(err)
 	}
 	e := &Estimate{Coin: coin, Chain: chainName(coin.Chain), Amount: amount(swap.Amount, coin), Account: to,
 		USDC: usdc(quote.ToAmount), Out: quote.ToAmount, swap: swap}
@@ -745,7 +744,7 @@ func (s *Service) Order(ctx context.Context, q Request) (View, error) {
 	var refusal *wagyu.Error
 	switch {
 	case errors.As(err, &refusal) && refusal.Refused():
-		r.Problem = plainly(err, s.o.Plain).Error() + "."
+		r.Problem = plainly(err).Error() + "."
 		r.enter(refused, now)
 	case err != nil || !made.Valid() || !owned(e.swap.FromChain, made.DepositAddress, e.swap.FromToken):
 		r.enter(lost, now)
@@ -798,13 +797,13 @@ func (s *Service) Refund(ctx context.Context, id int64, address string) (View, e
 	// Whatever the answer was, the order says what Wagyu has now.
 	s.check(context.WithoutCancel(ctx), id)
 	if err != nil {
-		return View{}, plainly(err, s.o.Plain)
+		return View{}, plainly(err)
 	}
 	return s.View(), nil
 }
 
 // plainly says what went wrong with a request to Wagyu in words for a person.
-func plainly(err error, plain func(string, int) string) error {
+func plainly(err error) error {
 	var e *wagyu.Error
 	switch {
 	case errors.As(err, &e) && e.Status == 429:
@@ -812,7 +811,7 @@ func plainly(err error, plain func(string, int) string) error {
 	case errors.As(err, &e) && e.Code == "no_route":
 		return errors.New("Wagyu has no route for this coin right now")
 	case errors.As(err, &e) && e.Status < 500 && e.Message != "":
-		return errors.New("Wagyu says: " + strings.TrimSuffix(plain(e.Message, 300), "."))
+		return errors.New("Wagyu says: " + strings.TrimSuffix(core.Plain(e.Message, 300), "."))
 	case errors.Is(err, context.Canceled):
 		return err
 	}

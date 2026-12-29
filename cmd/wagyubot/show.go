@@ -62,7 +62,7 @@ func (c *cli) printState(s *bot.State) {
 		phase = c.warn(phase)
 	}
 	c.line(c.bold(phase) + ", " + money)
-	c.say("%s", bot.Plain(s.Headline, 600))
+	c.say("%s", core.Plain(s.Headline, 600))
 	if late := time.Since(time.UnixMilli(s.Time)); late > 15*time.Second && s.Phase != bot.Starting {
 		c.say("%s", c.warn("This is from "+ago(late)+" ago: the bot is not updating."))
 	}
@@ -139,7 +139,7 @@ func (c *cli) printState(s *bot.State) {
 		case l.Stays:
 			who += ", until you clear it"
 		}
-		c.row(label, fmt.Sprintf("%s, by %s: %s", what, who, bot.Plain(l.Text, 400)))
+		c.row(label, fmt.Sprintf("%s, by %s: %s", what, who, core.Plain(l.Text, 400)))
 	}
 	if len(s.Needs) > 0 {
 		c.line()
@@ -151,7 +151,7 @@ func (c *cli) printState(s *bot.State) {
 		if i == 0 {
 			label = "Needs you"
 		}
-		text := bot.Plain(n.Text, 600)
+		text := core.Plain(n.Text, 600)
 		if h := how[n.Kind]; h != "" {
 			text += " " + h
 		}
@@ -279,15 +279,15 @@ func (c *cli) newsCmd(f *flag.FlagSet) func(context.Context, []string) error {
 				weight = c.dim(weight)
 			}
 			tiers := map[int]string{bot.Official: "official", bot.Press: "press", bot.Rumour: "rumour"}
-			from := bot.Plain(lead.Source, 40) + ", " + tiers[lead.Tier]
+			from := core.Plain(lead.Source, 40) + ", " + tiers[lead.Tier]
 			if len(g) > 1 {
-				from = bot.Plain(bot.Publishers(g), 200)
+				from = core.Plain(bot.Publishers(g), 200)
 			}
 			c.line(fmt.Sprintf("%s  %s  %s", dated(lead), weight, c.dim(from)))
-			c.wrapped("  ", bot.Plain(lead.Title, 200))
+			c.wrapped("  ", core.Plain(lead.Title, 200))
 			shown, more := bot.Shown(g)
 			for _, n := range shown[1:] {
-				c.wrapped("  ", fmt.Sprintf("%s (%s, %s, %s)", bot.Plain(n.Title, 200), bot.Plain(n.Source, 40), tiers[n.Tier], dated(n)))
+				c.wrapped("  ", fmt.Sprintf("%s (%s, %s, %s)", core.Plain(n.Title, 200), core.Plain(n.Source, 40), tiers[n.Tier], dated(n)))
 			}
 			if more != "" {
 				c.wrapped("  ", more)
@@ -296,16 +296,16 @@ func (c *cli) newsCmd(f *flag.FlagSet) func(context.Context, []string) error {
 				c.wrapped("  ", "Monero after it: "+since)
 			}
 			if did := cmp.Or(lead.Status, lead.Did); did != "" {
-				c.wrapped("  ", "Bot: "+bot.Plain(did, 200))
+				c.wrapped("  ", "Bot: "+core.Plain(did, 200))
 			}
 			for _, n := range g {
 				if n.Verdict != "" {
-					c.wrapped("  ", "Agent: "+bot.Plain(n.Verdict+". "+n.Note, 400))
+					c.wrapped("  ", "Agent: "+core.Plain(n.Verdict+". "+n.Note, 400))
 				}
 			}
 		}
 		for _, x := range s.Forecasts.Now {
-			c.wrapped("", bot.Plain(x.String(), 500))
+			c.wrapped("", core.Plain(x.String(), 500))
 		}
 		if quiet := s.Unheard(); quiet != "" {
 			c.wrapped("", "No answer from "+quiet+", so what is reported there is missing here.")
@@ -326,7 +326,7 @@ func (c *cli) newsCmd(f *flag.FlagSet) func(context.Context, []string) error {
 func (c *cli) entry(e store.Entry) {
 	stamp := fmt.Sprintf("%-12s %-5s ", when(e.Time), e.Who)
 	for i, text := range strings.Split(e.Text, "\n") { // a report can have several lines
-		text = bot.Plain(text, 1600)
+		text = core.Plain(text, 1600)
 		switch {
 		case e.Level == store.Urgent && i == 0:
 			text = c.bad("Urgent: ") + text
@@ -478,7 +478,7 @@ func (c *cli) waitCmd(f *flag.FlagSet) func(context.Context, []string) error {
 				c.printState(w.State)
 			} else {
 				c.say("Nothing happened that needs a look in %s.", strings.TrimSuffix(strings.TrimSuffix(long.String(), "0s"), "0m"))
-				c.say("%s", bot.Plain(w.State.Headline, 600))
+				c.say("%s", core.Plain(w.State.Headline, 600))
 			}
 			if err != nil {
 				return err

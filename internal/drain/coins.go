@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/hl"
 	"github.com/fluffypony/wagyubot/internal/wagyu"
 )
@@ -186,7 +187,7 @@ func (s *Service) Coin(ctx context.Context, chain int64, address string) (Coin, 
 	}
 	tokens, err := s.o.Wagyu.Tokens(ctx, chain, address)
 	if err != nil {
-		return Coin{}, plainly(err, s.o.Plain)
+		return Coin{}, plainly(err)
 	}
 	var found []wagyu.Token
 	for _, t := range tokens {
@@ -198,7 +199,7 @@ func (s *Service) Coin(ctx context.Context, chain int64, address string) (Coin, 
 		return Coin{}, fmt.Errorf("Wagyu does not know one coin at this address on %s", on)
 	}
 	t := found[0]
-	c := Coin{Chain: chain, Address: t.Address, Symbol: s.o.Plain(t.Symbol, symbolLen), Name: s.o.Plain(t.Name, nameLen), Decimals: t.Decimals}
+	c := Coin{Chain: chain, Address: t.Address, Symbol: core.Plain(t.Symbol, symbolLen), Name: core.Plain(t.Name, nameLen), Decimals: t.Decimals}
 	if c.Symbol == "" {
 		c.Symbol = "?"
 	}

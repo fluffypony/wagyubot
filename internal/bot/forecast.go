@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/engine"
 	"github.com/fluffypony/wagyubot/internal/hl"
 	"github.com/fluffypony/wagyubot/internal/store"
@@ -158,7 +159,7 @@ func (b *Bot) Forecast(ctx context.Context, who, expect, why, news string) (f Fo
 	err = b.change(ctx, func() error {
 		now, side := b.now(), map[string]int{"rise": 1, "fall": -1}[expect]
 		x := &b.mem.Forecasts
-		why = Plain(why, 300)
+		why = core.Plain(why, 300)
 		switch {
 		case who != engine.Agent:
 			return errors.New("only the agent makes forecasts")

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/fluffypony/wagyubot/internal/bot"
+	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/harness"
 	"github.com/fluffypony/wagyubot/internal/hl"
 	"github.com/fluffypony/wagyubot/internal/outside"
@@ -101,9 +102,9 @@ func (c *cli) examine(ctx context.Context) []check {
 	case s.Version != version:
 		add("Bot", warn, fmt.Sprintf("Runs version %s, and this program is %s.", s.Version, version), "Run: wagyubot service restart")
 	case s.Phase == bot.Blind:
-		add("Bot", wrong, bot.Plain(s.Headline, 600), "")
+		add("Bot", wrong, core.Plain(s.Headline, 600), "")
 	default:
-		add("Bot", fine, fmt.Sprintf("Runs version %s: %s", s.Version, bot.Plain(s.Headline, 600)), "")
+		add("Bot", fine, fmt.Sprintf("Runs version %s: %s", s.Version, core.Plain(s.Headline, 600)), "")
 	}
 
 	switch ahead, err := hyperliquidAhead(ctx); {
@@ -159,7 +160,7 @@ func (c *cli) examine(ctx context.Context) []check {
 		for _, h := range found {
 			switch ok, err := harness.Connected(ctx, h, exe); {
 			case err != nil:
-				add(h.Name, warn, "Cannot look at it: "+bot.Plain(err.Error(), 300), "")
+				add(h.Name, warn, "Cannot look at it: "+core.Plain(err.Error(), 300), "")
 			case !ok:
 				add(h.Name, warn, "Not connected to this program.", "Run: wagyubot setup")
 			default:

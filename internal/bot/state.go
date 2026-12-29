@@ -67,7 +67,7 @@ type Silent struct {
 func (s *State) Unheard() string {
 	var names []string
 	for _, x := range s.Silent {
-		names = append(names, Plain(x.Source, 40))
+		names = append(names, core.Plain(x.Source, 40))
 	}
 	if n := len(names); n > 1 {
 		return strings.Join(names[:n-1], ", ") + " and " + names[n-1]

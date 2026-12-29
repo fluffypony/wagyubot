@@ -24,6 +24,7 @@ import (
 	"unicode"
 
 	"github.com/fluffypony/wagyubot/internal/bot"
+	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/outside"
 	"github.com/fluffypony/wagyubot/internal/store"
 	"github.com/fluffypony/wagyubot/sources"
@@ -324,7 +325,7 @@ func (r *reader) tell(ctx context.Context, s source, items []item) error {
 
 // news rates an item. It reports false for what has nothing to do with the bot.
 func (s source) news(it item, now time.Time) (store.News, bool) {
-	title, body := bot.Plain(it.title, 1000), it.body
+	title, body := core.Plain(it.title, 1000), it.body
 	about := s.about
 	if it.about != "" {
 		about = it.about
@@ -348,7 +349,7 @@ func (s source) news(it item, now time.Time) (store.News, bool) {
 	}
 	n := store.News{
 		ID: s.id(it.guid), Source: s.name, Publisher: s.publisher, Tier: s.tier,
-		Title: bot.Plain(title, 200), URL: s.link(it.url), Kind: j.kind, Weight: j.weight,
+		Title: core.Plain(title, 200), URL: s.link(it.url), Kind: j.kind, Weight: j.weight,
 		Undated: it.at.IsZero(),
 		Removal: s.removals && !it.at.IsZero() && j.kind == delisting && j.weight == bot.Critical && removal(title),
 	}
@@ -358,7 +359,7 @@ func (s source) news(it item, now time.Time) (store.News, bool) {
 	}
 	// A post without a title is all text. Its Words come from that text and not from the
 	// title that was chosen for it, so that a text which starts with another's title is known.
-	if own := bot.Plain(it.title, 1000); own != "" {
+	if own := core.Plain(it.title, 1000); own != "" {
 		n.Words = textOf(own)
 	} else {
 		lines := sentences(it.body)

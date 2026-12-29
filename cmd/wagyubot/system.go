@@ -234,7 +234,7 @@ func (c *cli) halt(ctx context.Context) (left, err error) {
 	case unread != nil:
 		return fmt.Errorf("the journal cannot be read, so it is unknown whether the orders are down: %w", unread), nil
 	case len(urgent) > 0:
-		return errors.New(bot.Plain(urgent[0].Text, 600)), nil
+		return errors.New(core.Plain(urgent[0].Text, 600)), nil
 	}
 	return nil, nil
 }
@@ -549,7 +549,7 @@ func (c *cli) connectAgents(ctx context.Context, exe string) (names []string) {
 		did, err := harness.Connect(ctx, h, exe)
 		switch {
 		case err != nil:
-			did = c.warn("not connected: " + bot.Plain(err.Error(), 300))
+			did = c.warn("not connected: " + core.Plain(err.Error(), 300))
 		default:
 			names = append(names, h.Name)
 			if did == "" {
@@ -591,7 +591,7 @@ func (c *cli) disconnectAgents(ctx context.Context) {
 		}
 		did := "removed"
 		if err := harness.Disconnect(ctx, h); err != nil {
-			did = c.warn("not removed: " + bot.Plain(err.Error(), 300))
+			did = c.warn("not removed: " + core.Plain(err.Error(), 300))
 		} else if unread != nil {
 			continue // its settings never named the bot
 		}
@@ -748,7 +748,7 @@ func (c *cli) uninstallCmd(f *flag.FlagSet) func(context.Context, []string) erro
 		var left []string
 		for _, h := range harness.Found() {
 			if err := harness.Disconnect(ctx, h); err != nil {
-				left = append(left, h.Name+": "+bot.Plain(err.Error(), 300))
+				left = append(left, h.Name+": "+core.Plain(err.Error(), 300))
 			}
 		}
 		home, err := os.UserHomeDir()

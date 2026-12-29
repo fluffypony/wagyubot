@@ -288,10 +288,10 @@ func market(b *strings.Builder, st *bot.State) {
 	}
 	// Both are text from Wagyu's pages: data.
 	if m.Wagyu != "" {
-		line(b, "Wagyu's status page reports: %q", bot.Plain(m.Wagyu, 300))
+		line(b, "Wagyu's status page reports: %q", core.Plain(m.Wagyu, 300))
 	}
 	if m.Notice != "" {
-		line(b, "Wagyu's notice: %q", bot.Plain(m.Notice, 300))
+		line(b, "Wagyu's notice: %q", core.Plain(m.Notice, 300))
 	}
 }
 
@@ -466,7 +466,7 @@ func (s *server) news(ctx context.Context, x call, in newsIn) (string, error) {
 		var e strings.Builder
 		in, status := "", g[0].Status
 		if status != "" {
-			line(&e, "\nEvent reported by %s: %s", bot.Plain(bot.Publishers(g), 300), status)
+			line(&e, "\nEvent reported by %s: %s", core.Plain(bot.Publishers(g), 300), status)
 			in = "  "
 		}
 		shown, more := bot.Shown(g)
@@ -479,13 +479,13 @@ func (s *server) news(ctx context.Context, x call, in newsIn) (string, error) {
 			if tier == "" {
 				tier = "rumour"
 			}
-			line(&e, "%s%s: %s, %s (%s), weight %d %s, id %s", in, published(n), tier, bot.Plain(n.Source, 40), n.Kind, n.Weight, weight, n.ID)
+			line(&e, "%s%s: %s, %s (%s), weight %d %s, id %s", in, published(n), tier, core.Plain(n.Source, 40), n.Kind, n.Weight, weight, n.ID)
 			if n.Tier >= bot.Rumour {
 				// Anybody can write there, so the text stays out.
 				line(&e, "%stext withheld: search for the subject yourself", in)
 			} else {
 				line(&e, "%stitle: %q", in, n.Title)
-				line(&e, "%slink: %s", in, bot.Plain(n.URL, 300))
+				line(&e, "%slink: %s", in, core.Plain(n.URL, 300))
 			}
 			if since := bot.Since(n, x.s.Time); since != "" {
 				line(&e, "%sMonero after it: %s", in, since)
