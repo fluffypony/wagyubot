@@ -111,11 +111,11 @@ func matches(list []*regexp.Regexp, s string) bool {
 
 func (r rule) match(s string) bool {
 	for _, p := range r.all {
-		if !p.MatchString(s) {
+		if !p().MatchString(s) {
 			return false
 		}
 	}
-	return r.not == nil || !r.not.MatchString(s)
+	return r.not == nil || !r.not().MatchString(s)
 }
 
 // judgement is what the rules make of an item.

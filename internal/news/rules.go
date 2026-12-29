@@ -3,6 +3,7 @@ package news
 import (
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/fluffypony/wagyubot/internal/bot"
 )
@@ -113,22 +114,28 @@ var hollow = []*regexp.Regexp{
 type rule struct {
 	kind   string
 	weight int
-	all    []*regexp.Regexp // every one must match
-	not    *regexp.Regexp   // and this one must not
-	text   bool             // read the whole item, not one sentence
+	all    []pattern // every one must match
+	not    pattern   // and this one must not
+	text   bool      // read the whole item, not one sentence
 	why    string
 }
 
 func row(kind string, weight int, why string, all ...string) rule {
 	r := rule{kind: kind, weight: weight, why: why}
 	for _, p := range all {
-		r.all = append(r.all, re(p))
+		r.all = append(r.all, later(p))
 	}
 	return r
 }
 
-func (r rule) unless(pattern string) rule { r.not = re(pattern); return r }
-func (r rule) overText() rule             { r.text = true; return r }
+// A pattern is compiled at its first use, so that a command that rates no news does not wait
+// for all of them.
+type pattern func() *regexp.Regexp
+
+func later(text string) pattern { return sync.OnceValue(func() *regexp.Regexp { return re(text) }) }
+
+func (r rule) unless(text string) rule { r.not = later(text); return r }
+func (r rule) overText() rule          { r.text = true; return r }
 
 // Ways to say that Monero leaves an exchange.
 const (
