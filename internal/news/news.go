@@ -351,10 +351,14 @@ func (s source) news(it item, now time.Time) (store.News, bool) {
 		Undated: it.at.IsZero(),
 		Removal: s.removals && !it.at.IsZero() && j.kind == delisting && j.weight == bot.Critical && removal(title),
 	}
-	// Case and punctuation aside, so that a text that two publishers carry is known.
-	n.Words = strings.Join(strings.FieldsFunc(strings.ToLower(n.Title), func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
-	}), " ")
+	// A post without a title is all text. Its Words come from that text and not from the
+	// title that was chosen for it, so that a text which starts with another's title is known.
+	if own := bot.Plain(it.title, 1000); own != "" {
+		n.Words = textOf(own)
+	} else {
+		lines := sentences(it.body)
+		n.Words = textOf(strings.Join(lines[:min(len(lines), postSentences)], "\n"))
+	}
 	if j.kind == delisting {
 		n.Venue = venueOf(s.about, n.Title, j.line)
 	}
@@ -384,6 +388,22 @@ func (s source) published(at, now time.Time) time.Time {
 		return day(at)
 	}
 	return at
+}
+
+// textOf makes the words by which two reports are known to carry one text, whatever
+// kind of source brings it: the words of each sentence, one sentence a line, with case,
+// punctuation and tickers aside.
+func textOf(text string) string {
+	var out []string
+	for _, s := range sentences(text) {
+		words := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		})
+		if len(words) > 0 {
+			out = append(out, strings.Join(words, " "))
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // venueOf is the exchange of a delisting: a source of an exchange speaks of its own, and

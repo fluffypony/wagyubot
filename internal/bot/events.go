@@ -205,17 +205,16 @@ func (b *Bot) count(now int64, n *store.News) error {
 	// A publisher that carries another's text tells what that one told, so the two are one
 	// witness. The text is the party's own when it has it, and else whoever wrote it first is
 	// its author. A rumour takes nothing from anybody.
-	first := map[string]store.Report{}
-	for _, p := range append(slices.Clip(past), r) {
-		if f, ok := first[p.Words]; p.Tier != Rumour && (!ok || p.Tier < f.Tier || p.Tier == f.Tier && written(p) < written(f)) {
-			first[p.Words] = p
-		}
-	}
+	all := append(slices.Clip(past), r)
 	author := func(p store.Report) string {
-		if f, ok := first[p.Words]; ok && p.Words != "" {
-			return f.Publisher
+		f := p
+		found := false
+		for _, q := range all {
+			if q.Tier != Rumour && sameText(p.Words, q.Words) && (!found || q.Tier < f.Tier || q.Tier == f.Tier && written(q) < written(f)) {
+				f, found = q, true
+			}
 		}
-		return p.Publisher
+		return f.Publisher
 	}
 
 	// grade is how grave r and a report of another publisher make the event now, and ever
@@ -270,7 +269,7 @@ func (b *Bot) count(now int64, n *store.News) error {
 	covered := max(answered, event.Grade)
 	r.Told = r.Witness && r.Weight >= Serious && now-r.Time <= oldNews && r.Weight > covered && !(confirms && grade >= Serious) &&
 		!told(r.Weight, func(p store.Report) bool {
-			return now-p.Seen <= memory && (p.Publisher == r.Publisher || r.Tier != Official && p.Words == r.Words)
+			return now-p.Seen <= memory && (p.Publisher == r.Publisher || r.Tier != Official && sameText(p.Words, r.Words))
 		})
 	b.store.AddReport(r)
 
@@ -295,7 +294,7 @@ func (b *Bot) count(now int64, n *store.News) error {
 	default:
 		newest, far, same := r.Time, false, false
 		for _, p := range past {
-			same = same || p.Publisher != r.Publisher && p.Tier != Rumour && p.Words == r.Words && r.Words != ""
+			same = same || p.Publisher != r.Publisher && p.Tier != Rumour && sameText(p.Words, r.Words)
 			if p.Event == r.Event && p.Witness {
 				newest = max(newest, p.Time)
 				far = far || p.Publisher != r.Publisher && author(p) != author(r) && max(p.Time, r.Time)-min(p.Time, r.Time) > together
@@ -324,6 +323,16 @@ func (b *Bot) count(now int64, n *store.News) error {
 			n.Publisher, cmp.Or(eventNames[n.Kind], "an event"), does), subject(*n))
 	}
 	return nil
+}
+
+// sameText says whether two reports carry one text. The Words of a report are its sentences,
+// one a line, and a text carries another when all the sentences of that one stand in it, in a
+// row: a post may begin with a paper's title and go on.
+func sameText(a, b string) bool {
+	if len(a) < len(b) {
+		a, b = b, a
+	}
+	return b != "" && strings.Contains("\n"+a+"\n", "\n"+b+"\n")
 }
 
 // confirmed answers an event that two publishers report. heard says that the user was

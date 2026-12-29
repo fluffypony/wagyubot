@@ -419,6 +419,27 @@ func TestOneWitness(t *testing.T) {
 }
 
 // Anybody can write a rumour, so it is never a publisher's report.
+// A text that a channel copies from a paper is one report, although a post has no title and is
+// read sentence by sentence: tickers, dotted abbreviations and more lines under it aside.
+func TestACopyOnAChannel(t *testing.T) {
+	for _, copied := range []struct{ title, post string }{
+		{"Binance will delist Monero (XMR)", "Binance will delist Monero (XMR)"},
+		{"U.S. exchange Kraken will delist Monero", "U.S. exchange Kraken will delist Monero"},
+		{"Binance will delist Monero. Price falls 10%", "Binance will delist Monero. Price falls 10%"},
+		{"Binance will delist Monero (XMR)", "Binance will delist Monero (XMR). Trading ends on February 20."},
+		{"Binance will delist Monero", "Just in\nBinance will delist Monero\nTrading ends soon"},
+	} {
+		t.Run(copied.post, func(t *testing.T) {
+			c := newChain(t, "guard")
+			c.say("CoinDesk", copied.title)
+			second := c.say("Wu Blockchain", copied.post)
+			if n := c.item(second); c.holds() != "" || n.Grade != 0 {
+				t.Fatalf("a copied text held the bot: %q %+v", c.holds(), n)
+			}
+		})
+	}
+}
+
 func TestRumoursAreNoWitnesses(t *testing.T) {
 	c := newChain(t, "fast")
 	held := c.held()
