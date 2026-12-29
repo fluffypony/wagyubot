@@ -10,7 +10,7 @@ import (
 	"github.com/fluffypony/wagyubot/internal/strategy"
 )
 
-var testRule = CallRule{Premium: 30, Cool: 8 * 3_600_000, Delay: 3 * 3_600_000}
+var testRule = CallRule{Premium: 30, Cool: 8 * 3_600_000, Delay: 2 * 3_600_000, Way: 20 * 60_000}
 
 // calm is a world in which HXMR trades at a steady premium, nobody trades and Wagyu's
 // bridge is open.
@@ -88,6 +88,35 @@ func TestCallAtItsBorders(t *testing.T) {
 		}
 		if c.name == "one-sided book" && w.e.Market.Problem() != market.OneSided {
 			t.Fatal(w.e.Market.Problem())
+		}
+	}
+}
+
+// A call that stands ends later than one would begin, or a dip of a minute would take it
+// from somebody who is about to send.
+func TestCallThatStandsEndsLater(t *testing.T) {
+	bal := func(tr *Trader) *core.Balance { return &tr.Venue.(*paper.Account).Bal }
+	for _, c := range []struct {
+		name   string
+		change func(*world, *Trader)
+		stands bool
+	}{
+		{"half of the usual premium", func(w *world, _ *Trader) { w.e.Market.Slow = 15 }, true},
+		{"less than that", func(w *world, _ *Trader) { w.e.Market.Slow = 14.9 }, false},
+		{"half of the premium of the last minute", func(w *world, _ *Trader) { w.e.Market.Fast = 15 }, true},
+		{"less than that", func(w *world, _ *Trader) { w.e.Market.Fast = 14.9 }, false},
+		{"one order of HXMR", func(w *world, tr *Trader) { bal(tr).HXMR = 151 / w.e.Market.Worth() }, true},
+		{"room for less than the least call", func(w *world, tr *Trader) { bal(tr).HXMR = 305 / w.e.Market.Worth() }, false},
+		{"careful", func(_ *world, tr *Trader) { tr.Limits.Shrink = 0.5 }, false},
+		{"deposits are off", func(w *world, _ *Trader) { w.e.Market.Bridge.CanDeposit = false }, false},
+		{"old terms", func(w *world, _ *Trader) { w.e.Market.BridgeAt = w.e.Market.Now - termsOld - 1 }, false},
+	} {
+		w, tr := ready(t)
+		call := judge(w, tr)
+		c.change(w, tr)
+		call.Step(w.now+settle+1000, w.e.Market, tr, testRule, true)
+		if call.Stands() != c.stands || call.Made != 1 {
+			t.Errorf("%s: stands %v, want %v", c.name, call.Stands(), c.stands)
 		}
 	}
 }
@@ -218,9 +247,9 @@ func TestCallOfAnAccountThatIsReadAgain(t *testing.T) {
 	}
 }
 
-func TestNoBidsWhileACallStands(t *testing.T) {
+func TestNoBidsWhileMoneroIsOnItsWay(t *testing.T) {
 	w, twin := twins(60)
-	w.e.CallTwin = twin
+	w.e.CallTwin, w.e.Rule = twin, testRule
 	bids := func(tr *Trader) (n int) {
 		for _, o := range tr.Venue.Open() {
 			if o.Coin == core.HXMR && o.Side == core.Buy {
@@ -230,19 +259,18 @@ func TestNoBidsWhileACallStands(t *testing.T) {
 		return n
 	}
 	w.still(60, 30)
-	if !twin.Call.Stands() || bids(twin.Trader) != 0 || bids(twin.Alone) == 0 {
+	if !twin.Call.Stands() || bids(twin.Trader) != bids(twin.Alone) || bids(twin.Alone) == 0 {
 		t.Fatalf("stands %v, %d bids with a call, %d without", twin.Call.Stands(), bids(twin.Trader), bids(twin.Alone))
 	}
-	// Monero on its way keeps them off, also when the call is gone.
-	twin.Call.Coming = true
+	twin.Sent, twin.SentAt = 0.2, w.now
 	w.still(60, 10)
-	if twin.Call.Stands() || bids(twin.Trader) != 0 {
-		t.Fatal("bids while Monero is on its way")
+	if twin.Call.Stands() || bids(twin.Trader) != 0 || bids(twin.Alone) == 0 {
+		t.Fatalf("stands %v, %d bids while Monero is on its way", twin.Call.Stands(), bids(twin.Trader))
 	}
-	twin.Call.Coming = false
+	twin.SentAt -= testRule.Way
 	w.still(60, 10)
-	if bids(twin.Trader) == 0 {
-		t.Fatal("no bids after the call")
+	if twin.Followed != 1 || twin.Sent != 0 || bids(twin.Trader) == 0 {
+		t.Fatalf("%+v, %d bids after it arrived", twin, bids(twin.Trader))
 	}
 }
 
@@ -257,6 +285,33 @@ func TestCallAfterTheClockWasSetBack(t *testing.T) {
 	c.Step(at+testRule.Cool, w.e.Market, tr, testRule, true)
 	if !c.Stands() || c.Made != 2 {
 		t.Fatalf("%+v", c)
+	}
+}
+
+// While the computer sleeps the terms of the bridge grow old. That says nothing about the
+// call, so it waits for new ones.
+func TestCallAfterASleep(t *testing.T) {
+	w, twin := twins(60)
+	w.e.CallTwin, w.e.Rule, w.e.Own, w.e.Main = twin, testRule, &Call{}, twin.Trader
+	w.still(60, 20)
+	at := twin.Call.At
+	if !twin.Call.Stands() {
+		t.Fatal("no call")
+	}
+	w.e.Apply(w.now, []core.Event{core.PowerEvent{Sleeping: true}})
+	w.now += 3_600_000
+	w.e.Apply(w.now, []core.Event{core.PowerEvent{}, core.TickEvent{}})
+	if twin.Call.Stands() || twin.Call.XMR == 0 {
+		t.Fatalf("judged before anything is known: %+v", twin.Call)
+	}
+	for range 5 { // the prices are back before the terms
+		w.now += 1000
+		w.e.Apply(w.now, []core.Event{core.BookEvent{Coin: core.XMR, Book: w.book(w.perp, 1)},
+			core.BookEvent{Coin: core.HXMR, Book: w.book(w.perp*1.006, 6)}, core.TickEvent{}})
+	}
+	w.still(60, 20)
+	if !twin.Call.Stands() || twin.Call.At != at || twin.Call.Made != 1 {
+		t.Fatalf("%+v", twin.Call)
 	}
 }
 
@@ -304,7 +359,18 @@ func TestTheTwinSendsLate(t *testing.T) {
 	}
 	xmr := twin.Call.XMR
 	step(at)
-	if twin.Followed != 1 || twin.XMR != xmr || twin.Trader.Venue.Balance().HXMR != xmr || twin.Call.Stands() {
+	if twin.Sent != xmr || twin.Call.Stands() || twin.Followed != 0 || twin.Trader.Venue.Balance().HXMR != 0 {
+		t.Fatalf("not on its way: %+v", twin)
+	}
+	// It arrives some blocks later, whatever the premium does meanwhile.
+	m.Fast = -300
+	step(at + testRule.Way - 1)
+	if twin.Followed != 0 {
+		t.Fatal("it arrives too early")
+	}
+	m.Fast = 60
+	step(at + testRule.Way)
+	if twin.Followed != 1 || twin.XMR != xmr || twin.Sent != 0 || twin.Trader.Venue.Balance().HXMR != xmr {
 		t.Fatalf("%+v", twin)
 	}
 	// What the premium was worth on arrival is what has been earned so far.
@@ -385,7 +451,7 @@ func TestCallsReplayExactly(t *testing.T) {
 		w := newWorld(5, alone, called)
 		w.e.Market.Seed(60)
 		twin := &CallTwin{Trader: called, Alone: alone}
-		w.e.CallTwin, w.e.Rule = twin, CallRule{Premium: 30, Cool: 3_600_000, Delay: 20_000}
+		w.e.CallTwin, w.e.Rule = twin, CallRule{Premium: 30, Cool: 3_600_000, Delay: 20_000, Way: 10_000}
 		for range 6 * 3600 {
 			w.second(func() {
 				w.prem += 0.3 // HXMR stays above Monero

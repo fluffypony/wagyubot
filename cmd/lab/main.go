@@ -39,6 +39,7 @@ func main() {
 	premium := flag.Float64("premium", engine.Calling.Premium, "bps over Monero that raise a call")
 	cool := flag.Duration("cool", time.Duration(engine.Calling.Cool)*time.Millisecond, "from one call to the next")
 	delay := flag.Duration("delay", time.Duration(engine.Calling.Delay)*time.Millisecond, "that the person takes to send")
+	way := flag.Duration("way", time.Duration(engine.Calling.Way)*time.Millisecond, "that the Monero is then on its way")
 	cost := flag.Float64("cost", 0, "bps over the perp that the person's Monero costs, taken off the net earnings")
 	golive := flag.String("golive", "", "with -calls: add a user who gets calls from this day on, once the twin has proven them")
 	flag.Parse()
@@ -56,7 +57,7 @@ func main() {
 		return a
 	}
 	e.Unguarded = !*guard
-	e.Rule = engine.CallRule{Premium: *premium, Cool: cool.Milliseconds(), Delay: delay.Milliseconds()}
+	e.Rule = engine.CallRule{Premium: *premium, Cool: cool.Milliseconds(), Delay: delay.Milliseconds(), Way: way.Milliseconds()}
 	for i, v := range strings.Split(list, ":") {
 		p := base
 		apply(&p, name+"="+v)

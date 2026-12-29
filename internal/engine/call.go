@@ -15,10 +15,11 @@ type CallRule struct {
 	Premium float64 // bps that HXMR must trade above Monero, usually and now
 	Cool    int64   // ms from one call to the next, and how long one stands at most
 	Delay   int64   // ms that the paper twin takes to send
+	Way     int64   // ms that its Monero is then on its way
 }
 
 // Calling is the rule that the bot uses.
-var Calling = CallRule{Premium: 30, Cool: 8 * 3_600_000, Delay: 3 * 3_600_000}
+var Calling = CallRule{Premium: 30, Cool: 8 * 3_600_000, Delay: 100 * 60_000, Way: 20 * 60_000}
 
 const (
 	// MinCall is the least Monero worth asking for, in USD.
@@ -29,8 +30,8 @@ const (
 	// termsOld is when the terms of Wagyu's bridge are too old to rely on, ms. The bot
 	// reads them every two minutes.
 	termsOld = 10 * 60_000
-	// settle is how long the market must have been there after a start before a call
-	// from before it is judged, ms: the alarm about missing data takes a moment to end.
+	// settle is how long the market must have been there after a start or a sleep before a
+	// call from before it is judged, ms: the alarm about missing data takes a moment to end.
 	settle = 10_000
 	// Proof is how many calls the paper twin must have followed before the user gets one.
 	Proof = 5
@@ -45,13 +46,13 @@ type Call struct {
 	// Coming is set while Monero is on its way. Nobody who sends it exists yet.
 	Coming bool `json:"-"`
 
-	from   int64 // when the market was first there after the start
-	up     bool  // the call has been judged since the start
+	from   int64 // when the market was first there after a start or a sleep
+	up     bool  // the call has been judged since then
 	unsure bool  // the account is being read again
 }
 
-// Stands says whether there is a call that may be shown: one that was judged since
-// the start, for an account that is certain.
+// Stands says whether there is a call that may be shown: one that was judged since the
+// last start or sleep, for an account that is certain.
 func (c *Call) Stands() bool { return c.up && !c.unsure && c.XMR > 0 }
 
 // Withdraw ends the call that stands. The time until the next one goes on.
@@ -60,15 +61,13 @@ func (c *Call) Withdraw() { c.XMR = 0 }
 // Step judges the call. Without allowed none may stand. It must run after the trader
 // has decided, because what limits the trader ends a call.
 func (c *Call) Step(now int64, m *market.Market, t *Trader, r CallRule, allowed bool) {
-	// Bids that filled while the Monero is on its way would leave the account with more
-	// than it can hold or hedge, so there are none.
-	defer func() { t.Called = c.XMR > 0 || c.Coming }()
+	t.Expects = c.Coming
 	// A clock that was set back would leave the call and its pause to run far too long.
 	if c.At-now > 60_000 {
 		c.At, c.XMR = now, 0
 	}
 	if !c.up {
-		if m.Problem() != "" || m.Bridge == nil {
+		if m.Problem() != "" || m.Bridge == nil || m.Now-m.BridgeAt > termsOld {
 			c.from = 0
 			return
 		}
@@ -84,7 +83,7 @@ func (c *Call) Step(now int64, m *market.Market, t *Trader, r CallRule, allowed 
 	// and none is shown. The market and the limits still end one.
 	c.unsure = !t.Venue.Ready()
 	xmr := 0.0
-	if allowed && !c.Coming && wants(m, t, r) {
+	if allowed && !c.Coming && wants(m, t, r, c.XMR > 0) {
 		if xmr = c.XMR; !c.unsure {
 			xmr = amount(m, t)
 		}
@@ -100,13 +99,19 @@ func (c *Call) Step(now int64, m *market.Market, t *Trader, r CallRule, allowed 
 	}
 }
 
-// wants says whether the market and the trader call for Monero.
-func wants(m *market.Market, t *Trader, r CallRule) bool {
+// wants says whether the market and the trader call for Monero. A call that stands ends
+// later than one would begin, at half of the premium: a dip of a minute, or an order of
+// HXMR that the bot buys meanwhile, takes nothing from the person who is about to send.
+func wants(m *market.Market, t *Trader, r CallRule, stands bool) bool {
+	premium, most := r.Premium, t.Params.Clip // less than one order
+	if stands {
+		premium, most = r.Premium/2, t.Params.Cap
+	}
 	return m.Problem() == "" && m.Bridge != nil && m.Bridge.CanDeposit && m.Now-m.BridgeAt <= termsOld &&
 		m.Bridge.DepositFee == 0 && // the premium asked for leaves no room for a fee
 		t.Limits == (strategy.Limits{}) && // nobody's hold, no alarm, and the ladder does not rest
-		t.Venue.Balance().HXMR*m.Worth() < t.Params.Clip*t.Params.Budget && // less than one order
-		m.Slow >= r.Premium && m.Fast >= r.Premium
+		t.Venue.Balance().HXMR*m.Worth() < most*t.Params.Budget &&
+		m.Slow >= premium && m.Fast >= premium
 }
 
 // amount is how much XMR a call asks for, or 0 when that is too little to ask. It is
@@ -125,13 +130,17 @@ func amount(m *market.Market, t *Trader) float64 {
 }
 
 // CallTwin is a paper account that follows its own calls, like a slow person: after
-// the delay it looks again, and sends only if the call still stands. Another account
-// that is like it in all else shows what that was worth.
+// the delay it looks again, and sends only if the call still stands. What it sent
+// arrives some blocks later, whatever the premium does. Another account that is like it
+// in all else shows what that was worth.
 type CallTwin struct {
 	Since    int64   `json:"since"` // when this record began
 	Call     Call    `json:"call"`
 	Followed int     `json:"followed"`
-	XMR      float64 `json:"xmr"` // sent in all
+	XMR      float64 `json:"xmr"` // arrived in all
+	// Sent is what is on its way, and SentAt since when.
+	Sent   float64 `json:"sent"`
+	SentAt int64   `json:"sentAt"`
 	// Premium is what that Monero was worth more as HXMR than on the perp when it
 	// arrived, in USD. The books of the account take HXMR that arrives at its worth, like
 	// those of a live account, so profit does not jump; Earned adds this to them.
@@ -141,17 +150,19 @@ type CallTwin struct {
 	Alone  *Trader `json:"-"`
 }
 
-// Step judges the twin's call and lets the Monero arrive when it is time.
+// Step judges the twin's call, sends the Monero and lets it arrive when it is time.
 func (w *CallTwin) Step(now int64, m *market.Market, r CallRule, allowed bool) {
+	w.Call.Coming = w.Sent > 0
 	w.Call.Step(now, m, w.Trader, r, allowed)
-	if !w.Call.Stands() || now-w.Call.At < r.Delay {
-		return
-	}
-	if xmr := w.Call.XMR; w.Trader.Receive(m, xmr) {
-		w.Followed++
-		w.XMR += xmr
-		w.Premium += xmr * (m.Worth() - m.Price())
+	switch {
+	case w.Sent == 0 && w.Call.Stands() && now-w.Call.At >= r.Delay:
+		w.Sent, w.SentAt = w.Call.XMR, now
 		w.Call.Withdraw()
+	case w.Sent > 0 && now-w.SentAt >= r.Way && w.Trader.Receive(m, w.Sent):
+		w.Followed++
+		w.XMR += w.Sent
+		w.Premium += w.Sent * (m.Worth() - m.Price())
+		w.Sent = 0
 	}
 }
 

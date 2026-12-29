@@ -98,6 +98,12 @@ func (e *Engine) Apply(now int64, events []core.Event) {
 		}
 		if p, ok := ev.(core.PowerEvent); ok {
 			e.Asleep = p.Sleeping
+			if e.CallTwin != nil { // what they judged before is old when the computer wakes
+				e.CallTwin.Call.up, e.CallTwin.Call.from = false, 0
+			}
+			if e.Own != nil {
+				e.Own.up, e.Own.from = false, 0
+			}
 		}
 		e.Market.Apply(now, ev)
 		e.Guard.Apply(now, e.Market, ev)

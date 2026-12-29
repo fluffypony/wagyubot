@@ -394,8 +394,7 @@ func (b *Bot) calls() Calls {
 // callText says what a call asks for, and what it is not.
 func (b *Bot) callText(xmr float64) string {
 	return fmt.Sprintf("HXMR trades %.2f%% above Monero and the bot has little or none to sell. If you want to sell some Monero anyway, it can take up to %.2f XMR now. "+
-		"This sells your Monero. The bot sells it for USDC when buyers take its orders, and the price then can be lower than now. "+
-		"While this stands, the bot buys no HXMR.", b.e.Market.Fast/100, xmr)
+		"This sells your Monero. The bot sells it for USDC when buyers take its orders, and the price then can be lower than now.", b.e.Market.Fast/100, xmr)
 }
 
 func levels(l []core.Level) [][2]float64 {
