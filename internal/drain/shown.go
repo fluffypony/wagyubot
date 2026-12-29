@@ -319,6 +319,9 @@ func (r *record) news(live string) (key, line string, urgent bool) {
 	case refunded:
 		return refunded, "Wagyu sent the deposit of " + what + " back. Nothing arrived on your account.", false
 	case awaitingDeposit:
+		if r.beyond() {
+			return "minimum", needs, true
+		}
 		if r.short() != "" && r.owed() != "" {
 			return "short " + r.arrived(), "Wagyu has only part of the deposit of " + what + ". The dashboard says what to send.", false
 		}
@@ -354,5 +357,5 @@ func (r *record) needs(now int64) bool {
 		// Wagyu holds the coins, and only its support can say what becomes of them.
 		return r.Paid && r.interval(now) > 0
 	}
-	return r.short() != "" && r.owed() != "" && !r.late(now)
+	return r.beyond() || r.short() != "" && r.owed() != "" && !r.late(now)
 }

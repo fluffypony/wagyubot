@@ -241,6 +241,10 @@ func (r *record) minimum() string {
 // risen says that the minimum is now more than the person chose to send.
 func (r *record) risen() bool { return remaining(r.minimum(), r.Swap.Amount) != "" }
 
+// beyond says that Wagyu holds less than its minimum, and that what the person chose to send
+// does not reach it any more. Only Wagyu support can help.
+func (r *record) beyond() bool { return r.short() != "" && !r.fell() && r.risen() }
+
 // owed is what is still to be sent to the address, in the smallest unit: all of it, or the
 // rest when too little arrived. With what arrived it is never more than the person chose to
 // sell, whatever Wagyu says is missing. "" says that nothing should be sent.

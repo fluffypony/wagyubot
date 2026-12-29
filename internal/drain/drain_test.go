@@ -983,11 +983,12 @@ func TestNeverMoreThanWasAsked(t *testing.T) {
 		r := newRig(t)
 		r.order()
 		o := r.see(c(r))
-		if o.Deposit != nil || r.s.Summary().Needs && o.State == awaitingDeposit {
+		if o.Deposit != nil {
 			t.Errorf("%s: %s, asks for %+v", name, text(o), o.Deposit)
 		}
-		if !o.Support {
-			t.Errorf("%s: no word of support: %s", name, text(o))
+		// Only Wagyu support can help, and the person learns that without a look at the order.
+		if n := r.noted(); !o.Support || !r.s.Summary().Needs || len(n) != 1 || !strings.Contains(n[0], "needs you") {
+			t.Errorf("%s: support %v, needs %v, journal %q: %s", name, o.Support, r.s.Summary().Needs, n, text(o))
 		}
 	}
 	// What was asked for is compared also once something has arrived, and at the first read.
