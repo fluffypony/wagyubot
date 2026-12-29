@@ -1,6 +1,8 @@
 package news
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,11 +124,19 @@ var titles = []struct {
 	{"Attacker takes 40 million dollars from the Hyperliquid bridge", hlTrouble, critical},
 	{"Lazarus Group steals $200M from Hyperliquid's bridge", hlTrouble, critical},
 	{"Funds stolen from the Hyperliquid bridge", hlTrouble, critical},
+	{"$200M stolen from Hyperliquid bridge as TVL plunges", hlTrouble, critical},
+	{"$200M drained from Hyperliquid bridge, open interest collapses", hlTrouble, critical},
+	{"Lazarus steals $200M from Hyperliquid bridge, HYPE liquidity dries up", hlTrouble, critical},
+	{"Lazarus moves $200M stolen from Hyperliquid bridge to Monero", hlTrouble, critical},
 	{"Aster takes market share from Hyperliquid exchange", "", none},
 	{"Lighter steals the crown from Hyperliquid's exchange", "", none},
 	{"Lighter drains $2B in volume from Hyperliquid exchange", "", none},
 	{"Trader takes $2M profit from Hyperliquid exchange", "", none},
 	{"Rival takes users from Hyperliquid's chain", "", none},
+	{"Attackers take aim at Lighter as traders move from Hyperliquid exchange", "", none},
+	{"Hacker withdraws stolen $20M from Hyperliquid's bridge", "", none},
+	{"Hyperliquid loses $2B in open interest after Drift exploit", "", none},
+	{"$3.6M drained from Hyperliquid-based HyperVault", "", none},
 	{"Exploit on Hyperliquid drains user funds", hlTrouble, critical},
 	{"Hyperliquid to delist XMR perpetual after validator vote", hlTrouble, critical},
 	{"Hyperliquid: Validators will vote on whether to delist XMR around 9:00 UTC on 17 December.", hlTrouble, critical},
@@ -286,6 +296,50 @@ func TestTitles(t *testing.T) {
 	}
 	if len(titles) < 60 || quiet*2 < len(titles) {
 		t.Errorf("%d titles of which %d noise", len(titles), quiet)
+	}
+}
+
+// A theft is told in many words. The rules must know it at both places that hold the user's
+// money, and must not take for one what rivals, traders and thieves from elsewhere do there.
+func TestThefts(t *testing.T) {
+	join := func(parts ...[]string) []string {
+		out := []string{""}
+		for _, p := range parts {
+			var next []string
+			for _, a := range out {
+				for _, b := range p {
+					next = append(next, a+b)
+				}
+			}
+			out = next
+		}
+		return out
+	}
+	places := []string{"PLACE", "PLACE's bridge", "the PLACE bridge", "crypto exchange PLACE"}
+	ends := []string{"", " as TVL plunges", ", ZachXBT says", ": report"}
+	thefts := slices.Concat(
+		join([]string{"Hackers", "North Korea", "Lazarus Group", "An attacker"}, []string{" drained", " have stolen", " took"},
+			[]string{" $200M", " over $200 million in user funds", " 60,000 ETH", " funds"}, []string{" from "}, places, ends),
+		join([]string{"$200M stolen", "$200M was stolen", "$200M stolen by North Korean hackers", "User funds drained by hackers", "Bridge exploit drains $200M"}, []string{" from "}, places, ends),
+		join(places, []string{" loses $200M in bridge hack", " loses over $200 million to hackers", " suffers $200M exploit", " confirms a $200 million hack", " hack drains $200M", " exploited for $200M"}),
+		join([]string{"Hackers drain ", "$200M hack hits ", "Attack on "}, places, ends))
+	none := slices.Concat(
+		join([]string{"Rival takes market share", "$500M in TVL drained", "Trader takes $2M profit", "Hacker withdraws stolen $20M", "Drift attacker moves $20M in stolen funds",
+			"No funds stolen", "Hackers drain $5M from wallets, move funds", "Whale withdraws $50M"}, []string{" from "}, places, ends),
+		join([]string{"PLACE user", "PLACE trader"}, []string{" loses $21M in hack", " drained of $21M", " hacked for $5M"}))
+	for place, kind := range map[string]string{"Hyperliquid": hlTrouble, "Wagyu": wagyu} {
+		for _, l := range thefts {
+			title := strings.ReplaceAll(l, "PLACE", place)
+			if j := rate("", title, ""); j.kind != kind || j.weight != critical {
+				t.Errorf("%q: %s %d", title, j.kind, j.weight)
+			}
+		}
+		for _, l := range none {
+			title := strings.ReplaceAll(l, "PLACE", place)
+			if j := rate("", title, ""); j.weight == critical {
+				t.Errorf("%q: %s %d", title, j.kind, j.weight)
+			}
+		}
 	}
 }
 

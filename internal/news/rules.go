@@ -39,20 +39,40 @@ var words = strings.NewReplacer(
 	"{big}", `\$ ?(?:(?:[5-9]\d|\d{3}|\d{1,3}(?:,\d{3})+)(?:\.\d+)?\+? ?(?:m\b|mn\b|million)|\d+(?:\.\d+)?\+? ?(?:b\b|bn\b|billion)|(?:[5-9]\d|\d{3})(?:,\d{3}){2})`,
 	"{stopped}", `(?:suspend(?:s|ed|ing)?|suspension|halt(?:s|ed|ing)?|paus(?:e|es|ed|ing)|disabl(?:e|es|ed|ing)|clos(?:e|es|ed|ure)|fr(?:eeze|eezes|oze|ozen)|stop(?:s|ped)?)`,
 	// Hyperliquid's own parts, as in "Hyperliquid's bridge".
-	"{hl}", `\b(?:hyperliquid|hypercore)(?:'s)?:?(?: (?:l1|layer[- ]1|network|chain|blockchain|mainnet|bridge|api|exchange|platform|dex|validators?))*`,
-	// A part of it that holds what everybody has there.
-	"{hlplace}", `(?:the )?hyperliquid(?:'s)? (?:bridge|l1|network|chain|exchange)\b`,
+	"{hl}", `\b(?:hyperliquid|hypercore)(?:'s)?:?(?: (?:l1|layer[- ]1|network|chain|blockchain|mainnet|(?:usdc |arbitrum |deposit )?bridge|api|exchange|platform|dex|validators?))*`,
+	// Hyperliquid itself, where everybody's money is, and not one of its users or of the
+	// projects on it: a part of it, or the name with nothing after it that is another's.
+	"{hlself}", `(?:{hlpart}|{the}hyperliquid{alone})`,
+	"{hlpart}", `(?:{hlvault}|{the}hyperliquid(?:'s)? (?:l1|network|(?:block)?chain|exchange|dex|platform)\b)`,
+	// The parts that hold the money. Only a thief drains them.
+	"{hlvault}", `{the}hyperliquid(?:'s)? {vault}`,
+	"{wagyuself}", `(?:{wagyuvault}|{the}wagyu(?:\.xyz)?{alone})`,
+	"{wagyuvault}", `{the}wagyu(?:\.xyz)?(?:'s)? {vault}`,
+	"{vault}", `(?:usdc |arbitrum |monero |xmr |deposit |smart |main |native )*(?:bridge|contracts?|reserves?|treasury|hot wallets?)\b`,
+	"{the}", `(?:(?:the|crypto|perps?|perpetuals?|decentrali[sz]ed|derivatives|trading|layer[- ]1|monero|xmr|cross-chain|swap|defi) )*(?:(?:exchange|platform|protocol|blockchain|network|dex|bridge|service) )?`,
+	"{alone}", `(?:$|[,.;:!)]| (?:in|on|as|after|by|via|through|amid|during|overnight|within|over|using|and|today|this|following|while|before|with|[-–—])(?: |$)| (?:for|of) \$)`,
+	"{thief}", `\b(?:attackers?|hackers?|exploiters?|thie(?:f|ves)|robbers?|criminals?|lazarus(?: group)?|north koreans?|north korea|dprk)\b`,
+	"{deed}", `\b(?:hack|exploit|attack|breach|heist|theft)\b`,
+	"{robs}", `\b(?:drain(?:s|ed|ing)?|siphon(?:s|ed|ing)?|steals?|stole|stolen|stealing|loot(?:s|ed|ing)?|takes?|took|taken|(?:makes?|made) off with)\b`,
+	// What a thief takes: "over $200 million in user funds", "60,000 ETH".
+	"{loot}", `(?:(?:over|about|around|nearly|almost|roughly|some|up to|at least|more than|an estimated|another|as much as|all|the) )*(?:\$ ?\d[\d.,]*(?: ?(?:k|mn?|bn?|thousand|million|billion)\b)?\+?|\d[\d.,]* [a-z]{2,8}\b|(?:tens of |hundreds of )?(?:millions|thousands)|(?:(?:user|users'|customers?'?|client|crypto|digital|bridged) )*(?:funds?|assets?|crypto(?:currency)?|money|usdc|monero|xmr|hxmr|stablecoins?|deposits|tokens|coins))(?:,? (?:mostly|in|of|worth|the|user|users'|customers?'?|client|crypto|digital|bridged|usdc|usdt|eth|btc|monero|xmr|hxmr|stablecoins?|funds?|assets?|deposits|tokens|coins|money|dollars))*,?`,
+	// How a theft is called, between its article and its name.
+	"{how}", `(?:(?:an?|the|its|bridge|security|major|massive|huge|suspected|apparent|reported|smart[- ]contract|private[- ]key|north korean|validator|usdc|arbitrum|\$ ?\d[\d.,]*(?: ?(?:mn?|bn?|million|billion)\b)?) )*`,
 	// HXMR by the names that headlines give it.
 	"{hxmr}", `(?:\bhxmr\b|\bwrapped[- ]monero\b|\bmonero[- ](?:linked|backed) token\b)`,
 	// It lost much of its value. Less than 40% can be Monero's own price. What comes before
 	// the number keeps the decimals of 2.45% from reading as 45%.
 	"{collapse}", `(?:^|[^\d.,])(?:[4-9]\d|100)(?:\.\d+)?%`,
 	// Wagyu's own parts. The word alone also means beef.
-	"{wagyu}", `\bwagyu(?:\.xyz)?(?:'s)?(?: (?:bridge|protocol|exchange|swap|platform))?`,
+	"{wagyu}", `\bwagyu(?:\.xyz)?(?:'s)?(?: (?:(?:monero |xmr )?bridge|protocol|exchange|swap|platform|reserves?|hot wallets?))?`,
 )
 
+// re reads a pattern. A shorthand may use others.
 func re(pattern string) *regexp.Regexp {
-	return regexp.MustCompile(`(?i)` + words.Replace(pattern))
+	for next := words.Replace(pattern); next != pattern; next = words.Replace(pattern) {
+		pattern = next
+	}
+	return regexp.MustCompile(`(?i)` + pattern)
 }
 
 // A sentence that matches one of these reports no event, whatever else it says.
@@ -114,6 +134,25 @@ const (
 	priceUp = `{xmr}(?:'s price)? (?:rall|surg|gain|jump|climb|rise|soar)|(?:\band|,) (?:will )?(?:lists?|adds?) `
 )
 
+// Ways to say that a place was robbed: Hyperliquid, which holds the hedge and the dollars,
+// or Wagyu, which holds the Monero behind HXMR. A theft names a thief, or says that something
+// was stolen. A rival takes users and volume from a place too, a trader takes a profit, and a
+// thief moves money through it that was stolen elsewhere.
+const (
+	stolen = `(?:{thief}|{deed})(?: \w+){0,3}? {robs} {loot} from {self}|{thief}(?: \w+){0,3}? (?:drain|hack|exploit|rob|breach|loot)(?:e?s|b?ed)? {self}` +
+		`|\b(?:drain|hack|exploit)(?:s|ed)? {part}|\b(?:drains?|drained|siphons?|siphoned) {loot} from {vault of it}|\b(?:steals?|stole) {loot} from {self}` +
+		`|\b(?:stolen|looted)(?: by [^,;]{1,40}?)? from {self}|\b(?:drained|siphoned)(?: from {part}| by [^,;]{0,20}?{thief} from {self}| from {self}{how}(?:{thief}|{deed}))` +
+		`|{name} (?:hackers?|attackers?|exploiters?) {robs} {loot}`
+	notStolen = `\b(?:withdr\w+|mov\w+|sen[dt]\w*|transfer\w*|bridg(?:es?|ed|ing)|swap\w*|convert\w*|launder\w*|cash\w*|deposit\w*|return\w*|fr[eo]\w+) (?:[\w$.,]+ ){0,4}?stolen (?:[^fb]|f[^r]|b[^y])` +
+		`|\bno (?:\w+ )?(?:funds?|money|assets?)\b|\bnothing\b|\b(?:share|volumes?|liquidity|profits?|open interest|tvl|users|traders) (?:\w+ ){0,2}(?:stolen|drained|siphoned|looted)\b`
+	robbed = `{deed} (?:hits?|on|of|at|against) {self}|{name} (?:loses?|lost) {loot} (?:in|to|after|following|from|through|due to) {how}(?:{thief}|{deed})|{name} (?:suffers?|suffered|confirms?|reports?|discloses?|admits?|faces|hit by|hit with|rocked by|reels from) {how}(?:hack|exploit|heist|theft|breach)\b`
+)
+
+var (
+	ofHyperliquid = strings.NewReplacer("{name}", "{hl}", "{self}", "{hlself}", "{part}", "{hlpart}", "{vault of it}", "{hlvault}")
+	ofWagyu       = strings.NewReplacer("{name}", "{wagyu}", "{self}", "{wagyuself}", "{part}", "{wagyuself}", "{vault of it}", "{wagyuvault}")
+)
+
 // These titles are how exchanges say that a coin leaves them: "Binance Will Delist ANT,
 // MULTI, VAI, XMR on 2024-02-20". The rules below also know what others write about it, and
 // what comes close to it. The bot's forecast needs the thing itself.
@@ -151,17 +190,18 @@ var rules = []rule{
 
 	row(hlTrouble, bot.Critical, "the hedge cannot be traded",
 		`{hl} (?:halt(?:s|ed)|paus(?:es|ed)|suspend(?:s|ed)) (?:{xmr}(?: perps?| perpetuals?)? trading|trading (?:of|in) {xmr})`),
-	row(hlTrouble, bot.Critical, "Hyperliquid is hacked",
-		`\b(?:drain(?:s|ed)?|hack(?:s|ed)?|exploit(?:s|ed)?) {hlplace}|\b(?:attackers?|hackers?|exploiters?|thie(?:f|ves))\b.{0,20}\b(?:drain(?:s|ed)?|siphon(?:s|ed)?|steals?|stole|takes?|took) (?:.{0,40} )?from {hlplace}`),
-	// Without a thief it takes stolen money: a rival can take users and volume from it too.
-	row(hlTrouble, bot.Critical, "Hyperliquid is hacked",
-		`\b(?:stolen|drained|siphoned) from {hlplace}|\b(?:drains?|siphons?|steals?|stole) (?:.{0,20} )?\$ ?\d.{0,30} from {hlplace}`).
-		unless(`\b(?:share|volumes?|liquidity|profits?|open interest|tvl)\b`),
+	row(hlTrouble, bot.Critical, "Hyperliquid is robbed", ofHyperliquid.Replace(stolen)).unless(ofHyperliquid.Replace(notStolen)),
+	row(hlTrouble, bot.Critical, "Hyperliquid is robbed", ofHyperliquid.Replace(robbed)+`|{hl} (?:hack|exploit|heist|theft)\b`).
+		unless(`\b(?:trader|whale)\b|\buser(?:'s)? (?:loses?|lost|wallet|account|hacked|drained)\b`),
 
 	// Wagyu holds the Monero behind HXMR. Trouble there can take HXMR to nothing.
 	row(wagyu, bot.Critical, "Wagyu loses money or closes",
 		`{wagyu}(?: (?:is|was|has been|gets?|got))? (?:hacked|exploited|drained|compromised|insolvent|seized|sanctioned|shut(?:s|ting)? ?down|rug)|\b(?:hack|exploit|drain|theft|breach|raid) (?:on|of|at|hits?) (?:the )?{wagyu}|{wagyu} (?:confirms?|suffers?|reports?)(?: an?)? (?:hack|exploit)|\bwagyu\b.{0,30}\bbridge\b.{0,20}\b(?:hacked|exploited|drained|compromised)|\bwagyu\b.{0,20}\b(?:founder|team|operator)s? (?:is |was |has been )?arrested`).
 		unless(`\b(?:beef|cattle|steak|burger|farm|restaurant|ranch)\b`),
+	row(wagyu, bot.Critical, "Wagyu is robbed", ofWagyu.Replace(stolen)).
+		unless(ofWagyu.Replace(notStolen) + `|\b(?:beef|cattle|steak|burger|farm|restaurant|ranch)\b`),
+	row(wagyu, bot.Critical, "Wagyu is robbed", ofWagyu.Replace(robbed)+`|{wagyu} (?:hack|exploit|heist|theft)\b.{0,40}(?:\$ ?\d|{robs}|\b(?:gone|missing|lost)\b)`).
+		unless(`\b(?:beef|cattle|steak|burger|farm|restaurant|ranch|user)\b`),
 	row(wagyu, bot.Serious, "Wagyu stops or leaks",
 		`{wagyu}(?: (?:is|was|has been|has|goes|went))? (?:paus(?:es|ed)|suspend(?:s|ed)|halt(?:s|ed)|offline|down|frozen|freezes|outage|breached|leak(?:s|ed)?)|{wagyu}.{0,30}\b(?:withdrawals?|deposits?|redemptions?) (?:are |is |have been )?(?:paused|suspended|halted|frozen|closed)`).
 		unless(`\b(?:beef|cattle|steak|burger|farm|restaurant|ranch)\b|down (?:\d|by )`),
@@ -173,7 +213,7 @@ var rules = []rule{
 	// HXMR itself. In November 2026 its predecessor XMR1 lost 99% of its value in half an
 	// hour, after somebody got hold of five million of it.
 	row(hxmrDoubt, bot.Critical, "HXMR lost most of its value or was taken",
-		`{hxmr}.{0,40}\b(?:plunges?|collapses|crashes|plummets?|drops?|falls?|sinks?|tanks?|loses)\b.{0,20}?{collapse}|\b(?:sinks?|sends?) hxmr\b.{0,30}?{collapse}|\bhxmr(?: token)? (?:collapses|implodes|hack\b|exploit\b)|\b(?:attacker|hacker|exploiter|thief)\b.{0,50}\b(?:received|receives|minted|mints|stole|steals|dumps|dumped|sold|sells)\b.{0,20}\bhxmr\b`).
+		`{hxmr}.{0,40}\b(?:plunges?|collapses|crashes|plummets?|drops?|falls?|sinks?|tanks?|loses)\b.{0,20}?{collapse}|\b(?:sinks?|sends?) hxmr\b.{0,30}?{collapse}|\bhxmr(?: token)? (?:collapses|implodes|hack\b|exploit\b)|{hxmr}.{0,20}\b(?:goes|falls|drops|crashes|sinks|plunges) to (?:near |almost )?(?:zero|nothing)\b|{thief}.{0,50}\b(?:received|receives?|minted|mints?|stole|steals?|dumps?|dumped|sold|sells?)\b.{0,20}{hxmr}`).
 		unless(`\b(?:volumes?|liquidity|supply|interest|fees?|holdings)\b`),
 	row(hxmrDoubt, bot.Critical, "HXMR may stop being worth one Monero",
 		`\bhxmr\b.{0,60}\b(?:de-?pegs?|de-?pegged|loses? (?:its )?peg|unbacked|not backed|insolven\w+|hacked|exploit(?:ed)?|drained|stolen|frozen|minted)\b|\b(?:de-?peg|exploit|hack|drain|insolvency) (?:of|on|in) (?:the )?hxmr\b`),
