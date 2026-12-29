@@ -7,3 +7,8 @@
 
 # What Wrangler leaves behind
 /.wrangler/
+# What go build leaves in the root.
+/wagyubot
+/wagyubot.exe
+/lab
+/demo
