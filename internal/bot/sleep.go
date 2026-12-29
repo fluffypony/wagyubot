@@ -97,17 +97,21 @@ func (b *Bot) Sleep(ctx context.Context) {
 	}
 	// After a wake in the dark the bot knows that it sleeps, and then it sends nothing.
 	var awake bool
-	var was missed // fills of an earlier sleep that the journal has not heard of yet
+	// Fills of an earlier sleep that the journal has not heard of yet. While the account has
+	// not been read since then, the bot does not know of all of them.
+	var was missed
+	var blind bool
 	err := b.takeDown(try, func() {
 		awake = !b.e.Asleep
 		b.sleptAt, b.mayRest = time.Now(), false
 		// The books of what is filled begin here: an order can be filled on its way down.
 		if b.mem.Mode == Live && b.missed == nil {
-			b.missed = &missed{}
+			b.missed = &missed{down: true}
 		}
 		if b.missed != nil {
 			was = *b.missed
 		}
+		blind = b.acc != nil && !b.acc.Sure()
 		b.power(true)
 	}, func() bool { return b.e.Asleep })
 	if errors.Is(err, errStandEnded) {
@@ -122,7 +126,7 @@ func (b *Bot) Sleep(ctx context.Context) {
 	go func() {
 		defer close(written)
 		if e := b.do(context.Background(), func() error {
-			b.slept(err, was, sent, checked)
+			b.slept(err, was, awake, blind, sent, checked)
 			return b.store.Flush() // the computer may lose its power before it wakes
 		}); e != nil {
 			slog.Warn("cannot write down that the computer sleeps", "err", e)
@@ -211,17 +215,14 @@ func (b *Bot) bare() float64 {
 }
 
 // slept writes down what became of the orders and the hedge. It runs in the loop.
-func (b *Bot) slept(err error, was missed, sent, checked bool) {
+func (b *Bot) slept(err error, was missed, awake, blind, sent, checked bool) {
 	switch {
 	case !b.e.Asleep:
 	case b.mem.Mode != Live || b.acc == nil:
 		b.note(store.Info, "bot", "start", "The computer goes to sleep, so the bot takes its orders down.")
 	case err != nil:
 		b.mayRest = true
-		if b.missed == nil {
-			b.missed = &missed{}
-		}
-		b.missed.down = false
+		b.rested()
 		l := store.Notice
 		if errors.Is(err, errNoKey) {
 			l = store.Urgent
@@ -233,14 +234,19 @@ func (b *Bot) slept(err error, was missed, sent, checked bool) {
 			m = &missed{}
 		}
 		bare := b.bare()
-		m.down, m.hedged = true, checked && bare == 0
+		// What a blind bot learns now, it may have missed in an earlier sleep.
+		m.down = m.down || !blind
+		m.hedged = m.down && checked && bare == 0
 		bought, sold := m.bought-was.bought, m.sold-was.sold
-		filled := bought+sold > 0
+		filled := bought+sold > 0 && !blind
 		l, text := store.Notice, "The computer goes to sleep, so the bot has taken its orders down. Hyperliquid shows none."
 		if filled {
 			text += fmt.Sprintf(" While they came down, it bought %.2f HXMR and sold %.2f.", bought, sold)
 		}
 		switch {
+		case bare > 0 && checked && !awake:
+			l = store.Urgent
+			text += fmt.Sprintf(" About %.0f dollars have no hedge until the computer is awake.", bare)
 		case bare > 0 && checked:
 			l = store.Urgent
 			text += fmt.Sprintf(" The bot could not hedge in time: about %.0f dollars are bare until the computer is awake.", bare)
@@ -287,16 +293,14 @@ func (b *Bot) mind() {
 		// A Mac wakes in the dark, for example to fetch mail, and goes back to sleep
 		// without a word to us. What rests then would rest until the next time.
 		b.sleptAt, b.mayRest = now, false
+		b.rested()
 		b.power(true)
 		go b.darken()
 	case gap > gapMost:
 		b.client.Rebase()
 		b.power(false)
 		if b.mem.Mode == Live {
-			if b.missed == nil {
-				b.missed = &missed{}
-			}
-			b.missed.down = false
+			b.rested()
 			b.note(store.Notice, "bot", "trouble", "The clock of this computer has jumped by "+gap.Round(time.Second).String()+". It slept without a warning, or somebody has set the clock. The bot reads the account before it trades.")
 		}
 	}
@@ -331,11 +335,22 @@ func (b *Bot) woke() {
 }
 
 // missed is what orders did that came down for a sleep, or may have rested through it,
-// in HXMR. down says that the exchange confirmed that none rested, and hedged that the
-// hedge was then in place.
+// in HXMR. down says that none rested in any sleep that the journal has not told of, and
+// hedged that the hedge was then in place.
 type missed struct {
 	bought, sold float64
 	down, hedged bool
+}
+
+// rested says that orders of the live account may have rested while the computer slept.
+func (b *Bot) rested() {
+	if b.mem.Mode != Live {
+		return
+	}
+	if b.missed == nil {
+		b.missed = &missed{}
+	}
+	b.missed.down = false
 }
 
 func (m *missed) add(f core.Fill) {

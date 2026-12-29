@@ -425,10 +425,46 @@ func TestSleepSendsNothingInTheDark(t *testing.T) {
 	if !r.x.Hit(wallet, core.Buy) {
 		t.Fatal("no buy order rested")
 	}
+	r.until("the fill", func(*State) (seen bool) {
+		r.must(r.b.do(ctx, func() error { seen = r.b.missed != nil && r.b.missed.bought > 0; return nil }))
+		return seen
+	})
 	l.hang.Store("")
 	r.sleep(15 * time.Second)
 	if _, now := r.holds(); now != perp {
 		t.Fatalf("a hedge went out in the dark: %v to %v", perp, now)
+	}
+	if j := r.lines(); len(j) != 1 || !strings.Contains(j[0], "have no hedge until the computer is awake") {
+		t.Fatalf("%q", j)
+	}
+	full.Store(true)
+	r.b.Woke()
+	r.until("word about the fill", func(*State) bool { return len(r.lines()) == 3 })
+	if j := r.lines(); !strings.HasPrefix(j[0], "As the computer went to sleep, orders of the bot were filled: it bought ") {
+		t.Fatalf("%q", j)
+	}
+}
+
+// The computer sleeps again before the bot has read the account. What was filled in the
+// first sleep had no hedge all that time, and the journal does not say otherwise.
+func TestASecondSleepBeforeTheAccountIsRead(t *testing.T) {
+	t.Parallel()
+	r, l := sleeper(t)
+	l.dead.Store(true)
+	r.sleep(2 * time.Second)
+	r.b.Woke()
+	if !r.x.Hit(wallet, core.Buy) {
+		t.Fatal("no buy order rested")
+	}
+	l.dead.Store(false)
+	r.sleep(20 * time.Second)
+	if j := r.lines(); len(j) != 3 || !strings.Contains(j[0], "shows none") || strings.Contains(j[0], "it bought ") {
+		t.Fatalf("%q", j)
+	}
+	r.b.Woke()
+	r.until("word about the fill", func(*State) bool { return len(r.lines()) == 5 })
+	if j := r.lines(); !strings.HasPrefix(j[0], "While the computer slept, orders of the bot were filled: it bought ") {
+		t.Fatalf("%q", j)
 	}
 }
 
