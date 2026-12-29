@@ -3,8 +3,11 @@
 package hl
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+
+	"github.com/decred/dcrd/dcrec/secp256k1/v4/ecdsa"
 )
 
 // SignerL1 returns the address that signed a trading action, the way the exchange
@@ -49,4 +52,10 @@ func (a ApproveAgent) Sign(k *Key) (Signature, error) {
 		return Signature{}, err
 	}
 	return k.sign(digest), nil
+}
+
+// SignPersonal signs a text as a wallet does with personal_sign. Only tests need it.
+func (k *Key) SignPersonal(text string) string {
+	sig := ecdsa.SignCompact(k.priv, personalDigest(text), false)
+	return "0x" + hex.EncodeToString(append(sig[1:], sig[0]))
 }

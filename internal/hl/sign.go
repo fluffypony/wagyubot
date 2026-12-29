@@ -181,6 +181,22 @@ func (a ApproveAgent) Signer(sig Signature) (string, error) {
 	return recoverAddress(digest, sig)
 }
 
+// PersonalSigner returns the address of the wallet that signed a text with personal_sign,
+// which browser wallets have for proving an account. Such a signature is no transaction:
+// it moves nothing.
+func PersonalSigner(text, signature string) (string, error) {
+	raw, err := hex.DecodeString(strings.TrimPrefix(signature, "0x"))
+	if err != nil || len(raw) != 65 {
+		return "", errors.New("bad signature")
+	}
+	return recoverAddress(personalDigest(text), Signature{R: hex.EncodeToString(raw[:32]), S: hex.EncodeToString(raw[32:64]), V: int(raw[64])})
+}
+
+// personalDigest is what a wallet signs for a text (EIP-191).
+func personalDigest(text string) []byte {
+	return keccak(fmt.Appendf(nil, "\x19Ethereum Signed Message:\n%d%s", len(text), text))
+}
+
 func recoverAddress(digest []byte, sig Signature) (string, error) {
 	compact := make([]byte, 65)
 	v := sig.V
