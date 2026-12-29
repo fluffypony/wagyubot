@@ -218,7 +218,7 @@
 <h3>The hedge</h3>
 <p>If the value of its unhedged position exceeds 8% of its budget (5% in calm mode, 12% in bold mode) then it will hedge by trading the XMR perpetual at the market price. Waiting for a better price to hedge costs the same on average and much more when things go wrong.</p>
 <h3>The seven copies</h3>
-<p>The trading bot runs seven paper trading accounts with different order distances between 1 and 14 swings. Every hour it evaluates how much money each has made (weighting recent days more heavily) and if another distance is doing significantly better then it switches. If none of them are making money then it stops trading.</p>
+<p>The bot has 7 different paper trading accounts, corresponding to different distances for its orders (from 1 to 14 swings). Every hour it compares the (recency-weighted) profits in each account and if a different distance is significantly better, it changes to that. The bot's paper trading accounts start out with no history, so they are initialised with the profits of each distance over a historical backtest period from 7 to 20 December 2026, and for the first few days (2-3) the backtest results are weighted more heavily than the paper trading results. If none of the distances are profitable then the bot will not trade.</p>
 <h3>The twin</h3>
 <p>The trading bot runs two additional paper trading accounts, one of which follows your agent and the news and one of which does not. The difference is how much money your agent and the news made, and the dashboard displays this. This could well be negative.</p>
 <h3>Real orders against paper</h3>
