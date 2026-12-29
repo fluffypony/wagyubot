@@ -18,15 +18,15 @@ import (
 	"github.com/fluffypony/wagyubot/internal/bot"
 	"github.com/fluffypony/wagyubot/internal/harness"
 	"github.com/fluffypony/wagyubot/internal/hl"
+	"github.com/fluffypony/wagyubot/internal/outside"
 	"github.com/fluffypony/wagyubot/internal/service"
 	"github.com/fluffypony/wagyubot/internal/skill"
 )
 
-// Where doctor looks. Tests change them.
-var (
-	hyperliquidURL = hl.MainnetURL
-	wagyuURL       = "https://api.wagyu.xyz/v2/bridges/terms"
-)
+const wagyuURL = "https://api.wagyu.xyz/v2/bridges/terms"
+
+// asker asks Hyperliquid and Wagyu, and nobody else.
+var asker = outside.Client(10*time.Second, "api.hyperliquid.xyz", "api.wagyu.xyz")
 
 // check is one thing that doctor looked at.
 type check struct {
@@ -203,15 +203,13 @@ func (c *cli) examine(ctx context.Context) []check {
 
 // hyperliquidAhead is how far Hyperliquid's clock is ahead of ours.
 func hyperliquidAhead(ctx context.Context) (time.Duration, error) {
-	ctx, stop := context.WithTimeout(ctx, 10*time.Second)
-	defer stop()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, hyperliquidURL+"/info", bytes.NewReader([]byte(`{"type":"exchangeStatus"}`)))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, hl.MainnetURL+"/info", bytes.NewReader([]byte(`{"type":"exchangeStatus"}`)))
 	if err != nil {
 		return 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	sent := time.Now()
-	res, err := http.DefaultClient.Do(req)
+	res, err := asker.Do(req)
 	if err != nil {
 		return 0, err
 	}
@@ -229,13 +227,11 @@ func hyperliquidAhead(ctx context.Context) (time.Duration, error) {
 }
 
 func reach(ctx context.Context, url string) error {
-	ctx, stop := context.WithTimeout(ctx, 10*time.Second)
-	defer stop()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := asker.Do(req)
 	if err != nil {
 		return err
 	}
