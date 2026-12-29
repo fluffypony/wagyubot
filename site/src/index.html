@@ -173,7 +173,7 @@
       <div>
         <dt>Your computer sleeps</dt>
         <dd>The bot runs on your computer. If your computer loses power or network connectivity, resting orders will remain in the order book, and purchases will not be hedged.</dd>
-        <dd>While you are trading with real money, the bot keeps your computer awake. When you close the lid of your computer or select Sleep, the bot will first remove its orders, and when the computer wakes up, it will tell you if any of its orders had been filled. It will have 2 to 20 seconds to do this, depending on your system. This has been observed to work on Linux, and on Windows only with hibernation. It has not been tested on a Mac with the lid closed. When trading with real money, it is better to run the bot on a small computer that stays on. <a href="/guide#sleep">More about sleep</a></dd>
+        <dd>If you trade real money, the bot keeps your computer awake but cancels its orders when you put your computer to sleep (for example, by closing the lid or selecting Sleep). If one is filled before it is gone, it sends the missing hedge as long as there is time. It has 2 to 20 seconds, depending on your system, and reports any fill when you wake your computer. On Linux, orders have gone in time; on Windows, only when hibernating. It has not been tested on a Mac with the lid closed. For real money, it is better to use a small computer that remains on. <a href="/guide#sleep">More about sleep</a></dd>
       </div>
       <div>
         <dt>The bot has a fault</dt>
