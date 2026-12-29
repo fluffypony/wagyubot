@@ -172,7 +172,8 @@ func TestSleepTakesTheOrdersDown(t *testing.T) {
 		return n
 	}
 	before := reads()
-	r.b.Woke()
+	// The word comes before the bot has looked at the clock again.
+	r.must(r.b.do(ctx, func() error { r.b.wall = r.b.wall.Add(-time.Hour); r.b.woke(); return nil }))
 	if reads() <= before && !r.b.State().Unsure {
 		t.Fatal("the account was not read again")
 	}

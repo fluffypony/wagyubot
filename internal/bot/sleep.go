@@ -330,7 +330,8 @@ func (b *Bot) woke() {
 		return
 	}
 	b.mayRest = false
-	b.client.Rebase() // or all that was heard before the sleep would look fresh
+	b.wall = time.Now().Round(0) // or the time asleep would look like a jump of the clock
+	b.client.Rebase()            // or all that was heard before the sleep would look fresh
 	b.power(false)
 	b.phaseAt = b.now() // how long it slept says nothing about what is wrong now
 	l, text := store.Info, "The computer is awake again."
