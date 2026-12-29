@@ -418,28 +418,17 @@ func TestOneWitness(t *testing.T) {
 	}
 }
 
-// Anybody can write a rumour, so it is never a publisher's report.
 // A text that a channel copies from a paper is one report, although a post has no title and is
-// read sentence by sentence: tickers, dotted abbreviations and more lines under it aside.
+// read sentence by sentence. TestTextOf knows more ways to pass a headline on.
 func TestACopyOnAChannel(t *testing.T) {
-	for _, copied := range []struct{ title, post string }{
-		{"Binance will delist Monero (XMR)", "Binance will delist Monero (XMR)"},
-		{"U.S. exchange Kraken will delist Monero", "U.S. exchange Kraken will delist Monero"},
-		{"Binance will delist Monero. Price falls 10%", "Binance will delist Monero. Price falls 10%"},
-		{"Binance will delist Monero (XMR)", "Binance will delist Monero (XMR). Trading ends on February 20."},
-		{"Binance will delist Monero", "Just in\nBinance will delist Monero\nTrading ends soon"},
-		{"Binance will delist Monero", "BREAKING: Binance will delist Monero"},
-		{"Binance will delist Monero", "🚨 JUST IN 🚨 Binance will delist Monero (XMR)"},
-		{"Update: Binance will delist Monero", "Breaking news | Binance will delist Monero"},
-		{"Binance will delist Monero", "NEW: Binance will delist $XMR"},
-		{"Binance will delist Monero", "BREAKING Binance will delist Monero #XMR"},
-		{"Binance will delist Monero", "According to CoinDesk, Binance will delist Monero"},
-		{"Binance will delist Monero, source says", "Binance will delist XMR, source says (via CoinDesk)"},
+	for title, post := range map[string]string{
+		"Binance will delist Monero (XMR)": "🚨 JUST IN 🚨 Binance will delist Monero (XMR). Trading ends on February 20.",
+		"Binance delists Monero":           "According to CoinDesk, Binance delists Monero",
 	} {
-		t.Run(copied.post, func(t *testing.T) {
+		t.Run(post, func(t *testing.T) {
 			c := newChain(t, "guard")
-			c.say("CoinDesk", copied.title)
-			second := c.say("Wu Blockchain", copied.post)
+			c.say("CoinDesk", title)
+			second := c.say("Wu Blockchain", post)
 			if n := c.item(second); c.holds() != "" || n.Grade != 0 {
 				t.Fatalf("a copied text held the bot: %q %+v", c.holds(), n)
 			}
@@ -447,6 +436,18 @@ func TestACopyOnAChannel(t *testing.T) {
 	}
 }
 
+// A headline that says more than another one is a report of its own, also when it begins
+// with the same words.
+func TestAHeadlineThatSaysMore(t *testing.T) {
+	c := newChain(t, "guard")
+	c.say("Decrypt", "Binance will delist Monero")
+	second := c.say("CoinGape", "Binance will delist Monero on February 20")
+	if h := c.holds(); h != bot.KindPause {
+		t.Fatalf("%q %+v", h, c.item(second))
+	}
+}
+
+// Anybody can write a rumour, so it is never a publisher's report.
 func TestRumoursAreNoWitnesses(t *testing.T) {
 	c := newChain(t, "fast")
 	held := c.held()

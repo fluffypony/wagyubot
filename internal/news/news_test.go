@@ -103,6 +103,45 @@ func TestKrakenIncident(t *testing.T) {
 	}
 }
 
+// The words of a headline stay the same when a channel passes it on, with tickers, dotted
+// abbreviations, more lines under it, and what a channel adds. They are others when it says more.
+func TestTextOf(t *testing.T) {
+	const title = "Binance will delist Monero"
+	stands := func(title, post string) bool {
+		return strings.Contains("\n"+textOf(post)+"\n", "\n"+textOf(title)+"\n")
+	}
+	for _, c := range []struct{ title, post string }{
+		{title + " (XMR)", title + " (XMR)"},
+		{"U.S. exchange Kraken will delist Monero", "U.S. exchange Kraken will delist Monero"},
+		{title + ". Price falls 10%", title + ". Price falls 10%"},
+		{title + " (XMR)", title + " (XMR). Trading ends on February 20."},
+		{title, "Just in\n" + title + "\nTrading ends soon"},
+		{title, "BREAKING: " + title},
+		{title, "🚨 JUST IN 🚨 " + title + " (XMR)"},
+		{"Update: " + title, "Breaking news | " + title},
+		{title, "NEW: Binance will delist $XMR"},
+		{title, "BREAKING " + title + " #XMR"},
+		{title, "According to CoinDesk, " + title},
+		{title, "Breaking: per The Block: " + title},
+		{title, title + ", according to a report by CoinDesk"},
+		{title + ", source says", "Binance will delist XMR, source says (via CoinDesk)"},
+		{"Binance delists Monero", "BREAKING Binance delists Monero"},
+		{"Binance delists Monero", "Binance delists Monero, per CoinDesk"},
+	} {
+		if !stands(c.title, c.post) {
+			t.Errorf("%q in %q: %q in %q", c.title, c.post, textOf(c.title), textOf(c.post))
+		}
+	}
+	for _, more := range []string{
+		title + " on February 20", title + " and three other tokens", "Exchange news: " + title + " next month",
+		title + ", KuCoin follows", "Monero falls 10% as " + title, title + " by February 20",
+	} {
+		if stands(title, more) {
+			t.Errorf("%q is no copy: %q", more, textOf(more))
+		}
+	}
+}
+
 func TestPosts(t *testing.T) {
 	post := func(name, markup string) store.News {
 		t.Helper()

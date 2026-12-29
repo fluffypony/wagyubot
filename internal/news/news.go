@@ -392,16 +392,22 @@ func (s source) published(at time.Time) time.Time {
 	return at
 }
 
-// flag is what a channel puts in front of a headline that it passes on, like "BREAKING:".
-var flag = regexp.MustCompile(`(?i)^[^\pL\pN]*(?:(?:breaking(?: news)?|just in|update|news?|flash|urgent|alert|exclusive|developing)[^\pL\pN]*[^\pL\pN\s][^\pL\pN]*)+`)
+var (
+	// flag is what a channel puts in front of a headline that it passes on, like "BREAKING:",
+	// and credit is how it says whose headline that is: "According to CoinDesk, ..." or
+	// "... (via CoinDesk)".
+	flag   = regexp.MustCompile(`(?i)^[^\pL\pN]*(?:(?:breaking(?: news)?|just in|news?|update|flash|urgent|alert|exclusive|developing)\b[^\pL\pN]*)+`)
+	credit = regexp.MustCompile(`(?i)^[^\pL\pN]*(?:according to|per|via) [^,:;|]{1,40}[,:;|]|[^\pL\pN]+(?:according to|per|via|h/t) [^,:;|]{1,40}$`)
+)
 
 // textOf makes the words by which two reports are known to carry one text, whatever
-// kind of source brings it: the words of each sentence, one sentence a line, with case,
-// punctuation and a channel's own flags aside, and one name for Monero.
+// kind of source brings it: the words of each sentence, one sentence a line, without case,
+// punctuation and what a channel adds to a headline, and with one name for Monero.
 func textOf(text string) string {
 	var out []string
 	for _, s := range sentences(text) {
-		words := strings.FieldsFunc(strings.ToLower(flag.ReplaceAllString(s, "")), func(r rune) bool {
+		s = credit.ReplaceAllString(flag.ReplaceAllString(s, ""), "")
+		words := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
 			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 		})
 		for i, w := range words {
@@ -409,7 +415,9 @@ func textOf(text string) string {
 				words[i] = "monero"
 			}
 		}
-		if words = slices.Compact(words); len(words) > 0 { // "Monero $XMR" names it twice
+		// "Monero $XMR" names it twice.
+		words = slices.CompactFunc(words, func(a, b string) bool { return a == "monero" && b == a })
+		if len(words) > 0 {
 			out = append(out, strings.Join(words, " "))
 		}
 	}

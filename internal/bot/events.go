@@ -226,10 +226,11 @@ func (b *Bot) count(now int64, n *store.News) error {
 
 	// grade is how grave r and a report of another publisher make the event now, and ever
 	// how grave they would make it if they were not too old.
+	mine := author(r)
 	grade, ever := 0, 0
 	var partner store.Report
 	for _, p := range past {
-		if !r.Witness || !p.Witness || usedUp(p) || p.Publisher == r.Publisher || author(p) == author(r) || max(p.Time, r.Time)-min(p.Time, r.Time) > together {
+		if !r.Witness || !p.Witness || usedUp(p) || p.Publisher == r.Publisher || max(p.Time, r.Time)-min(p.Time, r.Time) > together || author(p) == mine {
 			continue
 		}
 		g := min(p.Weight, r.Weight)
@@ -304,7 +305,7 @@ func (b *Bot) count(now int64, n *store.News) error {
 			same = same || p.Publisher != r.Publisher && p.Tier != Rumour && sameText(p.Words, r.Words)
 			if p.Event == r.Event && p.Witness {
 				newest = max(newest, p.Time)
-				far = far || p.Publisher != r.Publisher && author(p) != author(r) && max(p.Time, r.Time)-min(p.Time, r.Time) > together
+				far = far || p.Publisher != r.Publisher && max(p.Time, r.Time)-min(p.Time, r.Time) > together && author(p) != mine
 			}
 		}
 		event.Status, event.Until = waiting, newest+together
@@ -336,19 +337,15 @@ func (b *Bot) count(now int64, n *store.News) error {
 	return nil
 }
 
-// sameText says whether two reports carry one text: the words of the shorter one stand in
-// the longer one, in a row, whatever a channel put in front of them or behind. Fewer than four
-// words can do so by chance, so they must be whole sentences there. The Words of a report are
-// its sentences, one a line.
+// sameText says whether two reports carry one text: the whole sentences of the shorter one
+// stand in the longer one, in a row. The Words of a report are its sentences, one a line.
+// A headline that only begins like another one is a text of its own: "Binance will delist
+// Monero on February 20" can confirm "Binance will delist Monero".
 func sameText(a, b string) bool {
 	if len(a) < len(b) {
 		a, b = b, a
 	}
-	if len(strings.Fields(b)) < 4 {
-		return b != "" && strings.Contains("\n"+a+"\n", "\n"+b+"\n")
-	}
-	run := func(s string) string { return " " + strings.ReplaceAll(s, "\n", " ") + " " }
-	return strings.Contains(run(a), run(b))
+	return b != "" && strings.Contains("\n"+a+"\n", "\n"+b+"\n")
 }
 
 // confirmed answers an event that two publishers report. heard says that the user was
