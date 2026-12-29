@@ -84,7 +84,9 @@ type record struct {
 	// shown again after that.
 	Doubt string `json:"doubt,omitempty"`
 	// Paid says that a read that agreed saw money for the order.
-	Paid  bool   `json:"paid,omitempty"`
+	Paid bool `json:"paid,omitempty"`
+	// Most is the most that any read that agreed saw arrive. A later one can say less.
+	Most  string `json:"most,omitempty"`
 	Noted string `json:"noted,omitempty"` // what the journal was last told
 
 	// Of an order of the bridge. Swap.To is the live account, Swap.Amount the XMR or HXMR
@@ -144,6 +146,20 @@ func (r *record) arrived() string {
 	return r.Read.Arrived
 }
 
+// fell says that Wagyu now tells of less than it has told before. Then nothing more is
+// asked for: what did arrive could be sent a second time.
+func (r *record) fell() bool {
+	return r.Paid && r.arrived() == "" || remaining(r.Most, r.arrived()) != ""
+}
+
+// larger is the larger of two amounts, where "" is nothing.
+func larger(a, b string) string {
+	if a == "" || remaining(b, a) != "" {
+		return b
+	}
+	return a
+}
+
 // unfinished says that no other order may be made yet.
 func (r *record) unfinished(now int64) bool {
 	if r.Dir == wagyu.Withdraw {
@@ -188,7 +204,7 @@ func (r *record) short() string {
 // rest when too little arrived. It is never more than the person chose to sell, whatever
 // Wagyu says is missing. "" says that nothing should be sent.
 func (r *record) owed() string {
-	if r.Read == nil || r.Doubt != "" {
+	if r.Read == nil || r.Doubt != "" || r.fell() {
 		return ""
 	}
 	var owed string
@@ -257,6 +273,8 @@ func (r *record) take(o *wagyu.Order, now int64) {
 	if d := o.Delivered; d != nil && !plainSymbol.MatchString(d.Symbol) {
 		d.Symbol = "another coin"
 	}
+	// Also of the read before: 0.10.0 kept no more than that.
+	r.Most = larger(larger(r.Most, r.arrived()), o.Arrived)
 	r.Read, r.Problem = o, ""
 	switch o.State.Kind {
 	case processing, actionRequired, paused:

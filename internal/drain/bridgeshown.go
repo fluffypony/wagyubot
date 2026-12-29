@@ -201,6 +201,8 @@ func (r *record) inShown(s *Shown, now int64, live string, worth float64) {
 			"Send nothing to it. If you already sent Monero, write to Wagyu support with the order number.")
 	case awaitingDeposit:
 		switch {
+		case r.fell():
+			say("Wagyu sees your Monero", "Wait. Do not send again.", takes)
 		case r.short() != "" && s.Deposit != nil:
 			say("The deposit is under Wagyu's minimum", "Send "+xmr(owed)+" more to the same address before the deadline.")
 		case r.short() != "":
@@ -243,6 +245,10 @@ func (r *record) inShown(s *Shown, now int64, live string, worth float64) {
 	case paused:
 		if o.State.Reason == "preparing_refund" {
 			say("Wagyu is preparing a refund", "You do not have to do anything. The bot keeps looking.")
+			break
+		}
+		if o.State.Reason == "below_minimum" && r.fell() {
+			say("Wagyu sees your Monero", "Wait. Do not send again.", takes)
 			break
 		}
 		support("Wagyu paused the order", "Wagyu holds what you sent. Nothing has failed, and the bot keeps looking.", withNumber)

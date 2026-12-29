@@ -139,6 +139,8 @@ func (r *record) shown(now int64, live string, trouble bool) Shown {
 		support("Only Wagyu support can help with this order", r.Problem, withNumber)
 	case awaitingDeposit:
 		switch kind := r.short(); {
+		case r.fell():
+			say("Wagyu sees your deposit", "Wait. Do not send again.")
 		case kind != "":
 			title, text := "Part of the deposit arrived", fmt.Sprintf("Wagyu has seen %s of %s.", of(r.arrived()), of(r.Swap.Amount))
 			if kind == "below_minimum" {
@@ -201,6 +203,8 @@ func (r *record) shown(now int64, live string, trouble bool) Shown {
 		switch {
 		case o.State.Reason == "preparing_refund":
 			say("Wagyu is preparing a refund", "You do not have to do anything. The bot keeps looking.")
+		case o.State.Reason == "below_minimum" && r.fell():
+			say("Wagyu sees your deposit", "Wait. Do not send again.")
 		case o.State.Reason == "below_minimum" && s.Deposit != nil:
 			say("The deposit is under Wagyu's minimum", fmt.Sprintf("Wagyu has seen %s, and needs at least %s.", of(r.arrived()), of(o.State.Minimum)),
 				"Send "+of(owed)+" more to the same address, and the order goes on.")
