@@ -187,8 +187,9 @@ func Hedge(m *market.Market, bal core.Balance, g Grids, p Params, lim Limits) *c
 		x, least = bal.Perp, 0
 	}
 	// With no asks in the perp's book nobody can close a short, so an exit, which sells the
-	// HXMR, opens none. Only an orderly sale that waits for its short in any case (see Sell)
-	// keeps the HXMR hedged while it waits.
+	// HXMR, opens none, also while nobody buys the HXMR yet: a price at which nobody sells is
+	// on its way up, and then the short is the larger risk. Only an orderly sale that waits for
+	// its short in any case (see Sell) keeps the HXMR hedged while it waits.
 	if lim.Exit != Stay && len(m.Perp.Asks) == 0 && !(lim.Exit == Orderly && bal.Perp < 0) {
 		x = math.Min(x, math.Max(bal.Perp, 0))
 	}
