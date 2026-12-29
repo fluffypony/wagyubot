@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +35,12 @@ func main() {
 	short := flag.Bool("short", false, "print only the result of each account")
 	used := flag.Int64("used", 0, "actions that each account has used before the start")
 	each := flag.Duration("each", 0, "print the result of every such period, for example 24h")
+	calls := flag.Bool("calls", false, "with -adapt: add the paper twin of the calls for Monero")
+	premium := flag.Float64("premium", engine.Calling.Premium, "bps over Monero that raise a call")
+	cool := flag.Duration("cool", time.Duration(engine.Calling.Cool)*time.Millisecond, "from one call to the next")
+	delay := flag.Duration("delay", time.Duration(engine.Calling.Delay)*time.Millisecond, "that the person takes to send")
+	cost := flag.Float64("cost", 0, "bps over the perp that the person's Monero costs, taken off the net earnings")
+	golive := flag.String("golive", "", "with -calls: add a user who gets calls from this day on, once the twin has proven them")
 	flag.Parse()
 	controls := engine.Controls{Budget: *budget, Risk: *level, News: "off"}
 	base := controls.Params()
@@ -49,6 +56,7 @@ func main() {
 		return a
 	}
 	e.Unguarded = !*guard
+	e.Rule = engine.CallRule{Premium: *premium, Cool: cool.Milliseconds(), Delay: delay.Milliseconds()}
 	for i, v := range strings.Split(list, ":") {
 		p := base
 		apply(&p, name+"="+v)
@@ -71,14 +79,50 @@ func main() {
 			tape.Level(e.Ladder)
 		}
 	}
+	var user *engine.CallTwin // the user of -golive
+	var since int64
+	if *calls {
+		if !*adapt {
+			log.Fatal("-calls needs -adapt")
+		}
+		// A twin of the ladder's account, as the bot has one.
+		follower := func(name string) *engine.CallTwin {
+			t := engine.NewTrader(name, byte(100+len(e.Traders)), base, account(*budget), tape.Grids)
+			t.Follows, t.Bound = true, true
+			e.Traders = append(e.Traders, t)
+			return &engine.CallTwin{Trader: t, Alone: e.Main}
+		}
+		e.CallTwin = follower("twin")
+		if *golive != "" {
+			d, err := time.Parse(time.DateOnly, *golive)
+			if err != nil {
+				log.Fatal(err)
+			}
+			user, since = follower("user"), d.UnixMilli()
+		}
+	}
+	// What the person does with their account is like the twin, but only while it has
+	// proven the calls.
+	var proven, open, asked int64
 	peaks, falls := make([]float64, len(e.Traders)), make([]fall, len(e.Traders))
 	alarms := map[string]bool{}
 	watch := func(now int64) {
 		if e.Market.Price() == 0 {
 			return
 		}
+		if user != nil && now >= since {
+			ok := e.CallTwin.Proven(e.Market)
+			if ok && proven == 0 {
+				proven = now
+			}
+			if ok {
+				open++
+			}
+			asked++
+			user.Step(now, e.Market, e.Rule, ok)
+		}
 		for i, t := range e.Traders {
-			eq := t.Equity(e.Market)
+			eq := t.Score.Profit(t.Equity(e.Market)) // Monero that arrives is no gain
 			if peaks[i] = max(peaks[i], eq); peaks[i]-eq > falls[i].usd {
 				falls[i] = fall{peaks[i] - eq, now}
 			}
@@ -102,7 +146,7 @@ func main() {
 			fmt.Print(time.UnixMilli(now - 1).UTC().Format("01-02 15:04"))
 		}
 		for i, t := range e.Traders {
-			eq := t.Equity(e.Market)
+			eq := *budget + t.Score.Profit(t.Equity(e.Market))
 			if e.Market.Price() == 0 {
 				eq = *budget
 			}
@@ -152,7 +196,7 @@ func main() {
 	days := float64(last-first) / 86_400_000
 	if *short {
 		for _, t := range e.Traders {
-			fmt.Printf(" %7.1f", (t.Equity(e.Market)-*budget) / *budget * 1e4 / days)
+			fmt.Printf(" %7.1f", t.Score.Profit(t.Equity(e.Market)) / *budget * 1e4 / days)
 		}
 		fmt.Println()
 		return
@@ -161,14 +205,36 @@ func main() {
 	fmt.Printf("%-12s %9s %8s %6s %6s | %8s %8s %8s %8s %8s %8s | %7s %6s %5s | %s\n", "", "bps/day", "turnover", "fills", "hedges", "capture", "premium", "price", "hedge", "fees", "funding", "actions", "HXMR$", "tol", "largest fall in USD")
 	for i, t := range e.Traders {
 		l := t.Ledger
-		eq := t.Equity(e.Market)
-		if d := eq - *budget - l.Total(); d > 0.01 || d < -0.01 {
+		profit := t.Score.Profit(t.Equity(e.Market))
+		if d := profit - l.Total(); d > 0.01 || d < -0.01 {
 			log.Fatalf("%s: the ledger is off by %.4f", t.Name, d)
 		}
 		k := 1e4 / *budget / days
 		b := t.Venue.Balance()
-		fmt.Printf("%-12s %9.1f %8.1f %6d %6d | %8.2f %8.2f %8.2f %8.2f %8.2f %8.2f | %7.0f %6.0f %5.2f | %.2f %s\n", t.Name, (eq-*budget)*k, l.Volume / *budget / days, l.Fills, l.Hedges,
+		fmt.Printf("%-12s %9.1f %8.1f %6d %6d | %8.2f %8.2f %8.2f %8.2f %8.2f %8.2f | %7.0f %6.0f %5.2f | %.2f %s\n", t.Name, profit*k, l.Volume / *budget / days, l.Fills, l.Hedges,
 			l.Capture, l.Premium, l.Price, l.Hedge, l.Fees, l.Funding, float64(10000+int64(l.Volume)-t.Venue.Quota())/days, b.HXMR*e.Market.Worth(), t.Tolerance(), falls[i].usd, at(falls[i].at))
+	}
+	if w := e.CallTwin; w != nil {
+		report := func(name string, w *engine.CallTwin) {
+			i := slices.Index(e.Traders, w.Trader)
+			alone := e.Main.Score.Profit(e.Main.Equity(e.Market))
+			earned := w.Earned(e.Market)
+			// Less what the Monero cost the person beyond the perp, at today's price.
+			net := earned - *cost/1e4*w.XMR*e.Market.Price()
+			books := w.Trader.Score.Profit(w.Trader.Equity(e.Market))
+			fmt.Printf("%s alone %.1f with %.1f bps/day (books %.1f); calls %d followed %d XMR %.2f; earned %.2f net %.2f (on arrival %.2f) USD; largest fall %.0f alone %.0f\n", name,
+				alone / *budget * 1e4 / days, (books+w.Premium-*cost/1e4*w.XMR*e.Market.Price()) / *budget * 1e4 / days, books / *budget * 1e4 / days,
+				w.Call.Made, w.Followed, w.XMR, earned, net, w.Premium, falls[i].usd, falls[slices.Index(e.Traders, e.Main)].usd)
+		}
+		report("CALLS", w)
+		if user != nil {
+			report("USER", user)
+			if proven == 0 {
+				fmt.Println("USER never proven")
+			} else {
+				fmt.Printf("USER proven first %s, proven %.0f%% of the time since going live\n", at(proven), 100*float64(open)/float64(asked))
+			}
+		}
 	}
 }
 

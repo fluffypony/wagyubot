@@ -116,6 +116,9 @@ func (p *Player) Second(e *engine.Engine, s int64, ticked func(ms int64)) {
 	if s%3600 == 0 {
 		events = append(events, core.CtxEvent{Coin: core.XMR, Funding: p.Tape.Funding[s], Oracle: px})
 	}
+	if s%60 == 0 { // the bridge is open: a call for Monero needs to know
+		events = append(events, core.BridgeEvent{CanDeposit: true, CanWithdraw: true})
+	}
 	// The tick comes last. A hedge that is on its way must meet the first price after
 	// it arrives, not the one before, and funding is paid at the rate of its own hour.
 	e.Apply(ms+delay, append(events,
