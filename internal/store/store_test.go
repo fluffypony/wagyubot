@@ -157,6 +157,87 @@ func TestStoreRemembers(t *testing.T) {
 	}
 }
 
+// Version 0.10.0 left files without a count of steps, and it names no columns. It must be able
+// to use a file again after this version, because a person can go back to it. This can go when
+// nobody uses 0.10.0 any more.
+func TestAFileOfVersion0100(t *testing.T) {
+	ctx, path := context.Background(), filepath.Join(t.TempDir(), "a.db")
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	if _, err := old.Exec(steps[0]); err != nil {
+		t.Fatal(err)
+	}
+	write := func(n int) {
+		t.Helper()
+		for _, q := range []string{
+			`INSERT INTO kv VALUES ('k%d', '1')`,
+			`INSERT INTO journal VALUES (%d, 10, 1, 'bot', 'start', 'hello')`,
+			`INSERT INTO points VALUES (%d, 'paper', 1.5, 1, 350, -7, 90)`,
+			`INSERT INTO prices VALUES (%d, 350)`,
+			`INSERT INTO news VALUES ('n%d', 9, 10, 'Kraken', 1, 'one', 'https://x', 'delisting', 3, 'paused', '', '')`,
+		} {
+			if _, err := old.Exec(fmt.Sprintf(q, n)); err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+		}
+	}
+	write(1)
+
+	s := open(t, path)
+	n, err := s.News(ctx, 0, 100, 0, 3, 10)
+	if err != nil || len(n) != 1 || n[0] != (News{ID: "n1", Time: 9, Seen: 10, Source: "Kraken", Tier: 1, Title: "one", URL: "https://x", Kind: "delisting", Weight: 3, Did: "paused"}) {
+		t.Fatalf("%+v %v", n, err)
+	}
+	p, err := s.Points(ctx, "paper", 0, 100, 10)
+	if err != nil || len(p) != 1 || p[0] != (Point{Time: 1, Mode: "paper", Profit: 1.5, Alone: 1, XMR: 350, Premium: -7, Held: 90}) {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if e := s.Log(Entry{Time: 11, Who: "bot"}); e.ID != 2 {
+		t.Fatalf("the journal goes on at %d", e.ID)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := old.QueryRow(`PRAGMA user_version`).Scan(&count); err != nil || count != len(steps) {
+		t.Fatalf("the file counts %d of %d steps: %v", count, len(steps), err)
+	}
+
+	write(3)
+	for table, columns := range map[string]int{"kv": 2, "fills": 11, "journal": 6, "points": 7, "news": 12, "prices": 2} {
+		rows, err := old.Query(`SELECT * FROM ` + table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c, err := rows.Columns(); err != nil || len(c) != columns {
+			t.Errorf("0.10.0 reads %d columns from %s, and there are %d: %v", columns, table, len(c), err)
+		}
+		rows.Close()
+	}
+}
+
+// A step that fails leaves the file as it was.
+func TestAStepIsWholeOrNot(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.db")
+	open(t, path).Close()
+	good := steps
+	defer func() { steps = good }()
+	steps = append(slices.Clone(good), `CREATE TABLE extra (x); CREATE TABLE extra (x)`)
+	if s, err := Open(path); err == nil {
+		s.Close()
+		t.Fatal("a step that fails must not pass")
+	}
+	steps[len(good)] = `CREATE TABLE extra (x)`
+	s := open(t, path)
+	defer s.Close()
+	if _, err := s.db.Exec(`INSERT INTO extra VALUES (1)`); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // At its first look the bot finds the news of months in one moment.
 func TestNewsSeenTogetherComeByTheirTime(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "x.db"))

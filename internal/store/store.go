@@ -22,7 +22,12 @@ import (
 	"github.com/fluffypony/wagyubot/internal/core"
 )
 
-const schema = `
+// steps build the file. Each runs once and in order, and the file counts them in its
+// user_version. A step only adds, with defaults for new columns, because a person can go
+// back to an older version, which must then be able to use the file.
+var steps = []string{
+	// Files of 0.10.0 and before have all of this, and no count.
+	`
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS fills (
 	id INTEGER PRIMARY KEY, time INTEGER NOT NULL, mode TEXT NOT NULL, coin TEXT NOT NULL, side INTEGER NOT NULL,
@@ -39,7 +44,8 @@ CREATE TABLE IF NOT EXISTS news (
 	url TEXT NOT NULL, kind TEXT NOT NULL, weight INTEGER NOT NULL, did TEXT NOT NULL, verdict TEXT NOT NULL, note TEXT NOT NULL) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS news_seen ON news (seen);
 CREATE TABLE IF NOT EXISTS prices (time INTEGER PRIMARY KEY, xmr REAL NOT NULL);
-`
+`,
+}
 
 // Fill is one execution of the user's account.
 type Fill struct {
@@ -140,7 +146,7 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(schema); err != nil {
+	if err := build(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("cannot open %s: %w", path, err)
 	}
@@ -151,6 +157,21 @@ func Open(path string) (*Store, error) {
 	}
 	go s.write()
 	return s, nil
+}
+
+// build brings a file to the newest state.
+func build(db *sql.DB) error {
+	var done int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&done); err != nil {
+		return err
+	}
+	for ; done < len(steps); done++ {
+		// After an error the file is closed, which takes back a step that is half done.
+		if _, err := db.Exec(fmt.Sprintf("BEGIN; %s; PRAGMA user_version = %d; COMMIT", steps[done], done+1)); err != nil {
+			return fmt.Errorf("step %d: %w", done+1, err)
+		}
+	}
+	return nil
 }
 
 const (
@@ -286,7 +307,7 @@ func (s *Store) Put(key string, v any) error {
 	if err != nil {
 		return err
 	}
-	s.ops <- op{query: `INSERT INTO kv VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, args: []any{key, string(b)}, key: key}
+	s.ops <- op{query: `INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, args: []any{key, string(b)}, key: key}
 	return nil
 }
 
@@ -325,30 +346,34 @@ func (s *Store) Log(e Entry) Entry {
 	s.last++
 	e.ID = s.last
 	s.mu.Unlock()
-	s.do(`INSERT INTO journal VALUES (?, ?, ?, ?, ?, ?)`, e.ID, e.Time, int(e.Level), e.Who, e.Kind, e.Text)
+	s.do(`INSERT INTO journal (`+entryCols+`) VALUES (?, ?, ?, ?, ?, ?)`, e.ID, e.Time, int(e.Level), e.Who, e.Kind, e.Text)
 	return e
 }
 
 // Journal returns the newest entries after an ID that are at least of a level,
 // newest first.
 func (s *Store) Journal(ctx context.Context, after int64, least Level, n int) ([]Entry, error) {
-	return query(ctx, s, scanEntry, `SELECT * FROM journal WHERE id > ? AND level >= ? ORDER BY id DESC LIMIT ?`, after, int(least), n)
+	return query(ctx, s, scanEntry, `SELECT `+entryCols+` FROM journal WHERE id > ? AND level >= ? ORDER BY id DESC LIMIT ?`, after, int(least), n)
 }
 
 // After returns the oldest entries after an ID that are at least of a level, oldest
 // first. Who asks again after the last of them misses nothing.
 func (s *Store) After(ctx context.Context, id int64, least Level, n int) ([]Entry, error) {
-	return query(ctx, s, scanEntry, `SELECT * FROM journal WHERE id > ? AND level >= ? ORDER BY id LIMIT ?`, id, int(least), n)
+	return query(ctx, s, scanEntry, `SELECT `+entryCols+` FROM journal WHERE id > ? AND level >= ? ORDER BY id LIMIT ?`, id, int(least), n)
 }
+
+const entryCols = `id, time, level, who, kind, text`
 
 func scanEntry(r *sql.Rows) (e Entry, err error) {
 	err = r.Scan(&e.ID, &e.Time, &e.Level, &e.Who, &e.Kind, &e.Text)
 	return
 }
 
+const pointCols = `time, mode, profit, alone, xmr, premium, held`
+
 // AddPoint records the state of a minute.
 func (s *Store) AddPoint(p Point) {
-	s.do(`INSERT OR REPLACE INTO points VALUES (?, ?, ?, ?, ?, ?, ?)`, p.Time, p.Mode, p.Profit, p.Alone, p.XMR, p.Premium, p.Held)
+	s.do(`INSERT OR REPLACE INTO points (`+pointCols+`) VALUES (?, ?, ?, ?, ?, ?, ?)`, p.Time, p.Mode, p.Profit, p.Alone, p.XMR, p.Premium, p.Held)
 }
 
 // Points returns the history of a mode since a time, oldest first, thinned to about
@@ -358,7 +383,7 @@ func (s *Store) Points(ctx context.Context, mode string, since, now int64, n int
 	return query(ctx, s, func(r *sql.Rows) (p Point, err error) {
 		err = r.Scan(&p.Time, &p.Mode, &p.Profit, &p.Alone, &p.XMR, &p.Premium, &p.Held)
 		return
-	}, `SELECT * FROM points WHERE mode = ?1 AND time IN (SELECT max(time) FROM points WHERE mode = ?1 AND time >= ?2 GROUP BY time / ?3) ORDER BY time`, mode, since, step)
+	}, `SELECT `+pointCols+` FROM points WHERE mode = ?1 AND time IN (SELECT max(time) FROM points WHERE mode = ?1 AND time >= ?2 GROUP BY time / ?3) ORDER BY time`, mode, since, step)
 }
 
 // ProfitAt is the profit of a mode at a time, from the last minute before it. It is 0
@@ -380,7 +405,7 @@ func (s *Store) Thin(now int64) {
 
 // AddPrice records what Monero cost at a time.
 func (s *Store) AddPrice(at int64, xmr float64) {
-	s.do(`INSERT OR REPLACE INTO prices VALUES (?, ?)`, at, xmr)
+	s.do(`INSERT OR REPLACE INTO prices (time, xmr) VALUES (?, ?)`, at, xmr)
 }
 
 // LastPrice is the time of the newest price, or 0.
@@ -402,7 +427,7 @@ func (s *Store) Prices(ctx context.Context, since, now int64, n int) ([][2]float
 
 // AddNews records an item. A known ID changes nothing.
 func (s *Store) AddNews(n News) {
-	s.do(`INSERT OR IGNORE INTO news VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	s.do(`INSERT OR IGNORE INTO news (`+newsCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		n.ID, n.Time, n.Seen, n.Source, n.Tier, n.Title, n.URL, n.Kind, n.Weight, n.Did, n.Verdict, n.Note)
 }
 
@@ -414,7 +439,7 @@ func (s *Store) Judge(id, verdict, note string) {
 // News returns items seen since a time with at least a weight, the last seen first, and what
 // Monero did after each of them. Now it costs xmr, or 0 when nobody knows.
 func (s *Store) News(ctx context.Context, since, now int64, xmr float64, weight, n int) ([]News, error) {
-	l, err := query(ctx, s, scanNews, `SELECT * FROM news WHERE seen >= ? AND weight >= ? ORDER BY seen DESC, time DESC, id LIMIT ?`, since, weight, n)
+	l, err := query(ctx, s, scanNews, `SELECT `+newsCols+` FROM news WHERE seen >= ? AND weight >= ? ORDER BY seen DESC, time DESC, id LIMIT ?`, since, weight, n)
 	for i := range l {
 		before := s.price(l[i].Time)
 		move := func(after int64) *float64 {
@@ -445,7 +470,7 @@ func (s *Store) price(at int64) (px float64) {
 
 // NewsItem returns one item.
 func (s *Store) NewsItem(ctx context.Context, id string) (News, error) {
-	l, err := query(ctx, s, scanNews, `SELECT * FROM news WHERE id = ?`, id)
+	l, err := query(ctx, s, scanNews, `SELECT `+newsCols+` FROM news WHERE id = ?`, id)
 	if err == nil && len(l) == 0 {
 		err = fmt.Errorf("no news item %q", id)
 	}
@@ -460,6 +485,8 @@ func (s *Store) Known(id string) bool {
 	var one int
 	return s.db.QueryRow(`SELECT 1 FROM news WHERE id = ?`, id).Scan(&one) == nil
 }
+
+const newsCols = `id, time, seen, source, tier, title, url, kind, weight, did, verdict, note`
 
 func scanNews(r *sql.Rows) (n News, err error) {
 	err = r.Scan(&n.ID, &n.Time, &n.Seen, &n.Source, &n.Tier, &n.Title, &n.URL, &n.Kind, &n.Weight, &n.Did, &n.Verdict, &n.Note)
