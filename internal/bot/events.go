@@ -262,14 +262,21 @@ func (b *Bot) confirmed(now int64, n *store.News, event *store.Event, h heard, k
 	}
 }
 
-// holdsOf returns the holds that the news caused for the event of an item.
+// holdsOf returns the holds that the news caused for an item or for its event. A hold of
+// version 0.10.0 belongs to an item without an event.
 func (b *Bot) holdsOf(id string) (out []engine.Hold, err error) {
 	item, err := b.store.Report(b.ctx, id)
-	if err != nil || item.Event == "" {
+	if err != nil {
 		return nil, err
 	}
 	for _, h := range b.e.Holds {
 		if h.From != engine.News {
+			continue
+		}
+		if h.News == id {
+			out = append(out, h)
+		}
+		if h.News == id || item.Event == "" {
 			continue
 		}
 		r, err := b.store.Report(b.ctx, h.News)
