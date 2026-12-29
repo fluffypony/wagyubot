@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -288,6 +289,17 @@ func (w *Wire) sync(since, paid int64) (core.AccountEvent, error) {
 	if err != nil {
 		return e, err
 	}
+	// Two looks in a row must show the same, or the price has moved within one of them.
+	for range 10 {
+		b, at, err := w.holds(ctx)
+		if err != nil {
+			return e, err
+		}
+		if math.Abs(b.USDC-e.Balance.USDC) < 0.001 && b.HXMR == e.Balance.HXMR && b.Perp == e.Balance.Perp {
+			break
+		}
+		e.Balance, e.Time = b, at
+	}
 	if e.Refused = refused; refused {
 		if e.Open, err = w.ours(ctx); err != nil {
 			return e, err
@@ -463,17 +475,10 @@ func (w *Wire) Unarm(ctx context.Context) {
 // read returns the account as the exchange sees it, and how much it has ever traded.
 func (w *Wire) read(ctx context.Context) (core.AccountEvent, float64, error) {
 	var e core.AccountEvent
-	var spot []hl.SpotBalance
-	var perp hl.PerpState
-	var g sync.WaitGroup
-	var err1, err2 error
-	g.Go(func() { spot, err1 = w.client.SpotBalances(ctx, w.account) }) // together, so that they show the same moment
-	g.Go(func() { perp, err2 = w.client.PerpState(ctx, w.account) })
-	g.Wait()
-	if err := errors.Join(err1, err2); err != nil {
+	var err error
+	if e.Balance, e.Time, err = w.holds(ctx); err != nil {
 		return e, 0, err
 	}
-	e.Time, e.Balance = perp.Time, Balance(spot, perp, w.grids.Spot.Token)
 	fees, err := w.client.UserFees(ctx, w.account)
 	if err != nil {
 		return e, 0, err
@@ -482,6 +487,19 @@ func (w *Wire) read(ctx context.Context) (core.AccountEvent, float64, error) {
 	quota, err := w.client.UserRateLimit(ctx, w.account)
 	e.Quota = quota.Cap - quota.Used
 	return e, quota.Volume.F(), err
+}
+
+// holds reads what is in the account, and when that was. It takes two answers. When the
+// price moves between them, the cash is wrong by what the hedge gained in that moment.
+func (w *Wire) holds(ctx context.Context) (core.Balance, int64, error) {
+	var spot []hl.SpotBalance
+	var perp hl.PerpState
+	var g sync.WaitGroup
+	var err1, err2 error
+	g.Go(func() { spot, err1 = w.client.SpotBalances(ctx, w.account) })
+	g.Go(func() { perp, err2 = w.client.PerpState(ctx, w.account) })
+	g.Wait()
+	return Balance(spot, perp, w.grids.Spot.Token), perp.Time, errors.Join(err1, err2)
 }
 
 // Balance reads a unified account. The USDC there includes the open profit of all

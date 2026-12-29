@@ -650,6 +650,50 @@ func TestAfterASleepTheAccountIsReadAgain(t *testing.T) {
 	}
 }
 
+// The cash and the hedge come in two answers. When the price moves between them, the cash
+// looks different by what the hedge gained in that moment.
+func TestTheAccountIsReadWhileThePriceMoves(t *testing.T) {
+	defer func(a, p time.Duration) { actionLife, pause = a, p }(actionLife, pause)
+	actionLife, pause = 0, 0
+	x := fakehl.New(1)
+	defer x.Close()
+	key, err := hl.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := x.AddUser(user, key.Address(), 1000)
+	a.Perp, a.Entry, a.HXMR = -2, 350, 2
+	w := NewWire(context.Background(), hl.NewClient(x.URL), key, user, strategy.Grids{Spot: x.Spot, Perp: x.Perp}, "0x01020304", func(feed.Raw) {})
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-time.After(3 * time.Millisecond):
+				x.Step()
+			}
+		}
+	}()
+	now, wrong := time.Now().UnixMilli(), 0
+	for range 200 {
+		e, err := w.sync(now, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e.Balance.HXMR != 2 || e.Balance.Perp != -2 {
+			t.Fatalf("%+v", e.Balance)
+		}
+		if math.Abs(e.Balance.USDC-1000) > 0.001 {
+			wrong++
+		}
+	}
+	if wrong > 0 {
+		t.Fatalf("the cash was wrong %d times of 200", wrong)
+	}
+}
+
 // A request that is under way, or one that never got a clear answer, may still arrive.
 func TestSettled(t *testing.T) {
 	defer func(a, p time.Duration) { actionLife, pause = a, p }(actionLife, pause)
