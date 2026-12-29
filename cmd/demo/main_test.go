@@ -87,7 +87,7 @@ func TestScenes(t *testing.T) {
 					if err := dec.Decode(&st); err != nil {
 						t.Fatal(err)
 					}
-					if st.Phase == "" || st.Headline == "" || st.Orders == nil || st.Limits == nil || st.Needs == nil || st.Agent.Can == nil || len(st.Ladder.Rungs) != len(engine.Rungs) {
+					if st.Phase == "" || st.Headline == "" || st.Orders == nil || st.Limits == nil || st.Needs == nil || st.Agent.Can == nil || st.Calls.Missing == nil || len(st.Ladder.Rungs) != len(engine.Rungs) {
 						t.Fatalf("a part is missing: %+v", st)
 					}
 					continue

@@ -431,7 +431,7 @@ func (w *world) state(now time.Time) *bot.State {
 	}
 	profit := sum(w.parts)
 	starting := w.scene == "starting"
-	s := &bot.State{Version: "0.9.0", Time: ms, Mode: w.mode, Since: w.since, Controls: w.controls, Latest: int64(len(w.journal)),
+	s := &bot.State{Version: "0.9.0", Time: ms, Mode: w.mode, Since: w.since, Controls: w.controls, Latest: int64(len(w.journal)), Calls: bot.Calls{Missing: []string{}},
 		Orders: []bot.Quote{}, Limits: w.limits(ms), Needs: append([]bot.Need{}, w.needs...), Full: w.full}
 
 	eq := p.Budget + profit
