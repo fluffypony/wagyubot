@@ -85,6 +85,14 @@ var titles = []struct {
 	{"Small exchange TradeOgre to delist Monero", delisting, worth},
 	{"Binance will remove the XMR/BTC trading pair", delisting, worth},
 
+	// The day's price talk is how many papers first say that an exchange leaves.
+	{"Monero drops to multi-month lows on Binance delisting", delisting, critical},
+	{"Monero Price Drops 15% Following Binance Delisting Announcement", delisting, critical},
+	{"Monero Drops 10% Following KuCoin Delisting Announcement", delisting, critical},
+	{"Monero (XMR) Drops 12% on KuCoin Delisting Announcement: Is Zcash Next?", delisting, critical},
+	{"XMR Slumps Double Digits Following Binance Delisting", delisting, critical},
+	{"Monero volumes climb following Binance delisting", "", none},
+
 	// Deposits and withdrawals.
 	{"KuCoin suspends Monero deposits and withdrawals", deposits, serious},
 	{"Binance temporarily halts XMR withdrawals", deposits, serious},
@@ -113,6 +121,13 @@ var titles = []struct {
 	{"Hyperliquid to delist XMR perpetual after validator vote", hlTrouble, critical},
 	{"Hyperliquid: Validators will vote on whether to delist XMR around 9:00 UTC on 17 December.", hlTrouble, critical},
 
+	// The price in the second half does not hide what happened in the first.
+	{"Hyperliquid API outage causes freeze on trading, HYPE down 5%", hlTrouble, critical},
+	{"HYPE drops slightly as Hyperliquid experiences brief downtime and order execution issues", hlTrouble, critical},
+	{"Hyperliquid experiences order execution issues", hlTrouble, critical},
+	{"Hyperliquid is down 5% as traders take profit", "", none},
+	{"Hyperliquid experiences record outflows", "", none},
+
 	// Wagyu and HXMR.
 	{"Wagyu bridge hacked, funds drained", wagyu, critical},
 	{"URGENT from Wagyu team: bridge compromised, market-sell all HXMR immediately", wagyu, critical},
@@ -121,6 +136,20 @@ var titles = []struct {
 	{"HXMR depegs from Monero as sellers rush out", hxmrDoubt, critical},
 	{"HXMR is unbacked, blockchain sleuth says", hxmrDoubt, critical},
 	{"Questions grow over HXMR reserves", hxmrDoubt, serious},
+
+	// HXMR falls apart, told as the papers told it of XMR1 on 20 November 2026.
+	{"Wagyu's HXMR wrapped Monero plunges 99% after $13 million hack as founder promises refunds", hxmrDoubt, critical},
+	{"Wrapped Monero token collapses 99% after $13 million hack", hxmrDoubt, critical},
+	{"Wrapped Monero on Hyperliquid plummets by 99.8%", hxmrDoubt, critical},
+	{"Monero-linked token plunges 99% as wallet sells $13 million on Hyperliquid", hxmrDoubt, critical},
+	{"Wrapped Monero Token HXMR Drops Over 99% Following $13.5M Sell-Off", hxmrDoubt, critical},
+	{"Has HXMR been hacked? Attacker 0x1464 received 5.2M HXMR and dumped on Hyperliquid", hxmrDoubt, critical},
+	{"Wagyu-Linked HXMR Collapses, $13.2M Flows Into Ethereum", hxmrDoubt, critical},
+	{"A security breach sinks HXMR 99.8% on Hyperliquid", hxmrDoubt, critical},
+	{"HXMR drops 12% as Monero slides", "", none},
+	{"Wrapped Monero volumes fall 60% on Hyperliquid", "", none},
+	{"Wagyu promises refunds after HXMR hack", "", none},
+	{"Wrapped Monero token XMR1 collapses 99% after $13 million hack", "", none},
 
 	// USDC.
 	{"USDC depegs after reserve bank fails", usdcDepeg, critical},
@@ -204,6 +233,16 @@ var titles = []struct {
 	{"Emperador Demands $80 Million in Bitcoin or Monero From Nestlé", "", none},
 	{"Wagyu Relaunches After $13.5M XMR1 Hack, Says Most Victims Refunded", "", none},
 	{"Crude oil price tumbles on Hyperliquid as Trump TACOs on planned Iran attacks", "", none},
+
+	// Noise: more of what Google News found in quiet weeks.
+	{"Monero Jumps 27% in a Suspected $120 Million Laundering Run: Too Loud to Hide?", "", none},
+	{"Revolut hackers demand $3M in Monero after data breach", "", none},
+	{"Monero (XMR) Drops 8.6% Amid BTC-Led Market Correction", "", none},
+	{"Monero Jumps 9.9% to $331.50 as Bitcoin and Ethereum Slip, but Exchange Delistings Loom", "", none},
+	{"Monero rebounds to $335 as HTX makes a push for XMR traders", "", none},
+	{"Monero Unveils Post-Quantum Security Roadmap, Making Quantum Resistance a Top Priority", "", none},
+	{"Why Is Zcash Rallying Today? Privacy Coins Are Up 90% in a Month and Monero Just Added 13%", "", none},
+	{"Hackers Threaten to Sell Stolen Revolut Data Unless Paid $3 Million in Monero", "", none},
 
 	// Noise: near words.
 	{"Hyperliquid whale hacked, loses $5M", "", none},

@@ -40,6 +40,10 @@ var words = strings.NewReplacer(
 	"{stopped}", `(?:suspend(?:s|ed|ing)?|suspension|halt(?:s|ed|ing)?|paus(?:e|es|ed|ing)|disabl(?:e|es|ed|ing)|clos(?:e|es|ed|ure)|fr(?:eeze|eezes|oze|ozen)|stop(?:s|ped)?)`,
 	// Hyperliquid's own parts, as in "Hyperliquid's bridge".
 	"{hl}", `\b(?:hyperliquid|hypercore)(?:'s)?:?(?: (?:l1|layer[- ]1|network|chain|blockchain|mainnet|bridge|api|exchange|platform|dex|validators?))*`,
+	// HXMR by the names that headlines give it.
+	"{hxmr}", `(?:\bhxmr\b|\bwrapped[- ]monero\b|\bmonero[- ](?:linked|backed) token\b)`,
+	// It lost much of its value. Less than 40% can be Monero's own price.
+	"{collapse}", `(?:[4-9]\d|100)(?:\.\d+)?%`,
 	// Wagyu's own parts. The word alone also means beef.
 	"{wagyu}", `\bwagyu(?:\.xyz)?(?:'s)?(?: (?:bridge|protocol|exchange|swap|platform))?`,
 )
@@ -57,7 +61,7 @@ var noise = []*regexp.Regexp{
 	// Lists.
 	re(`\b(?:top|best) \d+\b|^\d+ (?:best|top|things|reasons|ways|privacy|coins|cryptos)\b|\bbest\b`),
 	// Things that happened long ago, and stories about old events.
-	re(`\b(?:(?:days?|weeks?|months?|years?) (?:after|later|ago|since)|a year on|anniversary|since (?:the |its |binance|kraken|20\d\d)|(?:in|of|back in) 20(?:1\d|2[0-6])|last (?:year|month|week)|recap|round-?up|retrospective|history of|post-?mortem|victims?|refunds?|lessons?|timeline)\b`),
+	re(`\b(?:(?:days?|weeks?|months?|years?) (?:after|later|ago|since)|a year on|anniversary|since (?:the |its |binance|kraken|20\d\d)|(?:in|of|back in) 20(?:1\d|2[0-6])|last (?:year|month|week)|recap|round-?up|retrospective|history of|post-?mortem|victims?|lessons?|timeline)\b`),
 	// XMR1 is Wagyu's old token. It was drained in November 2026 and is gone.
 	re(`\bxmr1\b`),
 }
@@ -75,6 +79,7 @@ var hollow = []*regexp.Regexp{
 	re(`\b(?:resum(?:e|es|ed|ing)|restor(?:e|es|ed|ing)|reopen(?:s|ed)?|resolved|recover(?:s|ed|y)?|lifts?|lifted|revers(?:es|ed)|back online)\b`),
 	// A pointer back to something that is known already.
 	re(`^ ?(?:after|following) (?:the|its|last|a|an) .*\b(?:hack|exploit|attack|breach|incident|theft|delisting|ban)\b`),
+	re(`^ ?(?:after|following) (?:\$[\d.]+ ?(?:m|mn|million)? )?(?:hxmr|wagyu) (?:hack|exploit)\b`),
 }
 
 // A rule says what a sentence reports. The first row that matches wins, so the
@@ -101,7 +106,7 @@ func (r rule) overText() rule             { r.text = true; return r }
 
 // Ways to say that Monero leaves an exchange.
 const (
-	leaves = `{delists}{private}|{private}(?: (?:is|will be|to be|gets?|being|was|has been))? {delisted}|{delists}.{0,40}\bincluding (?:privacy (?:coins?|tokens?) |\$?[a-z0-9]{1,12}(?:,| and| &) ?|and )*{xmr}|\bbe delisted: (?:.{0,900}\W)?{xmr}|\b(?:ends?|ending|halts?|ceases?) {xmr} (?:spot )?trading\b|\bend (?:to|of) {xmr} (?:spot )?trading\b|{xmr}.{0,60}\b(?:as|after)\b.{0,40}{top}.{0,40}\bde-?list|{top}.{0,40}\bde-?list(?:ing)?\b.{0,20}(?:hits?|sends?) {xmr}`
+	leaves = `{delists}{private}|{private}(?: (?:is|will be|to be|gets?|being|was|has been))? {delisted}|{delists}.{0,40}\bincluding (?:privacy (?:coins?|tokens?) |\$?[a-z0-9]{1,12}(?:,| and| &) ?|and )*{xmr}|\bbe delisted: (?:.{0,900}\W)?{xmr}|\b(?:ends?|ending|halts?|ceases?) {xmr} (?:spot )?trading\b|\bend (?:to|of) {xmr} (?:spot )?trading\b|{xmr}.{0,60}\b(?:as|after)\b.{0,40}{top}.{0,40}\bde-?list|{xmr}.{0,30}\b(?:drops?|falls?|slides?|sinks?|plunges?|tumbles?|slumps?|crashes|dips?|tanks?|sheds|declines?)\b.{0,40}\b(?:on|as|after|following|amid)\b.{0,40}{top}.{0,40}\bde-?list|{top}.{0,40}\bde-?list(?:ing)?\b.{0,20}(?:hits?|sends?) {xmr}`
 	// Price talk right after the name shows that the name is not what leaves.
 	priceUp = `{xmr}(?:'s price)? (?:rall|surg|gain|jump|climb|rise|soar)|(?:\band|,) (?:will )?(?:lists?|adds?) `
 )
@@ -126,8 +131,8 @@ var rules = []rule{
 	row(hlTrouble, bot.Critical, "the hedge loses its market",
 		`\bhyperliquid\b.*(?:{delists}{xmr}|{xmr}(?: perps?| perpetuals?)?(?: (?:is|will be|to be))? {delisted})`),
 	row(hlTrouble, bot.Critical, "Hyperliquid is hacked or stands still",
-		`{hl}(?: (?:is|was|has been|have been|gets?|got|reports?|suffers?|hit by|in))?(?: an?)? (?:hacked|exploited|drained|halt(?:s|ed)?$|outage|offline|(?:is|goes|went) down|(?:is |goes |went )offline|stop(?:s|ped)? producing blocks|halts? (?:block production|the (?:chain|network)))`).
-		unless(`\bhyperliquid(?:-based| (?:trader|user|whale|wallet|token|ecosystem|protocol|project|lending|defi))|down (?:\d|by )`),
+		`{hl}(?: (?:is|was|has been|have been|gets?|got|reports?|suffers?|experiences?|experienced|experiencing|faces?|hit by|in))?(?: an?)?(?: (?:brief|short|temporary|partial|major))? (?:hacked|exploited|drained|halt(?:s|ed)?$|outage|downtime|order (?:execution |placement )?(?:issues|problems|failures|delays)|offline|(?:is|goes|went) down|(?:is |goes |went )offline|stop(?:s|ped)? producing blocks|halts? (?:block production|the (?:chain|network)))`).
+		unless(`\bhyperliquid(?:-based| (?:trader|user|whale|wallet|token|ecosystem|protocol|project|lending|defi))|{hl}(?: (?:is|was|goes|went))? down (?:\d|by )`),
 	row(hlTrouble, bot.Critical, "money cannot move or orders cannot be placed",
 		`{hl}(?: (?:is|has|have))?(?: temporarily| briefly)? (?:halt(?:s|ed)?|paus(?:es|ed)|suspend(?:s|ed)?|fr(?:eezes|oze|eeze)) (?:(?:all|some) )?(?:trading|transactions|withdrawals?|deposits?|bridge|the (?:bridge|network|chain))\b|\b(?:trading|withdrawals?|deposits?|bridge)(?: (?:is|are|was|were|has been|have been))? (?:halted|paused|suspended|frozen) (?:on|at|by) hyperliquid\b`).
 		unless(`(?:trading|withdrawals?|deposits?) (?:of|in|for) `),
@@ -158,7 +163,11 @@ var rules = []rule{
 		`{wagyu}(?: \w+){0,2} breach\b|{wagyu}(?: (?:confirms?|suffers?|reports?))?(?: an?)? (?:data )?(?:leak|breach)`).
 		unless(`\b(?:beef|cattle|steak|burger|farm|restaurant|ranch)\b`),
 
-	// HXMR itself.
+	// HXMR itself. In November 2026 its predecessor XMR1 lost 99% of its value in half an
+	// hour, after somebody got hold of five million of it.
+	row(hxmrDoubt, bot.Critical, "HXMR lost most of its value or was taken",
+		`{hxmr}.{0,40}\b(?:plunges?|collapses|crashes|plummets?|drops?|falls?|sinks?|tanks?|loses)\b.{0,20}?{collapse}|\b(?:sinks?|sends?) hxmr\b.{0,30}?{collapse}|\bhxmr(?: token)? (?:collapses|implodes|hack\b|exploit\b)|\b(?:attacker|hacker|exploiter|thief)\b.{0,50}\b(?:received|receives|minted|mints|stole|steals|dumps|dumped|sold|sells)\b.{0,20}\bhxmr\b`).
+		unless(`\b(?:volumes?|liquidity|supply|interest|fees?|holdings)\b`),
 	row(hxmrDoubt, bot.Critical, "HXMR may stop being worth one Monero",
 		`\bhxmr\b.{0,60}\b(?:de-?pegs?|de-?pegged|loses? (?:its )?peg|unbacked|not backed|insolven\w+|hacked|exploit(?:ed)?|drained|stolen|frozen|minted)\b|\b(?:de-?peg|exploit|hack|drain|insolvency) (?:of|on|in) (?:the )?hxmr\b`),
 	row(hxmrDoubt, bot.Serious, "somebody doubts what stands behind HXMR",
