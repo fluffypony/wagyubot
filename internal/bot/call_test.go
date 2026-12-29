@@ -347,3 +347,22 @@ func TestADepositAskedForWhileGoingToPaper(t *testing.T) {
 		t.Fatal(mode)
 	}
 }
+
+// The drain asks which account is live before the bot has read it. An order for that
+// account must not be taken for one of an account that the bot has left.
+func TestTheLiveAccountIsNamedFromTheStart(t *testing.T) {
+	t.Parallel()
+	x, dir := exchange(t), t.TempDir()
+	x.AddUser(wallet, "0xnobody", 2000)
+	r := run(t, x, dir)
+	r.until("orders", trading)
+	r.live(2000)
+	r.until("live", func(s *State) bool { return s.Mode == Live })
+	r.stop()
+	b, err := New(Options{Version: "test", Dir: dir, API: x.URL, WS: x.WS()})
+	r.must(err)
+	defer b.store.Close()
+	if got := b.liveAccount(); got != wallet {
+		t.Fatalf("the live account is %q", got)
+	}
+}

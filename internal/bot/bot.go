@@ -227,7 +227,7 @@ func New(opt Options) (*Bot, error) {
 		b.mem.Twins = map[string]twin{}
 	}
 	b.state.Store(&State{Version: opt.Version, Time: now, Mode: b.mem.Mode, Since: b.mem.Since, Controls: b.mem.Controls, Phase: Starting, Unsure: b.mem.Mode == Live,
-		Headline: "Connecting to Hyperliquid.", Orders: []Quote{}, Limits: []Limit{}, Calls: Calls{Missing: []string{}}, Needs: []Need{}, Silent: []Silent{}, Forecasts: b.forecasts(), Agent: AgentUse{HeldMax: maxHeld, Wakes: b.mem.Harness, Can: []Harness{}}})
+		Headline: "Connecting to Hyperliquid.", Money: Money{Account: b.mem.Account}, Orders: []Quote{}, Limits: []Limit{}, Calls: Calls{Missing: []string{}}, Needs: []Need{}, Silent: []Silent{}, Forecasts: b.forecasts(), Agent: AgentUse{HeldMax: maxHeld, Wakes: b.mem.Harness, Can: []Harness{}}})
 	if b.drain, err = drain.New(drain.Options{Wagyu: opt.Wagyu, Store: db, Plain: Plain, Now: b.drainNow,
 		Live: b.liveAccount, Note: b.drainNote, Changed: b.drainChanged, Least: engine.MinBudget,
 		Exchange: b.client, Holds: b.holdings, Call: b.asked, BridgeTakes: b.bridgeTakes, Stands: b.stillAsks, Stand: b.stand, Resume: b.resume, MustSell: b.mustSell, Moved: b.moved}); err != nil {
