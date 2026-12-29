@@ -250,6 +250,30 @@ func TestLiveACleanEndRemovesTheSwitch(t *testing.T) {
 	}
 }
 
+// Before a sleep the switch goes, so that it does not fire while the computer sleeps.
+// After waking the next look at the account sets it again.
+func TestLiveTheSwitchRestsDuringASleep(t *testing.T) {
+	r := start(t, 1, eager(), func(x *fakehl.Exchange, _ *fakehl.Account) {
+		x.Hand(user, core.XMR, core.Buy, 350, 1500)
+		x.Hand(user, core.XMR, core.Sell, 350, 1500)
+	})
+	at := func() (ms int64) {
+		r.x.See(user, func(a *fakehl.Account) { ms = a.Switch })
+		return ms
+	}
+	r.until("the switch", func() bool { return at() > time.Now().UnixMilli() })
+	r.wire.Wait()
+	r.wire.Unarm(r.ctx)
+	if at() != 0 {
+		t.Fatal("the switch is still set")
+	}
+	r.wire.Check()
+	r.wire.Wait()
+	if at() <= time.Now().UnixMilli() {
+		t.Fatal("the switch did not come back")
+	}
+}
+
 // A run that crashed leaves its switch behind. The next one takes it back when it ends,
 // even if it never set one itself.
 func TestLiveACleanEndRemovesTheSwitchOfACrash(t *testing.T) {

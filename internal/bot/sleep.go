@@ -23,7 +23,12 @@ var dozeMost = 2 * time.Minute
 // next before the bot takes it that the computer has slept.
 const slipMost = 5 * time.Second
 
-var errAwake = errors.New("the computer is awake again")
+var (
+	errAwake = errors.New("the computer is awake again")
+	// What the journal says when nobody confirmed that the orders are down.
+	errUnconfirmed = errors.New("it did not confirm in time that they are down")
+	errNoKey       = errors.New("it does not accept the bot's key, so nobody can take them down")
+)
 
 // Sleep takes every order down before the computer sleeps. It returns when the
 // exchange has confirmed that none of the bot's rests there, or when ctx is about to
@@ -62,7 +67,7 @@ func (b *Bot) takeDown(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	why := errors.New("Hyperliquid did not answer in time")
+	var failed error // the last one, for the log
 	// Past half of the time, ask the exchange although an answer is still missing.
 	late := time.Now().Add(time.Hour)
 	if end, ok := ctx.Deadline(); ok {
@@ -82,7 +87,7 @@ func (b *Bot) takeDown(ctx context.Context) error {
 		})
 		switch {
 		case ctx.Err() != nil:
-			return why
+			return unconfirmed(failed)
 		case err != nil:
 			return err
 		case wire == nil:
@@ -94,10 +99,10 @@ func (b *Bot) takeDown(ctx context.Context) error {
 			n, err := wire.CancelAll(ctx)
 			switch {
 			case errors.Is(err, live.ErrKey):
-				return err
+				return errNoKey
 			case err != nil:
 				if ctx.Err() == nil {
-					why = err
+					failed = err
 				}
 			case n == 0 && quiet:
 				wire.Unarm(ctx)
@@ -106,10 +111,17 @@ func (b *Bot) takeDown(ctx context.Context) error {
 		}
 		select {
 		case <-ctx.Done():
-			return why
+			return unconfirmed(failed)
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
+}
+
+func unconfirmed(failed error) error {
+	if failed != nil {
+		slog.Warn("cannot take the orders down before the computer sleeps", "err", failed)
+	}
+	return errUnconfirmed
 }
 
 // power tells the engine. It runs in the loop.
@@ -124,7 +136,7 @@ func (b *Bot) slept(err error) {
 	case !b.e.Asleep:
 	case err != nil && b.mem.Mode == Live:
 		b.mayRest = true
-		b.note(store.Urgent, "bot", "trouble", "The computer goes to sleep, and orders of the bot may still rest at Hyperliquid ("+err.Error()+"). Nobody hedges what they buy until it is awake again.")
+		b.note(store.Urgent, "bot", "trouble", "The computer goes to sleep, and orders of the bot may still rest at Hyperliquid: "+err.Error()+". Nobody hedges what they buy while it sleeps.")
 	case b.mem.Mode == Live:
 		b.note(store.Notice, "bot", "trouble", "The computer goes to sleep, so the bot has taken its orders down. Hyperliquid shows none. The HXMR and its hedge stay as they are.")
 	default:

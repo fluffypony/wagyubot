@@ -12,8 +12,12 @@ import (
 
 const login = "org.freedesktop.login1"
 
+// sleepIn is the most that we keep the computer waiting. NetworkManager takes the
+// network down while we wait, so more time would seldom bring an answer.
+const sleepIn = 5 * time.Second
+
 // watch listens to logind. A delay lock makes it wait for us before the computer
-// sleeps, for 5 seconds unless the computer is set up otherwise.
+// sleeps, for as long as the computer is set up to, and that is 5 seconds as a rule.
 func watch(before func(context.Context), after func()) (func(), error) {
 	conn, err := dbus.ConnectSystemBus()
 	if err != nil {
@@ -36,10 +40,10 @@ func watch(before func(context.Context), after func()) (func(), error) {
 		_ = conn.Close()
 		return nil, err
 	}
-	in := 5 * time.Second
+	in := sleepIn
 	if v, err := manager.GetProperty(login + ".Manager.InhibitDelayMaxUSec"); err == nil {
 		if us, ok := v.Value().(uint64); ok && us > 0 {
-			in = time.Duration(min(us, 30e6)) * time.Microsecond
+			in = min(sleepIn, time.Duration(min(us, 30e6))*time.Microsecond)
 		}
 	}
 	signals := make(chan *dbus.Signal, 8)
