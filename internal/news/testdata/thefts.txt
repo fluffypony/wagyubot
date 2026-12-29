@@ -1,0 +1,103 @@
+# Headlines of real papers. The first group is from the first days of real thefts between 2021
+# and 2026, with the name of the victim replaced by PLACE. Each must count as a theft.
++ Hack Drains Over $100 Million From Crypto Protocol PLACE
++ PLACE Hack: $129M in Crypto Assets Stolen, Berachain Validators Halt Chain for Hard Fork
++ PLACE Hit by $128.6 Million Exploit in Latest DeFi Security Breach
++ Crypto Exchange PLACE Confirms $27M Hack, Vows Full User Compensation
++ $1.4B PLACE hack raises questions over Safe's transaction security
++ PLACE Hit by Crypto's Worst Hack With Almost $1.5 Billion Stolen
++ Crypto Prices Dip After $1.5 Billion Theft From PLACE Exchange
++ Hackers Attack Crypto Exchange PLACE, Move $1.46bn ETH
++ Hackers steal $1.5 billion from exchange PLACE in biggest-ever crypto heist
++ PLACE Loses $1.5B in Hack but Can Cover Loss, CEO Confirms
++ Dubai Crypto Exchange PLACE Hacked For $1.44 Billion ETH By Lazarus Group, But CEO Confirms Losses Will Be Covered With Bridge Loan
++ PLACE just suffered the biggest theft in crypto history, with $1.4 billion in losses
++ PLACE crypto exchange suffers largest ever hack of more than $1 billion
++ Crypto exchange PLACE loses $1.4 billion to hackers in largest crypto theft
++ PLACE says $1.5 billion worth of crypto stolen in ether wallet hack
++ Hackers drained $1.4 billion of cryptocurrency from PLACE exchange, CEO confirms
++ North Korea's Lazarus Group Behind PLACE's $1.4 Billion Ethereum Hack: Arkham
++ PLACE Hack Drains $1.5 Billion From Cryptocurrency Exchange
++ Almost $223M pilfered in PLACE crypto heist
++ PLACE Hacked for $44 Million as CEO Confirms Internal Wallet Compromise
++ Indian crypto exchange PLACE gets reportedly hacked for $44M
++ Crypto Platform PLACE Hacked, Nearly Rs 368 Crore Lost In Huge Security Breach
++ PLACE hacked: ₹378 crore stolen during crypto breach: What it means for your assets
++ PLACE loses $44M in security breach, customer funds untouched, says CEO
++ PLACE loses $308 million in "unauthorized leak"
++ Japan's PLACE says over $300 mln of cryptocurrency lost
++ Solana DEX PLACE Reportedly Hacked, Token Drops Nearly 20%
++ Solana DeFi Exchange PLACE Exploited, Upwards of $285 Million Stolen
++ PLACE's $285 Million Exploit on Solana Raises Questions Over DeFi Security
++ PLACE exploited for $286 million in suspected DPRK-linked attack
++ PLACE crypto platform confirms $280 million stolen in hack as researchers point finger at North Korea
++ More than $40 million stolen from PLACE crypto platform
++ Over $280M Drained in PLACE Crypto Exchange Hack
++ At least $69 million stolen from crypto platform PLACE in suspected cyberattack
++ Blockchain project PLACE hit by $615 million crypto heist
++ PLACE victim of massive $41 million hack
++ A single malicious transaction led to $230M drained from PLACE
++ North Korean hackers likely behind $235 million PLACE exploit: Elliptic
++ PLACE Cryptocurrency Exchange Loses $230 Million in Major Security Breach
++ PLACE hacked; halts withdrawals as over $230 million stolen
++ PLACE Cryptocurrency Platform Hit by $321 Million Cyberattack
++ Hackers access $570 million in crypto with attack on PLACE
++ PLACE Hit By $570 Million Blockchain Bridge Hack
++ Ethereum DeFi Protocol PLACE Hacked for $182 Million—What You Need to Know
++ PLACE cryptocurrency exchange loses over $52 million to hot wallet hack
++ More than $44 million in cryptocurrency stolen from Singaporean platform PLACE
++ $150M stolen in hack of cryptocurrency exchange PLACE
++ Hackers Reportedly Steal $200 Million in Crypto From PLACE
++ PLACE confirms hack after $31 million in cryptocurrency allegedly stolen from exchange
++ PLACE finally confirms major hack, says it lost $34 million
++ PLACE suffers $70M exploit, but damage contained
++ Hackers steal $197 million in crypto in PLACE attack
++ $22 million in crypto swiped from PLACE blockchain platform
++ Indonesian Crypto Exchange PLACE Hacked for Over $22 Million, Goes Offline
++ PLACE Loses $293M in Bridge Exploit, Leaving Aave With Over $200M in Bad Debt
++ PLACE says $54.7 million of user cryptocurrency stolen during attack
++ Hacker steals $100 million from crypto project PLACE, then things get weird
++ Hong Kong crypto business PLACE says hackers stole $200 million in assets
++ PLACE Hacked: Justin Sun-Owned Exchange Loses $65 Million in Security Breach
++ Drake-Backed Crypto Casino PLACE Loses $40M in 'Unauthorized' Transfers
++ BNB Chain-Based PLACE Drained of $27M on Suspected Contract Compromise
++ Major crypto trader PLACE hit by $160 million hack, CEO says
+
+# The second group names Hyperliquid or Wagyu beside a thief or a theft, from 2025 and 2026.
+# None of them says that either was robbed.
+- $20M From Hacks and Ransomware Flowed Into FreedomXMR on Hyperliquid, ZachXBT Finds
+- $21M Crypto Theft on Hyperliquid Tied to Private Key Leak: PeckShield
+- $3.6M Drained From Hyperliquid DeFi Platform Hypervault in 'Abnormal Withdrawal'
+- A Hacker Swapped $3.7 Million of Ethereum Into Zcash on Hyperliquid. Is Privacy Demand Holding ZEC Above $1,200?
+- Binance Reopens More Withdrawals After $6.3B Hack, but Hyperliquid's HYPE Is Still Missing
+- Bitcoin soars to nearly $80,000—but crypto's new favorite coin, Hyperliquid, is stealing its thunder
+- Bridged XMR1 goes to zero, attacker sells on Hyperliquid
+- Fake Google Ad for Hyperliquid Drains $550,000 in USDC from Trader
+- Google ad phishing scam drains $550,000 from Hyperliquid user, security specialist says
+- Hackers Hit Hyperliquid Twice as $21M Stolen After Hyperdrive Exploit
+- Hyperliquid (HYPE) Rose 4% While Crypto Fell 7% After the Binance Hack. Is Money Moving From Binance to Hyperliquid?
+- Hyperliquid Blames API Traffic Surge for Delays in Orders, Denies Hack
+- Hyperliquid Denies North Korea Hacker Exposure, HYPE Token Jumps 10%
+- Hyperliquid Faces Record Outflows Amid North Korea Hack Allegations
+- Hyperliquid Hit by Third Market Manipulation Attack in 2025 — $5M in Bad Debt After POPCAT Crash
+- Hyperliquid Loses $13.5M in JELLY Exploit: Key Details and AMM Risks
+- Hyperliquid Loses 4 Million USD: Mysterious Trader Makes 1.8 Million USD from ETH – Hack or High-Level Trick
+- Hyperliquid sees record outflows following North Korea hack concerns
+- Hyperliquid Token Plunges 21% Amid Fears of Looming North Korea Hack
+- Hyperliquid User Loses $21 Million to Hackers After Private Key Breach
+- Hyperliquid's Hypurr NFTs Hit $76K Floor Price, But Hacker Steals 8 for $400K Profit
+- Hyperliquid's Stock Perps Top $4B, Overtaking BTC and ETH as Crypto Leverage Drains
+- Lazarus hackers use Hyperliquid to move $30 million
+- Lighter Attacker Routes Stolen Funds Through Hyperliquid to Buy Monero
+- Lookonchain Says Funds Stolen in Lighter Breach Were Moved to Hyperliquid to Buy XMR
+- Morning Minute: Binance's $6.4B Hack Overshadows Hyperliquid's Biggest Day
+- North Korean Cyber Threats Trigger $249 Million Outflow from Hyperliquid
+- North Korean Hackers Lose More Than $700,000 Trading on Hyperliquid
+- North Korean Hackers Test Hyperliquid's Security: What's at Stake?
+- OUSD stole Hyperliquid's homework — then hit Circle with it
+- Timeline: Jelly token goes sour after $6M exploit on Hyperliquid
+- Whales Deposit 18.3M USDC Into Hyperliquid to Buy $HYPE Amid DPRK Hackers' Threats
+- Hackers Claim Wagyu Crypto Platform Breach as Researchers Find Thousands of Monero Transaction Records
+- Wagyu Confirms Data Leak Exposing Monero Swap Records
+- Alleged wagyu heist case set to sizzle in higher court
+- Alleged $200k Wagyu theft: Trial date set

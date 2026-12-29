@@ -1,6 +1,7 @@
 package news
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -324,14 +325,33 @@ func TestThefts(t *testing.T) {
 		join(places, []string{" loses $200M in bridge hack", " loses over $200 million to hackers", " suffers $200M exploit", " confirms a $200 million hack", " hack drains $200M", " exploited for $200M"}),
 		join([]string{"Hackers drain ", "Thieves empty ", "$200M hack hits ", "$200M exploit rocks ", "Attack on "}, places, ends),
 		[]string{"PLACE hack claims $200M", "PLACE bridge compromised: $90M stolen", "PLACE's bridge emptied in overnight attack", "PLACE's bridge is being drained",
-			"$200M vanishes from PLACE's bridge", "$200M in Monero missing from PLACE's reserves", "PLACE bridge funds were stolen"})
+			"$200M vanishes from PLACE's bridge", "$200M in Monero missing from PLACE's reserves", "PLACE bridge funds were stolen",
+			"Hackers drain PLACE bridge, no XMR left", "North Korea-linked group steals $200M from PLACE", "Rogue validator steals $200M from PLACE",
+			"PLACE confirms $200M hack, says it did not affect other bridges", "PLACE hack reports confirmed: $200M stolen", "PLACE hack claims are true, team confirms $200M loss"})
 	none := slices.Concat(
 		join([]string{"Rival takes market share", "$500M in TVL drained", "Trader takes $2M profit", "Hacker withdraws stolen $20M", "Drift attacker moves $20M in stolen funds",
 			"No funds stolen", "Hackers drain $5M from wallets, move funds", "Whale withdraws $50M"}, []string{" from "}, places, ends),
 		join([]string{"PLACE user", "PLACE trader"}, []string{" loses $21M in hack", " drained of $21M", " hacked for $5M"}),
 		[]string{"Rival steals $700M from PLACE", "PLACE hack claims are baseless, team says", "PLACE hack claims spark record outflows", "PLACE hack reports are nonsense",
 			"PLACE hack scare: $256M leaves in a day", "No PLACE hack, team says", "PLACE confirms theft did not affect its bridge", "PLACE's hack-proof bridge draws praise",
-			"No funds missing from PLACE's bridge", "PLACE bridge receives stolen $20M", "PLACE bridge funds not stolen"})
+			"No funds missing from PLACE's bridge", "PLACE bridge receives stolen $20M", "PLACE bridge funds not stolen", "Nothing was stolen from PLACE, team says",
+			"Attackers drained $21M from PLACE wallet in private key hack", "USDC vanishes from PLACE bridge as traders head to Lighter", "PLACE is being drained of liquidity by rivals",
+			"PLACE robbed of its crown by Aster", "PLACE hack claim sends HYPE lower"})
+	real, err := os.ReadFile("testdata/thefts.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for l := range strings.Lines(string(real)) {
+		if title, ok := strings.CutPrefix(strings.TrimSpace(l), "+ "); ok {
+			thefts = append(thefts, title)
+		} else if title, ok = strings.CutPrefix(strings.TrimSpace(l), "- "); ok {
+			none = append(none, title)
+		}
+	}
+	// What a paper adds does not hide the theft.
+	for _, end := range []string{", raising security concerns", ": here's what we know so far", " as traders flee to Lighter", ", users' funds gone", " (updated)", "; validators unaffected"} {
+		thefts = append(thefts, "Hackers drain $200M from PLACE"+end, "PLACE loses $200M in bridge hack"+end)
+	}
 	for place, kind := range map[string]string{"Hyperliquid": hlTrouble, "Wagyu": wagyu} {
 		for _, l := range thefts {
 			title := strings.ReplaceAll(l, "PLACE", place)
