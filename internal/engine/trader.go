@@ -262,14 +262,24 @@ func (t *Trader) Decide(now int64, m *market.Market, lim strategy.Limits) {
 			w.Cloid = t.cloid(w.Slot)
 			out = append(out, change{core.Action{Place: w}, urgent + rankPlace})
 		case have.Busy:
+			continue
 		case have.Side != w.Side || w.Tif == core.Taker:
 			// The new one follows when this one is gone.
 			out = append(out, change{core.Action{Cancel: have.Cloid}, urgent + rankCancel})
+			continue
 		default:
-			if off, generous := t.off(have, w); off {
-				w.Cloid = have.Cloid
-				out = append(out, change{core.Action{Modify: w}, urgent + generous})
+			off, generous := t.off(have, w)
+			if !off {
+				continue
 			}
+			w.Cloid = have.Cloid
+			out = append(out, change{core.Action{Modify: w}, urgent + generous})
+		}
+		// Those that follow leave room for this one.
+		if o := find(resting, w.Slot); o != nil {
+			o.Next = w.Sz
+		} else {
+			resting = append(resting, *w)
 		}
 	}
 	for _, o := range open {
@@ -307,24 +317,30 @@ func (t *Trader) Hedge(now int64, m *market.Market) {
 
 // fit cuts a HXMR order to what the other orders on its side leave free: the exchange
 // refuses one that needs more than there is, and in a crash all the bids are filled that
-// rest, also those that were about to go. It reports whether enough is left to order.
+// rest, also those that were about to go. When the limit falls below what rests already, a
+// bid may still move and shrink, but not grow. It reports whether enough is left to order.
 func (t *Trader) fit(w *core.Order, open []core.Order, bal core.Balance) bool {
 	if w.Coin != core.HXMR {
 		return true
 	}
-	free := bal.HXMR
-	if w.Side == core.Buy {
-		free = math.Min(bal.USDC, t.Quotes.Free) / w.Px
-	}
+	own, others := 0.0, 0.0 // at the price of w
 	for _, o := range open {
-		if o.Coin != core.HXMR || o.Side != w.Side || o.Slot == w.Slot {
+		if o.Coin != core.HXMR || o.Side != w.Side {
 			continue
 		}
 		sz := math.Max(o.Sz, o.Next)
 		if o.Side == core.Buy {
 			sz *= o.Px / w.Px
 		}
-		free -= sz
+		if o.Slot == w.Slot {
+			own = sz
+		} else {
+			others += sz
+		}
+	}
+	free := bal.HXMR - others
+	if w.Side == core.Buy {
+		free = math.Min(bal.USDC/w.Px-others, math.Max(t.Quotes.Free/w.Px-others, own))
 	}
 	w.Sz = math.Min(w.Sz, t.grids.Spot.RoundSz(free))
 	return w.Sz*w.Px >= core.MinOrderUSD

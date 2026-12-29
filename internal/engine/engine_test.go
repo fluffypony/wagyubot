@@ -388,6 +388,11 @@ func TestOffersFitTheBalance(t *testing.T) {
 	if sz := bid(85); sz != 0 {
 		t.Fatalf("bids %v above the limit", sz)
 	}
+	bal.USDC = 200
+	open = append(open, core.Order{Slot: "b1", Coin: core.HXMR, Side: core.Buy, Px: 300, Sz: 0.2})
+	if sz := bid(85); sz != 0.2 {
+		t.Fatalf("a bid that rests above the limit may keep its size, and gets %v", sz)
+	}
 	open[0].Sz = 0.49
 	w = core.Order{Slot: "a0", Coin: core.HXMR, Side: core.Sell, Px: 355.9, Sz: 0.4215}
 	if tr.fit(&w, open, bal) {
@@ -423,6 +428,69 @@ func TestACrashStopsAtTheLimit(t *testing.T) {
 	// then rests with the whole new size.
 	if worst > 1.2 {
 		t.Fatalf("the bids bought %.2f times the limit", worst)
+	}
+}
+
+// The limit of the bids falls and rises again, as when the bot becomes careful, while Monero
+// moves. The bids follow it: they never pass it, and they never stay behind.
+func TestBidsFollowTheLimit(t *testing.T) {
+	for seed := range uint64(120) {
+		c := Controls{Budget: []float64{100, 1000, 25_000}[seed%3], Risk: []string{"calm", "steady", "bold"}[seed/3%3]}
+		tr := account("main", 1, c.Params())
+		w := newWorld(seed, tr)
+		w.run(1200, nil)
+		bids := func() (usd float64) {
+			for _, o := range tr.Venue.Open() {
+				if o.Side == core.Buy && o.Coin == core.HXMR {
+					usd += math.Max(o.Sz, o.Next) * o.Px
+				}
+			}
+			return usd
+		}
+		for round := range 40 {
+			lim := strategy.Limits{Shrink: []float64{0, 0.5, 0.2, 0.75}[w.r.IntN(4)]}
+			if lim.Shrink > 0 {
+				lim.Wider = 0.5
+			}
+			drift := w.r.NormFloat64() * 5e-4
+			for i := range 20 {
+				w.now += 1000
+				w.perp *= 1 + drift
+				mid := w.perp * (1 + w.prem/1e4)
+				w.e.Market.Apply(w.now, core.BookEvent{Coin: core.XMR, Book: w.book(w.perp, 1)})
+				w.e.Market.Apply(w.now, core.BookEvent{Coin: core.HXMR, Book: w.book(mid, 6)})
+				tr.Handle(w.now, w.e.Market, core.TickEvent{})
+				if i < 12 && w.r.IntN(10) == 0 { // somebody sells into the best bid
+					for _, o := range tr.Venue.Open() {
+						if o.Slot == "b0" {
+							w.id++
+							tr.Handle(w.now, w.e.Market, core.TradeEvent{Coin: core.HXMR, Time: w.now - 200, Side: core.Sell, Px: o.Px * (1 - 1e-4), Sz: 2 * o.Sz * w.r.Float64(), ID: w.id})
+							break
+						}
+					}
+				}
+				before := bids()
+				tr.Decide(w.now, w.e.Market, lim)
+				if after := bids(); after > 1.01*math.Max(before, tr.Quotes.Free) {
+					t.Fatalf("%+v, seed %d, round %d: %.2f dollars of bids where %.2f may be, and there were %.2f", c, seed, round, after, tr.Quotes.Free, before)
+				}
+			}
+			for _, o := range tr.Venue.Open() {
+				if o.Side != core.Buy || o.Coin != core.HXMR || o.Busy || o.Refused {
+					continue
+				}
+				want := find(tr.Quotes.Orders, o.Slot)
+				if want == nil {
+					t.Fatalf("%+v, seed %d, round %d: a bid rests that nobody wants: %+v", c, seed, round, o)
+				}
+				if away, _ := tr.off(&o, &core.Order{Slot: o.Slot, Side: o.Side, Px: want.Px, Sz: want.Sz}); away {
+					t.Fatalf("%+v, seed %d, round %d: %.5f at %.2f rests, and the bot wants %.5f at %.2f", c, seed, round, o.Sz, o.Px, want.Sz, want.Px)
+				}
+			}
+			if want := find(tr.Quotes.Orders, "b0"); want != nil && find(tr.Venue.Open(), "b0") == nil {
+				t.Fatalf("%+v, seed %d, round %d: no bid rests, and the bot wants %+v", c, seed, round, *want)
+			}
+		}
 	}
 }
 

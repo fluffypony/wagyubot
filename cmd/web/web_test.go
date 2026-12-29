@@ -23,9 +23,9 @@ var pinned = map[string]struct {
 	profit, fall float64
 	fills        int
 }{
-	"calm":   {30.83, 71.50, 68},
-	"steady": {51.84, 114.57, 69},
-	"bold":   {76.72, 172.51, 72},
+	"calm":   {30.94, 71.50, 67},
+	"steady": {51.96, 114.57, 68},
+	"bold":   {77.57, 172.50, 70},
 }
 
 func load(t testing.TB) *day {
