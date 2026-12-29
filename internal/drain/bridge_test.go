@@ -32,6 +32,7 @@ type bridged struct {
 	changed  error       // why the bot asks for no address after all
 	moved    []bool      // money left, or came in
 	blind    atomic.Bool // the ledger cannot be read
+	looks    atomic.Int64
 	// onStand runs while the orders come down.
 	onStand func()
 }
@@ -49,13 +50,14 @@ func (r *rig) exchange() *hl.Client {
 		next = http.DefaultTransport
 	}
 	c.HTTP = &http.Client{Timeout: c.HTTP.Timeout, Transport: transport(func(q *http.Request) (*http.Response, error) {
-		if r.blind.Load() {
-			body, _ := io.ReadAll(q.Body)
-			if strings.Contains(string(body), "userNonFundingLedgerUpdates") {
+		body, _ := io.ReadAll(q.Body)
+		if strings.Contains(string(body), "userNonFundingLedgerUpdates") {
+			r.looks.Add(1)
+			if r.blind.Load() {
 				return nil, errors.New("blind")
 			}
-			q.Body = io.NopCloser(bytes.NewReader(body))
 		}
+		q.Body = io.NopCloser(bytes.NewReader(body))
 		return next.RoundTrip(q)
 	})}
 	return c
@@ -575,10 +577,13 @@ func TestLostAnswer(t *testing.T) {
 		r.x.SetChaos(fakehl.Chaos{Break: 1})
 		_, err := r.s.Sign(s.ID, sig)
 		r.must(err)
-		r.state(sending)
+		// It looks into the ledger only after the send has failed.
+		r.until("a look into the ledger", func() bool { return r.looks.Load() > 0 })
 		r.x.SetChaos(fakehl.Chaos{})
 		r.ms.Add(ledgerFor.Milliseconds())
 		r.over()
+		// The last look of the standstill may have failed too. Then the follower looks.
+		r.after(ledgerEvery)
 		r.expect(r.newest(), unsent, "Hyperliquid shows no transfer", "keeps looking")
 		// The account is read again all the same.
 		if r.x.Actions["spotSend"] != 0 || !slices.Equal(r.moved, []bool{false}) {
