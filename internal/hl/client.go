@@ -39,8 +39,8 @@ func (c *Client) Now() time.Time {
 }
 
 // here is this computer's time. It looks at the clock only once and then counts what
-// passes, so it goes on evenly when somebody sets the clock. It stands still while the
-// computer sleeps, so Rebase looks again.
+// passes, so it goes on evenly when somebody sets the clock. On macOS and Linux it
+// stands still while the computer sleeps, so Rebase looks again.
 func (c *Client) here() time.Time {
 	began := *c.began.Load()
 	return began.Add(time.Since(began))

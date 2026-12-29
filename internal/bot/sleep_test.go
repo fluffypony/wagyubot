@@ -19,8 +19,10 @@ import (
 // line stands between the bot and the HTTP side of the exchange. The market data goes
 // on beside it.
 type line struct {
-	late atomic.Int64 // each request waits this long, ns
-	dead atomic.Bool  // no request gets an answer
+	late  atomic.Int64 // each request waits this long, ns
+	dead  atomic.Bool  // no request gets an answer
+	full  atomic.Bool  // the exchange says that it hears too much from us
+	asked atomic.Int64 // requests
 }
 
 func wire(t *testing.T, x *fakehl.Exchange) (*line, func(*Options)) {
@@ -36,6 +38,11 @@ func wire(t *testing.T, x *fakehl.Exchange) (*line, func(*Options)) {
 			return
 		}
 		time.Sleep(time.Duration(l.late.Load()))
+		l.asked.Add(1)
+		if l.full.Load() {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
 		x.Config.Handler.ServeHTTP(w, r)
 	}))
 	t.Cleanup(func() { s.CloseClientConnections(); s.Close() })
@@ -204,6 +211,22 @@ func TestSleepWithALateExchange(t *testing.T) {
 	if l := r.lines(); len(l) != 1 || !strings.Contains(l[0], "Hyperliquid shows none") {
 		t.Fatalf("%q", l)
 	}
+}
+
+// An exchange that hears too much from us must not hear more: the account has to be read
+// when the computer is awake again.
+func TestSleepWithARefusingExchange(t *testing.T) {
+	t.Parallel()
+	r, l := sleeper(t)
+	l.full.Store(true)
+	before := l.asked.Load()
+	r.sleep(6 * time.Second)
+	if n := l.asked.Load() - before; n < 3 || n > 15 {
+		t.Fatalf("%d requests in 6 seconds", n)
+	}
+	l.full.Store(false)
+	r.b.Woke()
+	r.until("quotes again", func(s *State) bool { return trading(s) && !s.Unsure && r.resting() == len(s.Orders) })
 }
 
 // Sleep comes while orders are on their way. They rest later than the hook began.
@@ -391,8 +414,7 @@ func TestAwakeInTheDark(t *testing.T) {
 	}
 }
 
-// The computer slept, and nobody had said so: the clock on the wall has moved on and the
-// other one has not.
+// The computer slept, and nobody had said so: the clock on the wall has moved on.
 func TestSleepWithoutAWord(t *testing.T) {
 	t.Parallel()
 	r, _ := sleeper(t)

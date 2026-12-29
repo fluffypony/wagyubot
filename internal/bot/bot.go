@@ -185,8 +185,7 @@ type Bot struct {
 	sleptAt   time.Time       // when the computer said that it will sleep
 	mayRest   bool            // it sleeps, and nobody confirmed that the orders are down
 	missed    *missed         // what they do until the bot has looked again
-	looked    time.Time       // the last look at the clock that stands still in sleep
-	wall      time.Time       // and at the one that does not
+	wall      time.Time       // the clock on the wall when the bot last looked
 }
 
 // caller is what we know about the agent that uses the bot.
@@ -300,8 +299,7 @@ func (b *Bot) Run(ctx context.Context) error {
 
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
-	b.looked = time.Now()
-	b.wall = b.looked.Round(0)
+	b.wall = time.Now().Round(0)
 	for {
 		select {
 		case <-ctx.Done():

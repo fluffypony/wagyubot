@@ -20,9 +20,9 @@ import (
 // shorter.
 var dozeMost = 2 * time.Minute
 
-// slipMost is how far this computer's two clocks may drift apart from one look to the
-// next before the bot takes it that the computer has slept.
-const slipMost = 5 * time.Second
+// gapMost is how far the clock on the wall may move between two looks of the bot, which
+// are a moment apart, before the bot takes it that the computer has slept.
+const gapMost = 10 * time.Second
 
 var (
 	errAwake = errors.New("the computer is awake again")
@@ -70,7 +70,9 @@ func (b *Bot) takeDown(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	var failed error // the last one, for the log
+	var failed error  // the last one, for the log
+	var ask time.Time // not before then: an exchange that refuses must not be flooded
+	wait := 250 * time.Millisecond
 	// Past half of the time, ask the exchange although an answer is still missing.
 	late := time.Now().Add(time.Hour)
 	if end, ok := ctx.Deadline(); ok {
@@ -97,9 +99,10 @@ func (b *Bot) takeDown(ctx context.Context) error {
 			if down {
 				return nil
 			}
-		case quiet || time.Now().After(late):
+		case time.Now().After(ask) && (quiet || time.Now().After(late)):
 			// The books are not enough: only the exchange knows what rests there.
 			n, err := wire.CancelAll(ctx)
+			ask, wait = time.Now().Add(wait), min(2*wait, 2*time.Second)
 			switch {
 			case errors.Is(err, live.ErrKey):
 				return errNoKey
@@ -154,9 +157,9 @@ func (b *Bot) slept(err error) {
 // mind looks after what the system does not say. It runs in the loop, all the time.
 func (b *Bot) mind() {
 	now := time.Now()
-	wall := now.Round(0) // Sub then counts the time asleep too, which it leaves out of now
-	slip := wall.Sub(b.wall) - now.Sub(b.looked)
-	b.wall, b.looked = wall, now
+	wall := now.Round(0) // or Sub would leave out the time asleep, as macOS and Linux do
+	gap := wall.Sub(b.wall)
+	b.wall = wall
 	full := b.opt.Full == nil || b.opt.Full()
 	switch {
 	case b.e.Asleep && full && now.Sub(b.sleptAt) > dozeMost:
@@ -167,12 +170,12 @@ func (b *Bot) mind() {
 		// without a word to us. What rests then would rest until the next time.
 		b.sleptAt, b.mayRest = now, false
 		b.power(true)
-	case slip > slipMost:
+	case gap > gapMost:
 		b.client.Rebase()
 		b.power(false)
 		if b.mem.Mode == Live {
 			b.missed = &missed{}
-			b.note(store.Notice, "bot", "trouble", "The clock of this computer has jumped by "+slip.Round(time.Second).String()+". It slept without a warning, or somebody has set the clock. The bot reads the account before it trades.")
+			b.note(store.Notice, "bot", "trouble", "The clock of this computer has jumped by "+gap.Round(time.Second).String()+". It slept without a warning, or somebody has set the clock. The bot reads the account before it trades.")
 		}
 	}
 }
