@@ -118,6 +118,9 @@ func (w world) write(path, text string) {
 	if err := os.WriteFile(path, []byte(text), 0o640); err != nil {
 		w.t.Fatal(err)
 	}
+	if err := os.Chmod(path, 0o640); err != nil { // whatever the umask is
+		w.t.Fatal(err)
+	}
 }
 
 func (w world) read(path string) string {
