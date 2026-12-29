@@ -37,9 +37,14 @@ const (
 	cancelled = "cancelled" // it ended before anything was signed
 )
 
-// seen is a summary only: the order waits for coins that Wagyu has seen, and no more are
-// to be sent.
-const seen = "seen"
+const (
+	// seen is a summary only: the order waits for coins that Wagyu has seen, and no more are
+	// to be sent.
+	seen = "seen"
+	// tooLate is a summary only: nothing more is to be sent for a deposit of Monero, and what
+	// may have been sent is still waited for.
+	tooLate = "too_late"
+)
 
 const (
 	// hideBefore is how long before the deadline the address goes away. A payment sent
@@ -50,6 +55,9 @@ const (
 	followEvery = 30 * time.Second
 	followLate  = 10 * time.Minute
 	followFor   = 7 * 24 * time.Hour
+	// Monero that was sent in time takes some minutes to show. So long after Wagyu's
+	// deadline a deposit is still waited for, when Wagyu does not say how it ended.
+	arriveFor = 15 * time.Minute
 	// A transfer whose answer was lost is looked for every ledgerEvery, and after that
 	// every followEvery for lostFollow: it can only have been late.
 	ledgerEvery = 3 * time.Second
@@ -160,7 +168,26 @@ func larger(a, b string) string {
 	return a
 }
 
-// unfinished says that no other order may be made yet.
+// open says that money may still come of an order. Of a deposit of Monero that is longer
+// than a person may send: until Wagyu says that it is completed, refunded, expired or
+// failed, and no longer than arriveFor after its deadline when Wagyu does not answer.
+func (r *record) open(now int64) bool {
+	if r.unfinished(now) {
+		return true
+	}
+	// Read says that there was an address to send to.
+	if r.Dir != wagyu.Deposit || r.Read == nil {
+		return false
+	}
+	switch r.State {
+	case awaitingDeposit, wrong, locked:
+		return now < r.Expires+arriveFor.Milliseconds()
+	}
+	return false
+}
+
+// unfinished says that the person may still send, or that Wagyu has the money and is not
+// done with it: no other order may be made yet.
 func (r *record) unfinished(now int64) bool {
 	if r.Dir == wagyu.Withdraw {
 		switch r.State {

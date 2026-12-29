@@ -28,6 +28,7 @@ const AT = {
     awaiting_deposit: "A deposit waits for your Monero.",
     processing: "Your Monero is on its way in.",
     seen: "Wagyu sees your Monero. Do not send again.",
+    too_late: "Too late to send for your Monero deposit. The bot waits for Wagyu to end it.",
     wrong: "Send no Monero for your deposit.",
   },
 };
@@ -72,12 +73,15 @@ export function monero(state, swaps) {
   $("take-monero").addEventListener("click", () => open("withdraw"));
   document.addEventListener("visibilitychange", () => flow && !document.hidden && refresh());
 
+  // Takes the address for Monero away, in the words that the bot itself then uses.
+  const gone = (o) => late(o, "Monero", "it", "send nothing. The bot can call for Monero again once this order has ended");
+
   // The time to send, or to sign, is over. The bot may not answer any more, so the page
   // takes an address away by itself.
   function ended(id) {
     const o = view.orders.find((x) => String(x.id) === id);
     if (o?.deposit) {
-      late(o, "Monero", "it");
+      gone(o);
       orders();
     }
     refresh();
@@ -118,7 +122,7 @@ export function monero(state, swaps) {
 
   function show(answer) {
     view = answer;
-    for (const o of view.orders) if (o.kind && o.deposit && o.deposit.left <= 0) late(o, "Monero", "it");
+    for (const o of view.orders) if (o.kind && o.deposit && o.deposit.left <= 0) gone(o);
     if (!parts) build();
     orders();
     const mine = view.orders.filter((o) => o.kind);

@@ -379,7 +379,7 @@ func (s *Service) Summary() *Summary {
 	m := &Summary{Rev: s.rev}
 	first := s.orders[len(s.orders)-1]
 	for _, r := range slices.Backward(s.orders) {
-		if r.unfinished(now) && !m.Open {
+		if r.open(now) && !m.Open {
 			first, m.Open = r, true
 		}
 		m.Needs = m.Needs || r.needs(now)
@@ -389,6 +389,8 @@ func (s *Service) Summary() *Summary {
 	// left the account for a withdrawal has its own line.
 	if first.State == awaitingDeposit && first.Paid && first.Dir != wagyu.Withdraw && (first.owed() == "" || first.late(now)) {
 		m.State = seen
+	} else if m.Open && first.State == awaitingDeposit && first.Dir == wagyu.Deposit && first.late(now) {
+		m.State = tooLate
 	}
 	return m
 }
@@ -628,12 +630,13 @@ func (s *Service) usual(ctx context.Context, swap wagyu.Swap) string {
 // createWithin is how long Wagyu gets to make an order.
 const createWithin = 20 * time.Second
 
-// Coming says that a deposit may still bring HXMR to the account.
+// Coming says that a deposit may still bring HXMR to the account, also when the time to
+// send for it is over.
 func (s *Service) Coming() bool {
 	now := s.o.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.ContainsFunc(s.orders, func(r *record) bool { return r.Dir == wagyu.Deposit && r.unfinished(now) && !r.goingBack() })
+	return slices.ContainsFunc(s.orders, func(r *record) bool { return r.Dir == wagyu.Deposit && r.open(now) && !r.goingBack() })
 }
 
 // Leaving says that a transfer was signed and the ledger has not yet settled whether the

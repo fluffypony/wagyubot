@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/fluffypony/wagyubot/internal/fakewagyu"
 	"github.com/fluffypony/wagyubot/internal/wagyu"
 )
 
@@ -162,5 +164,53 @@ func TestARefundOnAChainThatIsNotKnown(t *testing.T) {
 	}
 	if _, err := r.s.Refund(ctx, o.ID, r.mine); err == nil || len(r.w.Returns()) != 0 {
 		t.Error("an address was taken:", err, r.w.Returns())
+	}
+}
+
+// The address for Monero goes away 15 minutes before the deadline, and what was sent just
+// before that is still on its way: the deposit is open until Wagyu says how it ended.
+func TestMoneroCanStillArriveAfterTheAddressIsGone(t *testing.T) {
+	deposit := func() *rig {
+		r := newRig(t)
+		r.fund(0, 1000)
+		r.call = 1
+		_, err := r.s.In(ctx, back)
+		r.must(err)
+		r.after(45 * time.Minute)
+		return r
+	}
+	open := func(r *rig) bool { m := r.s.Summary(); return r.s.Coming() && m.Open }
+	r := deposit()
+	o := r.newest()
+	r.expect(o, awaitingDeposit, "Start again for a new address", "once this order has ended")
+	if o.Deposit != nil || r.s.View().Busy {
+		t.Fatal("the person may still send:", text(o))
+	}
+	if !open(r) || r.s.Summary().State != tooLate {
+		t.Fatalf("at minute 45: coming %v, %+v", r.s.Coming(), r.s.Summary())
+	}
+	r.see(kind(expired))
+	if open(r) {
+		t.Fatal("open after Wagyu said that it ran out of time")
+	}
+
+	// A Wagyu that does not answer holds nobody for ever.
+	r = deposit()
+	r.w.Fail(fakewagyu.Read, fakewagyu.Fault{Status: 503})
+	r.after(29 * time.Minute) // a minute before 15 past the deadline
+	if !open(r) {
+		t.Fatal("not open a minute before the end of the wait")
+	}
+	r.after(time.Minute)
+	if open(r) {
+		t.Fatal("still open 15 minutes after the deadline")
+	}
+
+	// One that only Wagyu's support can see may hold what was sent.
+	r = deposit()
+	r.w.Fail(fakewagyu.Read, fakewagyu.Fault{Status: 409, Code: "conflict", Message: "support only"})
+	r.after(followEvery)
+	if r.newest().State != locked || !open(r) {
+		t.Fatal(r.newest().State, r.s.Coming())
 	}
 }
