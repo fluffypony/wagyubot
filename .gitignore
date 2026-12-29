@@ -7,7 +7,11 @@
 
 # What Wrangler leaves behind
 /.wrangler/
-# What go build leaves in the root.
+
+# A tape for the lab, made as cmd/lab/archive.sql says
+/tape/
+
+# What go build leaves in the root
 /wagyubot
 /wagyubot.exe
 /lab
