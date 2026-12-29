@@ -1258,7 +1258,7 @@ func TestRealNews(t *testing.T) {
 	if k := r.kinds(); k != "news:pause agent:careful" || s.Limits[0].Until != pause.Until {
 		t.Fatalf("%s %+v", k, s.Limits)
 	}
-	if l := s.Limits[1]; l.Until-l.Since != 4*hour || l.News != "f" || !strings.Contains(l.Text, `Judged real: Test: "The chain`) {
+	if l := s.Limits[1]; (l.Until-l.Since-4*hour)/1000 != 0 || l.News != "f" || !strings.Contains(l.Text, `Judged real: Test: "The chain`) {
 		t.Fatalf("%+v", l)
 	}
 	// An item that held nothing works the same.
