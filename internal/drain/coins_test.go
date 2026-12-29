@@ -40,7 +40,7 @@ func TestACoinByItsAddress(t *testing.T) {
 		fakewagyu.Coin{Token: wagyu.Token{ChainID: wagyu.Solana, Address: solana, Symbol: "W", Name: "Wrapped", Decimals: 0}},
 	)
 	defer s.Close()
-	d := New(Options{Wagyu: s.Client(), Plain: plain})
+	d := &Service{o: Options{Wagyu: s.Client(), Plain: plain}}
 
 	c, err := d.Coin(ctx, wagyu.Ethereum, " 0x6982508145454CE325DDBE47A25D4EC3D2311933 ")
 	if err != nil || c.Symbol != "PEPE" || !c.Listed || c.Address != "0x6982508145454Ce325dDbE47a25d4ec3d2311933" || s.Count(fakewagyu.Tokens) != 0 {

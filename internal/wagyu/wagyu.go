@@ -219,7 +219,7 @@ var (
 
 // Valid says whether a new order is one that can be followed.
 func (c *Created) Valid() bool {
-	return orderID.MatchString(c.OrderID) && session.MatchString(c.Session) && c.DepositAddress != ""
+	return orderID.MatchString(c.OrderID) && session.MatchString(c.Session) && c.DepositAddress != "" && !c.Ends().IsZero()
 }
 
 // Tokens searches the coins that can be sent from a chain. Wagyu matches a symbol, a name
