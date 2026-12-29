@@ -1,0 +1,140 @@
+package awake
+
+import (
+	"bufio"
+	"context"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+	"github.com/godbus/dbus/v5/prop"
+)
+
+// logind stands in for the real one on a bus of the test's own.
+type logind struct{ locks chan *os.File }
+
+// Inhibit hands out one end of a pipe. The other reads its end when the lock is let go.
+func (l logind) Inhibit(what, who, why, mode string) (dbus.UnixFD, *dbus.Error) {
+	r, w, err := os.Pipe()
+	if err != nil || what != "sleep" || mode != "delay" {
+		return 0, dbus.MakeFailedError(os.ErrInvalid)
+	}
+	fd, err := syscall.Dup(int(w.Fd()))
+	_ = w.Close()
+	if err != nil {
+		return 0, dbus.MakeFailedError(err)
+	}
+	// The bus library sends a copy, so ours goes once that is on its way.
+	time.AfterFunc(200*time.Millisecond, func() { _ = syscall.Close(fd) })
+	l.locks <- r
+	return dbus.UnixFD(fd), nil
+}
+
+func released(lock *os.File, within time.Duration) bool {
+	_ = lock.SetReadDeadline(time.Now().Add(within))
+	_, err := lock.Read(make([]byte, 1))
+	return err == io.EOF
+}
+
+func bus(t *testing.T) {
+	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--print-address")
+	out, err := daemon.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := daemon.Start(); err != nil {
+		t.Skip("there is no dbus-daemon:", err)
+	}
+	t.Cleanup(func() { _ = daemon.Process.Kill(); _ = daemon.Wait() })
+	address, err := bufio.NewReader(out).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", strings.TrimSpace(address))
+}
+
+func TestWatch(t *testing.T) {
+	bus(t)
+	said := make(chan string, 10)
+	if _, err := Watch(func(context.Context) {}, func() {}); err == nil {
+		t.Fatal("there is no logind, but no error")
+	}
+
+	server, err := dbus.ConnectSystemBus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	fake := logind{make(chan *os.File, 10)}
+	const path, manager = "/org/freedesktop/login1", login + ".Manager"
+	if err := server.Export(fake, path, manager); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prop.Export(server, path, prop.Map{manager: {"InhibitDelayMaxUSec": {Value: uint64(3_000_000)}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.RequestName(login, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	finish := make(chan struct{})
+	stop, err := Watch(func(ctx context.Context) {
+		end, _ := ctx.Deadline()
+		if long := time.Until(end); long > 2700*time.Millisecond || long < 2*time.Second {
+			t.Error("the time to get ready:", long)
+		}
+		said <- "before"
+		<-finish
+	}, func() { said <- "after" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := func(want string) {
+		t.Helper()
+		select {
+		case got := <-said:
+			if got != want {
+				t.Fatal(got, "instead of", want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("waited in vain for", want)
+		}
+	}
+	sleeping := func(yes bool) {
+		t.Helper()
+		if err := server.Emit(path, manager+".PrepareForSleep", yes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lock := <-fake.locks
+	for range 3 { // one sleep after another
+		if released(lock, 300*time.Millisecond) {
+			t.Fatal("nothing delays sleep")
+		}
+		sleeping(true)
+		next("before")
+		if released(lock, 300*time.Millisecond) {
+			t.Fatal("it may sleep before the orders are down")
+		}
+		finish <- struct{}{}
+		if !released(lock, 2*time.Second) {
+			t.Fatal("the computer still waits for us")
+		}
+		sleeping(false)
+		next("after")
+		select {
+		case lock = <-fake.locks:
+		default:
+			t.Fatal("no new lock after waking")
+		}
+	}
+	stop()
+	if !released(lock, 2*time.Second) {
+		t.Fatal("the lock stays after the end")
+	}
+}

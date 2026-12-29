@@ -58,6 +58,7 @@ func TestMain(m *testing.M) {
 		readNews = func(ctx context.Context, _ news.Options) { <-ctx.Done() }
 		showAlert = func(string, string) error { return nil }
 		keepAwake = func() (func(), error) { return func() {}, nil }
+		watchSleep = func(func(context.Context), func()) (func(), error) { return func() {}, nil }
 		retry = 100 * time.Millisecond
 		main()
 		return

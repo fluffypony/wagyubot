@@ -32,11 +32,12 @@ import (
 
 // What a test replaces, so that it reaches no real exchange, news site or desktop.
 var (
-	tune      = func(*bot.Options) {}
-	readNews  = news.Run
-	showAlert = notify.Show
-	keepAwake = awake.Keep
-	wakeAgent = harness.Wake
+	tune       = func(*bot.Options) {}
+	readNews   = news.Run
+	showAlert  = notify.Show
+	keepAwake  = awake.Keep
+	watchSleep = awake.Watch
+	wakeAgent  = harness.Wake
 )
 
 func (c *cli) runCmd(*flag.FlagSet) func(context.Context, []string) error {
@@ -236,6 +237,7 @@ func (c *cli) trade(ctx context.Context, l net.Listener, fail func(error)) error
 		readNews(ctx, news.Options{Version: version, Level: func() string { return b.State().Controls.News }, Known: b.Store().Known, Out: b.React, Silent: b.Silent})
 	})
 	around.Go(func() { stayAwake(ctx, b) })
+	around.Go(func() { beforeSleep(ctx, b) })
 	slog.Info("WagyuBot started", "version", version, "page", "http://127.0.0.1:"+strconv.Itoa(c.port))
 	if term.IsTerminal(int(os.Stderr.Fd())) {
 		fmt.Fprintln(c.errs, "To open the dashboard, run wagyubot in another terminal. Ctrl+C takes the orders down and ends.")
@@ -286,6 +288,18 @@ func stayAwake(ctx context.Context, b *bot.Bot) {
 		case <-changed:
 		}
 	}
+}
+
+// beforeSleep takes the orders down whenever the computer is about to sleep, on paper
+// too, so that paper and real money stay comparable.
+func beforeSleep(ctx context.Context, b *bot.Bot) {
+	stop, err := watchSleep(b.Sleep, b.Woke)
+	if err != nil {
+		slog.Warn("cannot tell when the computer is about to sleep, so the orders stay where they are then", "err", err)
+		return
+	}
+	<-ctx.Done()
+	stop()
 }
 
 // wake starts one run of an agent without a person, and returns when it is over.

@@ -1,0 +1,12 @@
+//go:build !darwin && !linux && !windows
+
+package awake
+
+import (
+	"context"
+	"errors"
+)
+
+func watch(func(context.Context), func()) (func(), error) {
+	return nil, errors.New("this system does not tell when it sleeps")
+}
