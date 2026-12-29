@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -465,6 +466,83 @@ func TestASecondSleepBeforeTheAccountIsRead(t *testing.T) {
 	r.until("word about the fill", func(*State) bool { return len(r.lines()) == 5 })
 	if j := r.lines(); !strings.HasPrefix(j[0], "While the computer slept, orders of the bot were filled: it bought ") {
 		t.Fatalf("%q", j)
+	}
+}
+
+// The orders rested through a sleep, and the bot reads in the dark what they did. A second
+// sleep, before which they are down, does not change that nobody hedged it.
+func TestASecondSleepAfterAFillInTheDark(t *testing.T) {
+	t.Parallel()
+	r, l := sleeper(t)
+	l.dead.Store(true)
+	r.sleep(2 * time.Second)
+	r.filledInTheDark(l)
+	r.sleep(20 * time.Second)
+	r.b.Woke()
+	r.sleptThrough()
+}
+
+// As before, but no word of the first sleep came: the bot saw that it was dark, and its
+// orders did not come down.
+func TestASecondSleepAfterASilentOne(t *testing.T) {
+	defer func(d time.Duration) { downIn = d }(downIn)
+	downIn = time.Second
+	var full atomic.Bool
+	full.Store(true)
+	r, l := sleeper(t, func(o *Options) { o.Full = full.Load })
+	l.dead.Store(true)
+	full.Store(false)
+	r.until("orders that did not come down", func(*State) (so bool) {
+		r.must(r.b.do(ctx, func() error { so = r.b.missed != nil && r.b.missed.left; return nil }))
+		return so
+	})
+	r.filledInTheDark(l)
+	r.sleep(20 * time.Second)
+	full.Store(true)
+	r.b.Woke()
+	r.sleptThrough()
+}
+
+// The computer is awake again before the exchange has confirmed that the orders are down.
+func TestAwakeBeforeTheOrdersAreDown(t *testing.T) {
+	t.Parallel()
+	r, l := sleeper(t)
+	l.dead.Store(true)
+	back := make(chan struct{})
+	go func() { defer close(back); r.sleep(20 * time.Second) }()
+	r.until("the pause", func(*State) bool { return r.kinds() == "rule:pause" })
+	if !r.x.Hit(wallet, core.Buy) {
+		t.Fatal("no buy order rested")
+	}
+	r.b.Woke()
+	<-back
+	l.dead.Store(false)
+	r.sleptThrough()
+}
+
+// filledInTheDark fills an order that still rests, and returns when the bot, which knows
+// that the computer sleeps, has read that.
+func (r *rig) filledInTheDark(l *line) {
+	r.t.Helper()
+	if !r.x.Hit(wallet, core.Buy) {
+		r.t.Fatal("no buy order rested")
+	}
+	l.dead.Store(false)
+	r.until("the fill", func(*State) (seen bool) {
+		r.must(r.b.do(ctx, func() error { seen = r.b.missed != nil && r.b.missed.bought > 0 && r.b.acc.Sure(); return nil }))
+		return seen
+	})
+}
+
+// sleptThrough waits for word about fills, and checks that it puts them into the sleep.
+func (r *rig) sleptThrough() {
+	r.t.Helper()
+	const word = "While the computer slept, orders of the bot were filled: it bought "
+	r.until("word about the fill", func(*State) bool {
+		return slices.ContainsFunc(r.lines(), func(s string) bool { return strings.Contains(s, "orders of the bot were filled") })
+	})
+	if j := r.lines(); !slices.ContainsFunc(j, func(s string) bool { return strings.HasPrefix(s, word) }) {
+		r.t.Fatalf("%q", j)
 	}
 }
 

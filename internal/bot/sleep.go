@@ -115,6 +115,13 @@ func (b *Bot) Sleep(ctx context.Context) {
 		b.power(true)
 	}, func() bool { return b.e.Asleep })
 	if errors.Is(err, errStandEnded) {
+		// The computer is awake again, and nobody confirmed that the orders came down.
+		_ = b.do(ctx, func() error {
+			if b.missed != nil {
+				b.missed.down, b.missed.left = false, true
+			}
+			return nil
+		})
 		return
 	}
 	var sent, checked bool
@@ -222,7 +229,7 @@ func (b *Bot) slept(err error, was missed, awake, blind, sent, checked bool) {
 		b.note(store.Info, "bot", "start", "The computer goes to sleep, so the bot takes its orders down.")
 	case err != nil:
 		b.mayRest = true
-		b.rested()
+		b.stayed()
 		l := store.Notice
 		if errors.Is(err, errNoKey) {
 			l = store.Urgent
@@ -235,7 +242,7 @@ func (b *Bot) slept(err error, was missed, awake, blind, sent, checked bool) {
 		}
 		bare := b.bare()
 		// What a blind bot learns now, it may have missed in an earlier sleep.
-		m.down = m.down || !blind
+		m.down = m.down || !blind && !m.left
 		m.hedged = m.down && checked && bare == 0
 		bought, sold := m.bought-was.bought, m.sold-was.sold
 		filled := bought+sold > 0 && !blind
@@ -311,7 +318,14 @@ func (b *Bot) mind() {
 func (b *Bot) darken() {
 	ctx, stop := context.WithTimeout(b.ctx, downIn)
 	defer stop()
-	_ = b.takeDown(ctx, func() {}, func() bool { return b.e.Asleep })
+	if err := b.takeDown(ctx, func() {}, func() bool { return b.e.Asleep }); err != nil && !errors.Is(err, errStandEnded) {
+		_ = b.do(b.ctx, func() error {
+			if b.e.Asleep {
+				b.stayed()
+			}
+			return nil
+		})
+	}
 }
 
 // Woke ends the pause after a sleep. The bot reads the account again before it trades.
@@ -336,10 +350,11 @@ func (b *Bot) woke() {
 
 // missed is what orders did that came down for a sleep, or may have rested through it,
 // in HXMR. down says that none rested in any sleep that the journal has not told of, and
-// hedged that the hedge was then in place.
+// hedged that the hedge was then in place. left says that before one of these sleeps the
+// exchange did not confirm that they were down: then a later sleep cannot make down true.
 type missed struct {
-	bought, sold float64
-	down, hedged bool
+	bought, sold       float64
+	down, left, hedged bool
 }
 
 // rested says that orders of the live account may have rested while the computer slept.
@@ -351,6 +366,14 @@ func (b *Bot) rested() {
 		b.missed = &missed{}
 	}
 	b.missed.down = false
+}
+
+// stayed says that the exchange did not confirm that they were down before it slept.
+func (b *Bot) stayed() {
+	b.rested()
+	if b.missed != nil {
+		b.missed.left = true
+	}
 }
 
 func (m *missed) add(f core.Fill) {
