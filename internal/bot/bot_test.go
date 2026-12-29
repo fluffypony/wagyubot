@@ -1510,6 +1510,26 @@ func TestReactions(t *testing.T) {
 	}
 }
 
+// Holds that begin just after one minute and end just before the fifth after it cover
+// five minutes, and count as five.
+func TestEveryMinuteOfAHoldCounts(t *testing.T) {
+	t.Parallel()
+	r := run(t, exchange(t), t.TempDir())
+	r.must(r.b.do(ctx, func() error {
+		b := r.b
+		for _, who := range []string{engine.Agent, engine.News} {
+			used := map[string]*spell{engine.Agent: &b.mem.AgentTime, engine.News: &b.mem.NewsTime}[who]
+			*used = spell{}
+			h := b.hold(who, KindPause, b.now()+hour, "a test", "")
+			if n := used.used(b.now()); n != 1 {
+				t.Errorf("%s: a hold that has just begun counts %d minutes", who, n)
+			}
+			b.lift(h.From)
+		}
+		return nil
+	}))
+}
+
 func TestSpell(t *testing.T) {
 	var s spell
 	now := int64(5000 * minute)

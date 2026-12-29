@@ -251,6 +251,13 @@ func (b *Bot) hold(from, kind string, until int64, text, news string) engine.Hol
 	b.mem.HoldID++
 	h := engine.Hold{ID: b.mem.HoldID, From: from, Kind: kind, Text: text, News: news, Limits: kinds[kind], Since: b.now(), Until: until}
 	b.e.Holds = append(b.e.Holds, h)
+	// The minute in which it begins counts, however soon it ends.
+	switch from {
+	case engine.Agent:
+		b.mem.AgentTime.mark(h.Since)
+	case engine.News:
+		b.mem.NewsTime.mark(h.Since)
+	}
 	return h
 }
 
@@ -323,7 +330,8 @@ func (b *Bot) agentUse(now int64) AgentUse {
 }
 
 // spells counts the minutes that the agent and the news hold the bot back, and ends
-// that when it was too much.
+// that when it was too much. A minute counts when a hold was there in any part of it:
+// hold marks the one in which it begins, and this each one that it goes on into.
 func (b *Bot) spells(now int64) {
 	for _, x := range []struct {
 		who string
