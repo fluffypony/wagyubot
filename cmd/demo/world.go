@@ -259,7 +259,7 @@ func (w *world) live(ms, age int64) {
 		w.history = append(w.history, store.Point{Time: ms - age + int64(f*float64(age)), Mode: w.mode, Profit: p, Alone: alone,
 			XMR: xmrPrice, Premium: 34 + 8*math.Sin(f*23), Held: w.hxmr * xmrPrice})
 	}
-	w.note(ms-age*5/8, store.Info, "bot", "ladder", "Orders now stand 3.5 swings from the fair price. On paper that pays 71 bps of the budget a day.")
+	w.note(ms-age*5/8, store.Info, "bot", "ladder", "Orders now stand 3.5 swings from the fair price. On paper that has made +71 bps of the budget a day.")
 	w.note(ms-age/3, store.Info, "you", "setting", "Changed the reaction to news from guard to balanced.")
 	w.note(ms-age/5, store.Info, "news", "news", `Judged "Kraken pauses XMR deposits for a wallet upgrade": harmless. Routine, and announced the week before.`)
 	w.note(ms-age/9, store.Info, "agent", "note", "Daily report: a normal day. Profit came from the spread; fees took about a fifth of it. Nothing for you to decide.")
@@ -499,7 +499,7 @@ func (w *world) ladder() bot.Ladder {
 	fills := []int{402, 288, 171, 108, 62, 31, 9}
 	d := float64(time.Now().UnixMilli()-w.since) / float64(day)
 	for i, rung := range engine.Rungs {
-		r := bot.Rung{Edge: rung.Edge, Away: 10.5 + rung.Edge*7.1, Pays: pays[i], Days: d, Fills: int(float64(fills[i]) * d / 8)}
+		r := bot.Rung{Edge: rung.Edge, Away: 10.5 + rung.Edge*7.1, Pays: pays[i], Fills: int(float64(fills[i]) * d / 8)}
 		if w.scene == "resting" {
 			r.Pays = []float64{-44, -31, -22, -14, -8, -5, -2}[i]
 		}
@@ -537,7 +537,7 @@ func (w *world) describe(s *bot.State) (bot.Phase, string) {
 		}
 	}
 	if s.Ladder.Rest {
-		return bot.Resting, "Resting: at no distance does trading pay right now. It checks every hour. " + money
+		return bot.Resting, "Resting: at no distance does trading pay enough right now. It checks every hour. " + money
 	}
 	if len(s.Limits) > 0 {
 		return bot.Careful, s.Limits[0].Text

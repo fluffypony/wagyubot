@@ -13,39 +13,45 @@ import (
 // The user's account follows the rung that does best, one step at a time, and
 // stops quoting when no rung pays.
 
-// Rung is one distance and what it earned.
+// Rung is one distance and the record of what it earned.
 type Rung struct {
 	Edge   float64 `json:"edge"`   // swings
-	Prior  float64 `json:"prior"`  // bps of budget a day: 70% of the replay of 9 to 22 December 2026
-	Sum    float64 `json:"sum"`    // bps earned here, recent hours count most
+	Sum    float64 `json:"sum"`    // bps of budget earned here, recent days count most
 	Weight float64 `json:"weight"` // days behind Sum
 	Profit float64 `json:"profit"` // USD, at the last full hour
+	// Prior is what the rung earned a day before anybody ran the bot. It is in the table
+	// below, and in what 0.10.0 and older saved. Once no such record can be left, it
+	// need not be saved any more.
+	Prior float64 `json:"prior,omitempty"`
 }
 
-// Pay is the best estimate of what the rung earns, in bps of budget a day. Once the
-// rung has traded for proof days and lost, that loss is the estimate: the history from
-// before release must not keep the bot at a distance that has stopped paying.
-func (r Rung) Pay() float64 {
-	if r.Weight > proof && r.Sum < 0 {
-		return r.Sum / r.Weight
+// begin turns the prior into the first days of the record, where it fades like any
+// other day. It must not count for ever: the bot would trade on at a loss.
+func (r Rung) begin() Rung {
+	if r.Prior != 0 {
+		r.Sum, r.Weight, r.Prior = r.Sum+r.Prior*priorDays, r.Weight+priorDays, 0
 	}
-	return (r.Prior*priorDays + r.Sum) / (priorDays + r.Weight)
+	return r
 }
+
+// Pay is what the rung earns, in bps of budget a day.
+func (r Rung) Pay() float64 { return r.Sum / r.Weight }
 
 const (
-	// priorDays is how much the history before release counts.
+	// priorDays is how many days of trading the prior is worth.
 	priorDays = 3
-	// ladderHalf is the memory of the ladder in hours.
-	ladderHalf = 72
-	// better is how many bps a day a rung further out must promise before we move there.
+	// ladderHalf is the memory in hours. With less, the bot would rest and start again
+	// all the time. With more, a good month would hide for weeks that trading no longer pays.
+	ladderHalf = 5 * 24
+	// better is how many bps a day a rung further out must earn more before we move
+	// there, and how many any rung must earn before a resting bot starts again.
 	better = 4
-	// closer is the same for a rung further in, and only after proof days of trading
-	// here: paper orders near the price look a little better than real ones do.
+	// closer is the same for a rung further in: paper orders near the price look a
+	// little better than real ones do.
 	closer = 8
-	proof  = 2
 )
 
-// Rungs are the distances we try.
+// Rungs are the distances we try. The priors are 70% of the replay of 9 to 22 December 2026.
 var Rungs = []Rung{
 	{Edge: 1, Prior: 20}, {Edge: 2, Prior: 45}, {Edge: 3.5, Prior: 67}, {Edge: 5, Prior: 70}, {Edge: 7, Prior: 65}, {Edge: 10, Prior: 50}, {Edge: 14, Prior: 30},
 }
@@ -64,6 +70,7 @@ type Ladder struct {
 func NewLadder(p strategy.Params, open func(i int, p strategy.Params) *Trader) *Ladder {
 	l := &Ladder{Rungs: append([]Rung(nil), Rungs...)}
 	for i, r := range l.Rungs {
+		l.Rungs[i] = r.begin()
 		q := p
 		q.Edge = r.Edge
 		l.Traders = append(l.Traders, open(i, q))
@@ -85,8 +92,7 @@ func (l *Ladder) Recall(old Ladder) {
 		}
 	}
 	for i, r := range old.Rungs {
-		r.Prior = l.Rungs[i].Prior
-		l.Rungs[i] = r
+		l.Rungs[i] = r.begin()
 	}
 	l.At, l.Rest, l.Hour = old.At, old.Rest, old.Hour
 }
@@ -124,15 +130,14 @@ func (l *Ladder) Step(now int64, m *market.Market) bool {
 	switch gain := l.Rungs[best].Pay() - l.Rungs[at].Pay(); {
 	case best > at && gain > better:
 		l.At++
-	case best < at && gain > closer && l.Rungs[at].Weight > proof:
+	case best < at && gain > closer:
 		l.At--
 	}
-	// Start again only when a rung clearly pays, and has done so lately, so that we do
-	// not flap.
-	if r := l.Rungs[best]; l.Rest {
-		l.Rest = r.Pay() < better || r.Weight > proof && r.Sum < better*r.Weight
+	// Start again only when a rung clearly pays, so that we do not flap.
+	if pay := l.Rungs[best].Pay(); l.Rest {
+		l.Rest = pay < better
 	} else {
-		l.Rest = r.Pay() < 0
+		l.Rest = pay < 0
 	}
 	return at != l.At || rest != l.Rest
 }

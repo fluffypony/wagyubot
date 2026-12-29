@@ -161,7 +161,7 @@ func overview(b *strings.Builder, st *bot.State) {
 	l := st.Ladder
 	switch {
 	case l.Rest:
-		line(b, "Distance ladder: none of the distances pays now, so the bot rests.")
+		line(b, "Distance ladder: none of the distances pays enough now, so the bot rests.")
 	case l.At >= 0 && l.At < len(l.Rungs):
 		g := l.Rungs[l.At]
 		line(b, "Distance ladder: uses %.0f bps from the fair price (step %d of %d), about %.1f bps of the budget a day, from %d paper trades.", g.Away, l.At+1, len(l.Rungs), g.Pays, g.Fills)
@@ -247,10 +247,10 @@ func ladder(b *strings.Builder, st *bot.State) {
 		if i == st.Ladder.At && !st.Ladder.Rest {
 			used = "  <- in use"
 		}
-		line(b, "%.0f bps: %.1f bps of the budget a day, %d paper trades, %.1f days of data%s", r.Away, r.Pays, r.Fills, r.Days, used)
+		line(b, "%.0f bps: %.1f bps of the budget a day, %d paper trades%s", r.Away, r.Pays, r.Fills, used)
 	}
 	if st.Ladder.Rest {
-		line(b, "None of them pays now, so the bot rests. It checks every hour.")
+		line(b, "None of them pays enough now, so the bot rests. It checks every hour, and starts again when one makes 4 bps a day.")
 	}
 }
 

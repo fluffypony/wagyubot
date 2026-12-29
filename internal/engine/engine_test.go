@@ -3,6 +3,7 @@ package engine
 import (
 	"math"
 	"math/rand/v2"
+	"slices"
 	"testing"
 
 	"github.com/fluffypony/wagyubot/internal/core"
@@ -353,72 +354,129 @@ func TestLadder(t *testing.T) {
 	}
 }
 
-// A small loss at every distance must stop the bot too. The history from before release
-// once kept it trading while every rung lost up to 48 bps of the budget a day.
-func TestLadderRestsWhenNothingPaysLately(t *testing.T) {
-	for _, loss := range []float64{2, 10, 40} { // bps of the budget a day
-		w := newWorld(8)
-		w.run(1200, nil)
-		l := NewLadder(Steady, func(i int, p strategy.Params) *Trader { return account("rung", byte(10+i), p) })
-		w.now += 3_600_000
-		l.Step(w.now, w.e.Market)
-		hours := 0
-		for ; hours < 24*14 && !l.Rest; hours++ {
-			w.now += 3_600_000
-			for _, tr := range l.Traders {
-				tr.Ledger.Capture -= loss / 24 / 1e4 * Steady.Budget
-			}
-			l.Step(w.now, w.e.Market)
+// testLadder is a ladder whose rungs earn what a test says.
+type testLadder struct {
+	*Ladder
+	w *world
+}
+
+func newTestLadder() testLadder {
+	w := newWorld(8)
+	w.run(1200, nil)
+	l := testLadder{NewLadder(Steady, func(i int, p strategy.Params) *Trader { return account("rung", byte(10+i), p) }), w}
+	l.w.now += 3_600_000
+	l.Step(l.w.now, l.w.e.Market)
+	return l
+}
+
+// until lets rung i earn bps(i) of the budget a day, and says after how many days ok
+// first held, or -1 when it did not within limit days.
+func (l testLadder) until(limit float64, bps func(rung int) float64, ok func() bool) float64 {
+	for h := range int(limit * 24) {
+		l.w.now += 3_600_000
+		for i, tr := range l.Traders {
+			tr.Ledger.Capture += bps(i) / 24 / 1e4 * Steady.Budget
 		}
-		if !l.Rest || hours > 72 {
-			t.Fatalf("losing %v bps a day everywhere: rest %v after %d hours, %+v", loss, l.Rest, hours, l.Rungs)
+		if l.Step(l.w.now, l.w.e.Market); ok() {
+			return float64(h+1) / 24
 		}
+	}
+	return -1
+}
+
+func every(bps float64) func(int) float64 { return func(int) float64 { return bps } }
+
+func only(rung int, bps, others float64) func(int) float64 {
+	return func(i int) float64 {
+		if i == rung {
+			return bps
+		}
+		return others
 	}
 }
 
-// A distance that loses lately must not keep the bot because it paid before release,
-// while another distance pays now.
-func TestLadderLeavesADistanceThatLosesLately(t *testing.T) {
-	w := newWorld(8)
-	w.run(1200, nil)
-	l := NewLadder(Steady, func(i int, p strategy.Params) *Trader { return account("rung", byte(10+i), p) })
-	start := l.At
-	w.now += 3_600_000
-	l.Step(w.now, w.e.Market)
-	for range 24 * 6 {
-		w.now += 3_600_000
-		for i, tr := range l.Traders {
-			bps := 5.0 // a day, at the nearest distance only
-			if i != 0 {
-				bps = -20
-			}
-			tr.Ledger.Capture += bps / 24 / 1e4 * Steady.Budget
+// Every loss at all distances stops the bot in the end, a small one too. Up to 0.10.0 the
+// history from before release counted for ever, and the bot traded on while every rung
+// lost up to 48 bps of the budget a day.
+func TestLadderRestsWhenNothingPays(t *testing.T) {
+	for _, c := range []struct{ loss, days float64 }{{5, 14}, {10, 10}, {20, 7}, {50, 4}} {
+		l := newTestLadder()
+		if d := l.until(c.days, every(-c.loss), func() bool { return l.Rest }); d < 0 {
+			t.Errorf("%v bps a day are lost everywhere, and after %v days it still trades: %+v", c.loss, c.days, l.Rungs)
 		}
-		l.Step(w.now, w.e.Market)
 	}
-	if l.Rest || l.At >= start {
-		t.Fatalf("at rung %d of %d, rest %v: %+v", l.At, start, l.Rest, l.Rungs)
+	// A good month must not hide for long that it is over.
+	l := newTestLadder()
+	l.until(30, every(150), func() bool { return false })
+	if d := l.until(14, every(-30), func() bool { return l.Rest }); d < 0 {
+		t.Errorf("two weeks after a good month it still trades at a loss: %+v", l.Rungs)
 	}
-	// It starts again only once a rung has paid clearly, and lately.
-	for range 24 * 6 {
-		w.now += 3_600_000
-		for _, tr := range l.Traders {
-			tr.Ledger.Capture -= 30.0 / 24 / 1e4 * Steady.Budget
+}
+
+// A bot that rests looks at every distance, and is back days after one of them pays.
+func TestLadderStartsAgain(t *testing.T) {
+	for _, c := range []struct {
+		before float64
+		rung   int
+		bps    float64
+		days   float64
+	}{{-20, 1, 15, 9}, {-50, 2, 30, 9}, {-50, 6, 100, 4}} {
+		l := newTestLadder()
+		if d := l.until(30, every(c.before), func() bool { return l.Rest }); d < 0 {
+			t.Fatalf("does not rest: %+v", l.Rungs)
 		}
-		l.Step(w.now, w.e.Market)
-	}
-	if !l.Rest {
-		t.Fatalf("trades on although every rung loses: %+v", l.Rungs)
-	}
-	for range 24 * 2 {
-		w.now += 3_600_000
-		for _, tr := range l.Traders {
-			tr.Ledger.Capture += 1.0 / 24 / 1e4 * Steady.Budget
+		l.until(30, every(c.before), func() bool { return false })
+		if d := l.until(c.days, only(c.rung, c.bps, c.before), func() bool { return !l.Rest }); d < 0 {
+			t.Errorf("rung %d pays %v bps a day since %v days, and it still rests: %+v", c.rung, c.bps, c.days, l.Rungs)
 		}
-		l.Step(w.now, w.e.Market)
+		if d := l.until(2, only(c.rung, c.bps, c.before), func() bool { return l.At == c.rung }); d < 0 {
+			t.Errorf("trades at rung %d, but rung %d pays: %+v", l.At, c.rung, l.Rungs)
+		}
 	}
-	if !l.Rest {
-		t.Fatalf("starts again on 1 bps a day after a month of losses: %+v", l.Rungs)
+	// What is no clear profit does not start it.
+	l := newTestLadder()
+	l.until(30, every(-20), func() bool { return false })
+	if d := l.until(30, every(3), func() bool { return !l.Rest }); d >= 0 {
+		t.Errorf("starts again on 3 bps a day: %+v", l.Rungs)
+	}
+}
+
+// A distance that paid once, or before release, must not keep the bot when it loses and
+// another one pays.
+func TestLadderLeavesADistanceThatLoses(t *testing.T) {
+	l := newTestLadder()
+	if d := l.until(10, only(0, 15, -20), func() bool { return l.At == 0 }); d < 0 {
+		t.Errorf("at rung %d, but only rung 0 pays: %+v", l.At, l.Rungs)
+	}
+	l = newTestLadder()
+	if l.until(30, only(6, 300, -30), func() bool { return false }); l.At != 6 {
+		t.Fatalf("at rung %d, but rung 6 pays 300 bps a day", l.At)
+	}
+	if d := l.until(21, only(0, 15, -30), func() bool { return l.At == 0 && !l.Rest }); d < 0 {
+		t.Errorf("at rung %d, rest %v, three weeks after rung 0 took over: %+v", l.At, l.Rest, l.Rungs)
+	}
+}
+
+// What 0.10.0 saved goes on with the number that it showed: (prior*3 + sum) / (3 + weight).
+func TestLadderRecallsAnOlderRecord(t *testing.T) {
+	var old Ladder
+	for i, r := range Rungs {
+		old.Rungs = append(old.Rungs, Rung{Edge: r.Edge, Prior: r.Prior, Sum: float64(100 * i), Weight: 2})
+	}
+	old.At, old.Rest, old.Hour = 5, true, 42
+	l := newTestLadder()
+	l.Recall(old)
+	for i, r := range l.Rungs {
+		if want := (Rungs[i].Prior*3 + float64(100*i)) / 5; math.Abs(r.Pay()-want) > 1e-9 || r.Prior != 0 {
+			t.Errorf("rung %d: %+v pays %v, not %v", i, r, r.Pay(), want)
+		}
+	}
+	if l.At != 5 || !l.Rest || l.Hour != 42 {
+		t.Errorf("%+v", l.Ladder)
+	}
+	again := newTestLadder()
+	if again.Recall(*l.Ladder); !slices.Equal(again.Rungs, l.Rungs) {
+		t.Errorf("a second restart changes the record: %+v, %+v", again.Rungs, l.Rungs)
 	}
 }
 

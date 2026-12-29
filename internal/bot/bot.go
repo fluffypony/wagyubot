@@ -783,8 +783,8 @@ func (b *Bot) watch(now int64) {
 				b.note(store.Notice, "bot", "ladder", "At no distance does trading pay at the moment. The bot rests and keeps testing on paper.")
 			case !l.Rest && b.mem.Ladder.Rest:
 				b.note(store.Notice, "bot", "ladder", "Trading pays again, so the bot is back.")
-			default:
-				b.note(store.Info, "bot", "ladder", fmt.Sprintf("Orders now stand %g swings from the fair price. On paper that pays %.0f bps of the budget a day.", l.Edge(), l.Rungs[l.At].Pay()))
+			case !l.Rest:
+				b.note(store.Info, "bot", "ladder", fmt.Sprintf("Orders now stand %g swings from the fair price. On paper that has made %+.0f bps of the budget a day.", l.Edge(), l.Rungs[l.At].Pay()))
 			}
 		}
 		b.mem.Ladder = *l

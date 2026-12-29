@@ -186,15 +186,14 @@ type Limit struct {
 type Ladder struct {
 	Rungs []Rung `json:"rungs"`
 	At    int    `json:"at"`   // the one in use
-	Rest  bool   `json:"rest"` // none pays, so the bot waits
+	Rest  bool   `json:"rest"` // none pays enough, so the bot waits
 }
 
 // Rung is one paper account of the edge ladder.
 type Rung struct {
 	Edge  float64 `json:"edge"` // in swings
 	Away  float64 `json:"away"` // the same now, with the fees, in bps from the fair price
-	Pays  float64 `json:"pays"` // best estimate, bps of the budget a day
-	Days  float64 `json:"days"` // of trading behind the estimate, without the history from before release
+	Pays  float64 `json:"pays"` // bps of the budget a day, recent days count most
 	Fills int     `json:"fills"`
 }
 
@@ -353,7 +352,7 @@ func (b *Bot) ladder() Ladder {
 	out := Ladder{At: l.At, Rest: l.Rest}
 	fees := b.e.Main.Venue.Rates()
 	for i, r := range l.Rungs {
-		out.Rungs = append(out.Rungs, Rung{Edge: r.Edge, Away: strategy.Away(m, fees, r.Edge), Pays: r.Pay(), Days: r.Weight, Fills: l.Traders[i].Ledger.Fills})
+		out.Rungs = append(out.Rungs, Rung{Edge: r.Edge, Away: strategy.Away(m, fees, r.Edge), Pays: r.Pay(), Fills: l.Traders[i].Ledger.Fills})
 	}
 	return out
 }
@@ -398,7 +397,7 @@ func (b *Bot) describe(s *State) (Phase, string) {
 		}
 	}
 	if s.Ladder.Rest {
-		return Resting, "Resting: at no distance does trading pay right now. It checks every hour. " + money
+		return Resting, "Resting: at no distance does trading pay enough right now. It checks every hour. " + money
 	}
 	if len(s.Limits) > 0 {
 		return Careful, s.Limits[0].Text
