@@ -216,9 +216,16 @@ func TestRetellings(t *testing.T) {
 	if n := tell("Decrypt", "KuCoin announces Monero delisting"); n != 1 {
 		t.Errorf("another publisher: %d", n)
 	}
-	// However an exchange's leaving is told afterwards, it is the same story of this publisher.
-	if n := tell("CoinDesk", "Monero falls 12% as KuCoin sets Nov. 30 XMR delisting"); n != 0 {
+	// A publisher of the press may have more to say: the bot needs its own words, which may
+	// come long after it first wrote. An exchange says that it leaves once.
+	if n := tell("CoinDesk", "Monero falls 12% as KuCoin sets Nov. 30 XMR delisting"); n != 1 {
 		t.Errorf("follow-up: %d", n)
+	}
+	if n := tell("KuCoin", "KuCoin Will Delist Monero (XMR)"); n != 1 {
+		t.Errorf("the exchange: %d", n)
+	}
+	if n := tell("KuCoin", "KuCoin to remove Monero (XMR) on November 30"); n != 0 {
+		t.Errorf("the exchange again: %d", n)
 	}
 	if n := tell("CoinDesk", "Binance Will Delist XMR"); n != 1 {
 		t.Errorf("another exchange: %d", n)

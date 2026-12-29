@@ -54,8 +54,8 @@ const (
 	silence = 30 * time.Minute
 	// sameStory is how long a title stands for every other telling of it.
 	sameStory = 24 * time.Hour
-	// sameExit is how long a publisher's words about an exchange's delisting of Monero
-	// are one story: an exchange leaves once, and articles about it follow for weeks.
+	// sameExit is how long an exchange's own notices about its delisting of Monero are one
+	// story: it leaves once, whatever words it takes later.
 	sameExit = 14 * 24 * time.Hour
 )
 
@@ -401,16 +401,18 @@ var venue = re(`{top}`)
 type story struct {
 	publisher string
 	words     []string
-	venue     string // the exchange of a delisting, or ""
+	venue     string // the exchange whose own delisting it is, or ""
 	event     bool   // the rules found one in it
 	weight    int
 	until     time.Time
 }
 
 func storyOf(n store.News, now time.Time) story {
-	st := story{publisher: n.Publisher, words: wordsOf(n.Title), venue: n.Venue, event: n.Kind != "", weight: n.Weight, until: now.Add(sameStory)}
-	if st.venue != "" && n.Weight > bot.Noise {
-		st.until = now.Add(sameExit)
+	st := story{publisher: n.Publisher, words: wordsOf(n.Title), event: n.Kind != "", weight: n.Weight, until: now.Add(sameStory)}
+	// Only the exchange's: a paper that wrote early or took over the exchange's words
+	// must still be heard with its own, or it could confirm nothing.
+	if n.Tier == bot.Official && n.Venue != "" && n.Weight > bot.Noise {
+		st.venue, st.until = n.Venue, now.Add(sameExit)
 	}
 	return st
 }

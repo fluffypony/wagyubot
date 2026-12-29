@@ -515,6 +515,33 @@ func TestOldAndUndatedReports(t *testing.T) {
 	}
 }
 
+// A paper that wrote early, or first repeated the exchange's headline, still counts with
+// what it then writes itself.
+func TestAPaperKeepsItsSay(t *testing.T) {
+	const notice = "KuCoin Will Delist Monero (XMR) on 2027-01-15"
+	t.Run("repeats the notice", func(t *testing.T) {
+		c := newChain(t, "balanced")
+		held := c.held()
+		c.say("KuCoin", notice)
+		c.say("CoinGape", notice)
+		c.unmoved(held)
+		c.say("CoinGape", "KuCoin Delists Monero; What's The Reason?")
+		if h := c.holds(); h != bot.KindPause {
+			t.Fatal(h)
+		}
+	})
+	t.Run("wrote seven hours before", func(t *testing.T) {
+		c := newChain(t, "balanced")
+		c.say("CoinGape", "KuCoin delists Monero")
+		c.later(7 * time.Hour)
+		c.say("KuCoin", notice)
+		c.say("CoinGape", "KuCoin Will Remove XMR Next Month, Price Slides")
+		if h := c.holds(); h != bot.KindPause {
+			t.Fatal(h)
+		}
+	})
+}
+
 // Five events that moved Monero, with the headlines of publishers on the list and the
 // times at which they came out. When would the bot have acted?
 func TestFiveEvents(t *testing.T) {

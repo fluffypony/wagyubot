@@ -203,10 +203,11 @@ func (b *Bot) count(now int64, n *store.News) error {
 	r.Event = cmp.Or(confirmed, open, r.ID)
 
 	// A publisher that carries another's text tells what that one told, so the two are one
-	// witness. Who wrote the text first is its author. A rumour takes nothing from anybody.
+	// witness. The text is the party's own when it has it, and else whoever wrote it first is
+	// its author. A rumour takes nothing from anybody.
 	first := map[string]store.Report{}
 	for _, p := range append(slices.Clip(past), r) {
-		if f, ok := first[p.Words]; p.Tier != Rumour && (!ok || written(p) < written(f)) {
+		if f, ok := first[p.Words]; p.Tier != Rumour && (!ok || p.Tier < f.Tier || p.Tier == f.Tier && written(p) < written(f)) {
 			first[p.Words] = p
 		}
 	}

@@ -528,10 +528,11 @@ func TestCopiedText(t *testing.T) {
 		})
 	}
 
-	// A paper that first repeats the exchange has its own say afterwards.
+	// A paper that first repeats the exchange has its own say afterwards, also when its feed
+	// gives the time in whole seconds and so seems to be earlier.
 	d := newsDesk(t, "balanced")
 	now := d.b.now()
-	d.tell(delisted("k", "KuCoin", Official, now-3*minute, official), delisted("g", "CoinGape", Press, now-2*minute, official))
+	d.tell(delisted("k", "KuCoin", Official, now-3*minute, official), delisted("g", "CoinGape", Press, now-3*minute-500, official))
 	if k := d.held(); k != "" {
 		t.Fatal(k)
 	}
