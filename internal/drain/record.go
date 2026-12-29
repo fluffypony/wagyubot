@@ -1,6 +1,7 @@
 package drain
 
 import (
+	"regexp"
 	"strings"
 	"time"
 
@@ -36,6 +37,10 @@ const (
 	cancelled = "cancelled" // it ended before anything was signed
 )
 
+// seen is a summary only: the order waits for coins that Wagyu has seen, and no more are
+// to be sent.
+const seen = "seen"
+
 const (
 	// hideBefore is how long before the deadline the address goes away. A payment sent
 	// later could come after the deadline, and then only Wagyu's support can help.
@@ -49,6 +54,8 @@ const (
 	// every followEvery for lostFollow: it can only have been late.
 	ledgerEvery = 3 * time.Second
 	lostFollow  = time.Hour
+	// lifetime is how long Wagyu keeps an order open. A deadline further off is not believed.
+	lifetime = time.Hour
 )
 
 // record is what the bot writes down about an order.
@@ -73,7 +80,12 @@ type record struct {
 
 	Read    *wagyu.Order `json:"read,omitempty"`    // the newest read that agreed
 	Problem string       `json:"problem,omitempty"` // why it is refused or wrong, or Wagyu's words
-	Noted   string       `json:"noted,omitempty"`   // what the journal was last told
+	// Doubt is what a later read once said that was not as asked. The address is never
+	// shown again after that.
+	Doubt string `json:"doubt,omitempty"`
+	// Paid says that a read that agreed saw money for the order.
+	Paid  bool   `json:"paid,omitempty"`
+	Noted string `json:"noted,omitempty"` // what the journal was last told
 
 	// Of an order of the bridge. Swap.To is the live account, Swap.Amount the XMR or HXMR
 	// in atomic units, and Address the address to send to.
@@ -102,6 +114,13 @@ func (r *record) interval(now int64) time.Duration {
 	switch r.State {
 	case checking, awaitingDeposit, processing, actionRequired, paused, unknown:
 		return followEvery
+	case wrong:
+		// Only an order that was once as asked: then money may be on its way, and a later
+		// read that agrees says what became of it.
+		if r.Read == nil {
+			return 0
+		}
+		fallthrough
 	case expired, failed, locked:
 		if now-r.Since < followFor.Milliseconds() {
 			return followLate
@@ -131,6 +150,8 @@ func (r *record) unfinished(now int64) bool {
 		switch r.State {
 		case stilling, asking, checking, signing, sending, awaitingDeposit, processing, actionRequired, paused, unknown:
 			return true
+		case wrong:
+			return r.Left > 0 && r.interval(now) > 0
 		}
 		return false
 	}
@@ -140,14 +161,16 @@ func (r *record) unfinished(now int64) bool {
 	case checking:
 		return !r.late(now)
 	case awaitingDeposit:
-		return !r.late(now) || r.arrived() != "" || r.Read != nil && r.Read.DepositSeen
+		return !r.late(now) || r.Paid
+	case wrong:
+		return r.interval(now) > 0 && (!r.late(now) || r.Paid)
 	}
 	return false
 }
 
 // short is the notice that less than the amount has arrived.
 func (r *record) short() string {
-	if r.Read == nil || r.State != awaitingDeposit || r.Read.State.Notice == nil {
+	if r.State != awaitingDeposit || r.arrived() == "" || r.Read.State.Notice == nil {
 		return ""
 	}
 	if k := r.Read.State.Notice.Kind; k == "below_expected" || k == "below_minimum" {
@@ -157,29 +180,35 @@ func (r *record) short() string {
 }
 
 // owed is what is still to be sent to the address, in the smallest unit: all of it, or the
-// rest when too little arrived. "" says that nothing should be sent.
+// rest when too little arrived. It is never more than the person chose to sell, whatever
+// Wagyu says is missing. "" says that nothing should be sent.
 func (r *record) owed() string {
-	if r.Read == nil {
+	if r.Read == nil || r.Doubt != "" {
 		return ""
 	}
+	var owed string
 	switch {
 	case r.State == awaitingDeposit && r.arrived() == "" && !r.Read.DepositSeen:
-		return r.Swap.Amount
+		owed = r.Swap.Amount
 	case r.short() == "below_expected":
-		return remaining(r.Swap.Amount, r.arrived())
+		owed = remaining(r.Swap.Amount, r.arrived())
 	case r.short() == "below_minimum":
-		return remaining(r.Read.State.Notice.Minimum, r.arrived())
-	case r.State == paused && r.Read.State.Reason == "below_minimum" && r.Read.State.Minimum != "":
-		return remaining(r.Read.State.Minimum, r.arrived())
+		owed = remaining(r.Read.State.Notice.Minimum, r.arrived())
+	case r.State == paused && r.Read.State.Reason == "below_minimum":
+		owed = remaining(r.Read.State.Minimum, r.arrived())
 	}
-	return ""
+	if remaining(owed, r.Swap.Amount) != "" { // it is more
+		return ""
+	}
+	return owed
 }
 
 // differs says what about an order at Wagyu is not what was asked for, or "". The first
-// read decides whether a person is shown the address at all, and every later read has to
-// agree too.
-func (r *record) differs(o *wagyu.Order, first bool, now int64) string {
+// read that agrees decides whether a person is shown the address at all, and every later
+// read has to agree too.
+func (r *record) differs(o *wagyu.Order, now int64) string {
 	sameToken := func(token string) bool { return sameAddress(r.Swap.FromChain, token, r.Swap.FromToken) }
+	first := r.Read == nil                              // nothing has confirmed the address yet
 	funding := first || o.State.Kind == awaitingDeposit // the deposit can still be sent
 	switch {
 	case !strings.EqualFold(o.ToAddress, r.Swap.To):
@@ -190,15 +219,17 @@ func (r *record) differs(o *wagyu.Order, first bool, now int64) string {
 		return "the chain that the USDC goes to"
 	case !sameToken(o.FromToken) || !sameToken(o.DepositToken):
 		return "the coin"
-	case !strings.EqualFold(o.ToToken, r.Swap.ToToken):
+	case !strings.EqualFold(o.ToToken, r.Swap.ToToken) || o.ToDecimals != wagyu.USDCDecimals:
 		return "what arrives"
+	case o.Coinflip:
+		return "a bonus flip"
 	case o.Decimals != r.Coin.Decimals:
 		return "the decimals of the coin"
 	case o.FromAmount != "" && o.FromAmount != r.Swap.Amount:
 		return "the amount"
-	case funding && o.Arrived == "" && o.DepositAmount != r.Swap.Amount:
+	case o.DepositAmount != r.Swap.Amount && (funding || o.DepositAmount != ""):
 		return "the amount"
-	case o.DepositAddress != "" && o.DepositAddress != r.Address || funding && o.DepositAddress == "":
+	case o.DepositAddress == "" && funding || o.DepositAddress != "" && !sameAddress(r.Swap.FromChain, o.DepositAddress, r.Address):
 		return "the address to send to"
 	}
 	for _, p := range o.Payees {
@@ -212,9 +243,24 @@ func (r *record) differs(o *wagyu.Order, first bool, now int64) string {
 	return ""
 }
 
+// The name of a coin that Wagyu paid in instead goes into sentences, and into the journal
+// that the AI agent reads, so only a plain short symbol does.
+var plainSymbol = regexp.MustCompile(`^[A-Za-z0-9₮.]{1,12}$`)
+
 // take puts a read that agreed into the record.
 func (r *record) take(o *wagyu.Order, now int64) {
+	if d := o.Delivered; d != nil && !plainSymbol.MatchString(d.Symbol) {
+		d.Symbol = "another coin"
+	}
 	r.Read, r.Problem = o, ""
+	switch o.State.Kind {
+	case processing, actionRequired, paused:
+		r.Paid = true
+	}
+	r.Paid = r.Paid || o.DepositSeen || o.Arrived != ""
+	if o.DepositAddress != "" && r.Dir != wagyu.Withdraw {
+		r.Address = o.DepositAddress // what is shown is what was read back
+	}
 	// The earlier deadline counts, so that the address never stays too long.
 	if ends := o.Ends(); !ends.IsZero() && ends.UnixMilli() < r.Expires {
 		r.Expires = ends.UnixMilli()

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"math/big"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -148,10 +149,20 @@ func (s *Service) follow(ctx context.Context) {
 	}
 	s.mu.Unlock()
 	for _, id := range due {
-		s.work.Lock()
-		s.check(ctx, id)
-		s.work.Unlock()
+		s.attend(ctx, id)
 	}
+}
+
+// attend reads one order. The bot also trades, so a fault here must not end the program.
+func (s *Service) attend(ctx context.Context, id int64) {
+	s.work.Lock()
+	defer s.work.Unlock()
+	defer func() {
+		if fault := recover(); fault != nil {
+			slog.Error("following an order of the drain", "number", id, "fault", fault, "stack", string(debug.Stack()))
+		}
+	}()
+	s.check(ctx, id)
 }
 
 // get returns a copy of an order.
@@ -209,7 +220,7 @@ func (s *Service) check(ctx context.Context, id int64) {
 		r.enter(locked, now)
 	case errors.As(err, &e) && e.Status == 429:
 		s.mu.Lock()
-		s.quiet = now + max(e.Retry, followEvery).Milliseconds()
+		s.quiet = now + min(max(e.Retry, followEvery), followLate).Milliseconds()
 		s.mu.Unlock()
 		trouble = true
 	case err != nil:
@@ -219,10 +230,18 @@ func (s *Service) check(ctx context.Context, id int64) {
 		if r.Dir != "" {
 			differs = r.bridgeDiffers
 		}
-		if what := differs(o, r.State == checking, now); what != "" {
+		switch what := differs(o, now); {
+		case what != "":
+			if r.Read != nil {
+				r.Doubt = what
+			}
 			r.Problem = what
 			r.enter(wrong, now)
-		} else {
+		case r.Doubt != "" && o.State.Kind == awaitingDeposit:
+			// Nothing has happened since: there is still nothing to send it.
+			r.Problem = r.Doubt
+			r.enter(wrong, now)
+		default:
 			r.take(o, now)
 		}
 	}
@@ -341,6 +360,11 @@ func (s *Service) Summary() *Summary {
 		m.Needs = m.Needs || r.needs(now)
 	}
 	m.State, m.Since, m.Kind = first.State, first.Since, first.Dir
+	// The top of the page must not ask for coins that are on their way already. What
+	// left the account for a withdrawal has its own line.
+	if first.State == awaitingDeposit && first.Paid && first.Dir != wagyu.Withdraw && (first.owed() == "" || first.late(now)) {
+		m.State = seen
+	}
 	return m
 }
 
@@ -604,7 +628,8 @@ func (s *Service) Order(ctx context.Context, q Request) (View, error) {
 	case err != nil || !made.Valid() || !formed(e.swap.FromChain, made.DepositAddress):
 		r.enter(lost, now)
 	default:
-		r.OrderID, r.Session, r.Address, r.Expires = made.OrderID, made.Session, made.DepositAddress, made.Ends().UnixMilli()
+		r.OrderID, r.Session, r.Address = made.OrderID, made.Session, made.DepositAddress
+		r.Expires = min(made.Ends().UnixMilli(), now+lifetime.Milliseconds())
 		r.enter(checking, now)
 	}
 	s.keep(ctx, r)

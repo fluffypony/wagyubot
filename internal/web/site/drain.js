@@ -18,6 +18,8 @@ const AT = {
   processing: "A swap is under way.",
   action_required: "A swap needs you.",
   paused: "A swap is paused.",
+  seen: "Wagyu sees your deposit. Do not send again.",
+  wrong: "Do not send anything for your swap.",
 };
 
 // A coin that is not on the list has only the words of its maker.

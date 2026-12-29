@@ -139,7 +139,7 @@ func (r *record) shown(now int64, live string, trouble bool) Shown {
 			}
 			switch {
 			case owed == "":
-				say(title, text, "The bot keeps looking. Do not send again.")
+				support(title, text, "The bot keeps looking. Do not send again.")
 			case s.Deposit != nil:
 				say(title, text, "Send the rest, "+of(owed)+", to the same address before the deadline.")
 			default:
@@ -311,11 +311,19 @@ func (r *record) news(live string) (key, line string, urgent bool) {
 
 // needs says that a person has to do something now.
 func (r *record) needs(now int64) bool {
-	switch {
-	case r.State == actionRequired, r.State == signing, r.needsReview() && r.unfinished(now):
+	if r.needsReview() && r.unfinished(now) {
 		return true
-	case r.State == paused:
+	}
+	switch r.State {
+	case signing:
+		return true
+	case actionRequired:
+		return true
+	case paused:
 		return r.Read != nil && r.Read.State.Reason == "below_minimum"
+	case wrong, locked, expired, failed:
+		// Wagyu holds the coins, and only its support can say what becomes of them.
+		return r.Paid && r.interval(now) > 0
 	}
 	return r.short() != "" && r.owed() != "" && !r.late(now)
 }

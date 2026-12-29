@@ -137,6 +137,7 @@ type Order struct {
 
 	// Of an order of the bridge. A withdrawal is paid to ToAddress and Destination, and
 	// waits for HXMR at SendTo, which Wagyu gives under an older name of the token.
+	Status        string `json:"status,omitempty"` // says when a person at Wagyu has to look
 	Asset         string `json:"asset,omitempty"`
 	Direction     string `json:"direction,omitempty"`
 	Destination   string `json:"destination,omitempty"`
@@ -296,6 +297,10 @@ func (o *Order) readable() bool {
 	}
 	if r := o.Refund; r != nil {
 		words = append(words, r.ToAddress)
+	}
+	words = append(words, o.Status, o.Asset, o.Direction, o.Destination, o.SendTo, o.RefundAddress, o.TxID, o.TxOut)
+	if x := o.Settlement; x != nil && x.Output != nil {
+		amounts, decimals = append(amounts, x.Output.Amount), append(decimals, x.Output.Decimals)
 	}
 	return !slices.ContainsFunc(amounts, func(a string) bool { return a != "" && !atomic.MatchString(a) }) &&
 		!slices.ContainsFunc(words, func(w string) bool { return len(w) > maxWord }) &&

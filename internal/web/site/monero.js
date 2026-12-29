@@ -19,6 +19,7 @@ const AT = {
     signing: "A transfer waits for your signature.",
     sending: "The bot is looking for your transfer.",
     awaiting_deposit: "Monero is on its way out.",
+    wrong: "The Monero that you took out needs you.",
     processing: "Monero is on its way out.",
   },
   deposit: {
@@ -26,6 +27,8 @@ const AT = {
     checking: "A Monero deposit is being checked.",
     awaiting_deposit: "A deposit waits for your Monero.",
     processing: "Your Monero is on its way in.",
+    seen: "Wagyu sees your Monero. Do not send again.",
+    wrong: "Send no Monero for your deposit.",
   },
 };
 

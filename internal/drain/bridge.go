@@ -416,7 +416,7 @@ func (s *Service) readBack(ctx context.Context, op *withdrawal, r record) (o *wa
 		case errors.As(err, &e) && e.Status == 409:
 			return nil, locked, "Wagyu says: " + s.o.Plain(e.Message, 300)
 		case err == nil:
-			what := r.bridgeDiffers(o, true, s.o.Now())
+			what := r.bridgeDiffers(o, s.o.Now())
 			if what == "" && o.SendTo != "" {
 				what = s.badSendTo(r, o.SendTo)
 			}
@@ -489,7 +489,7 @@ func (s *Service) look(ctx context.Context, r record) {
 
 // left records that the HXMR has left the account. The caller holds work.
 func (s *Service) left(ctx context.Context, r record, at int64) {
-	r.Left, r.Problem, r.checked = at, "", 0
+	r.Left, r.Paid, r.Problem, r.checked = at, true, "", 0
 	r.enter(awaitingDeposit, s.o.Now())
 	// The books are told first, so that no order is placed on what the account held.
 	s.o.Moved(ctx, true)
@@ -610,7 +610,8 @@ func (s *Service) In(ctx context.Context, q InRequest) (View, error) {
 	case err != nil || !made.Valid() || !moneroAddress(made.DepositAddress):
 		r.enter(lost, now)
 	default:
-		r.OrderID, r.Session, r.Address, r.Expires = made.OrderID, made.Session, made.DepositAddress, made.Ends().UnixMilli()
+		r.OrderID, r.Session, r.Address = made.OrderID, made.Session, made.DepositAddress
+		r.Expires = min(made.Ends().UnixMilli(), now+lifetime.Milliseconds())
 		r.enter(checking, now)
 	}
 	s.keep(ctx, r)
@@ -632,7 +633,8 @@ func sentence(s string) string {
 }
 
 // bridgeDiffers says what about an order of the bridge is not what was asked for, or "".
-func (r *record) bridgeDiffers(o *wagyu.Order, first bool, now int64) string {
+func (r *record) bridgeDiffers(o *wagyu.Order, now int64) string {
+	first := r.Read == nil // nothing has confirmed the address yet
 	switch {
 	case o.Asset != wagyu.XMR:
 		return "the coin"
