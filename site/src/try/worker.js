@@ -121,7 +121,7 @@ async function live({ budget, risk }) {
     if ((slept || now - heard > 15_000) && ws.onclose) lost();
     if (++n % 80 === 0 && ws.readyState === WebSocket.OPEN) ws.send('{"method":"ping"}');
     const out = b.tick(now);
-    send("live", 0, out, { problem: out.problem, fair: out.fair, fills: out.fills });
+    send("live", 0, out, { problem: out.problem, fills: out.fills });
   }, 250);
 }
 

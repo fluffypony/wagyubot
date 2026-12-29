@@ -84,11 +84,7 @@ func main() {
 		},
 		"tick": func(a []js.Value) any {
 			now.tick(here(a[0]))
-			m, t := now.b.e.Market, now.b.e.Main
-			return hand(now.b, map[string]any{
-				"problem": m.Problem(), "fair": m.Fair(), "bid": m.Spot.Bid(), "ask": m.Spot.Ask(),
-				"budget": t.Params.Budget, "fills": now.b.fills,
-			})
+			return hand(now.b, map[string]any{"problem": now.b.e.Market.Problem(), "fills": now.b.fills})
 		},
 	}
 	o := js.Global().Get("Object").New()
