@@ -274,6 +274,7 @@ func stayAwake(ctx context.Context, b *bot.Bot) {
 			if err != nil {
 				slog.Warn("cannot keep the computer awake; set it to never sleep while the bot is live", "err", err)
 				failed = true
+				b.CannotStayAwake(true)
 				break
 			}
 			release = r
@@ -283,6 +284,7 @@ func stayAwake(ctx context.Context, b *bot.Bot) {
 				release = nil
 			}
 			failed = false
+			b.CannotStayAwake(false)
 		}
 		select {
 		case <-ctx.Done():
@@ -295,8 +297,9 @@ func stayAwake(ctx context.Context, b *bot.Bot) {
 // beforeSleep takes the orders down whenever the computer is about to sleep, on paper
 // too, so that paper and real money stay comparable.
 func beforeSleep(ctx context.Context, b *bot.Bot) {
-	stop, err := watchSleep(b.Sleep, b.Woke)
+	stop, err := watchSleep(b.Sleep, b.Woke, b.CannotHearSleep)
 	if err != nil {
+		b.CannotHearSleep(true)
 		slog.Warn("cannot tell when the computer is about to sleep, so the orders stay where they are then", "err", err)
 		return
 	}

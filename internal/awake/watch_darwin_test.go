@@ -52,7 +52,7 @@ func TestWatch(t *testing.T) {
 			t.Error("the time to get ready:", long)
 		}
 		said = append(said, "before")
-	}, func() { said = append(said, "after") })
+	}, func() { said = append(said, "after") }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

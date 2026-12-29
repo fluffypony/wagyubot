@@ -45,6 +45,9 @@ const withAgent = "WAGYUBOT_TEST_AGENT"
 // withNews makes it read two reports of one event, and one of another.
 const withNews = "WAGYUBOT_TEST_NEWS"
 
+// unwatched is set for a bot on a system that neither keeps awake nor says when it sleeps.
+const unwatched = "WAGYUBOT_TEST_UNWATCHED"
+
 // testNews is what that program reads, as the sources would hand it over.
 func testNews() []store.News {
 	at := time.Now().UnixMilli() - 60_000
@@ -84,8 +87,12 @@ func TestMain(m *testing.M) {
 		}
 		showAlert = func(string, string) error { return nil }
 		keepAwake = func() (func(), error) { return func() {}, nil }
-		watchSleep = func(func(context.Context), func()) (func(), error) { return func() {}, nil }
+		watchSleep = func(func(context.Context), func(), func(bool)) (func(), error) { return func() {}, nil }
 		fullyAwake = func() bool { return true }
+		if os.Getenv(unwatched) != "" { // the system does neither
+			keepAwake = func() (func(), error) { return func() {}, errors.New("no") }
+			watchSleep = func(func(context.Context), func(), func(bool)) (func(), error) { return func() {}, errors.New("no") }
+		}
 		retry = 100 * time.Millisecond
 		main()
 		return
@@ -296,6 +303,23 @@ func TestEndTakesLiveOrdersDown(t *testing.T) {
 			}
 		})
 	}
+}
+
+// What the system refuses reaches the person, not only the log.
+func TestTheComputerThatCannotBeWatched(t *testing.T) {
+	w := newWorld(t)
+	w.start(unwatched + "=1")
+	w.until("paper orders", trading)
+	w.goLive()
+	w.until("both needs", func(s *bot.State) bool {
+		n := 0
+		for _, x := range s.Needs {
+			if x.Kind == "sleep" {
+				n++
+			}
+		}
+		return n == 2
+	})
 }
 
 // Whoever read the output may go away. The program must not die of the broken pipe

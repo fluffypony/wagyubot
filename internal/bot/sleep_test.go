@@ -610,3 +610,35 @@ func TestSleepWithoutAWord(t *testing.T) {
 		t.Fatalf("%q", l)
 	}
 }
+
+// With real money a person must know that the computer may sleep with orders out: the
+// journal says it once, and it needs the person for as long as it is so.
+func TestSleepThatTheBotCannotPrevent(t *testing.T) {
+	t.Parallel()
+	r, _ := sleeper(t)
+	needs := func(s *State) (n int) {
+		for _, x := range s.Needs {
+			if x.Kind == "sleep" {
+				n++
+			}
+		}
+		return n
+	}
+	r.b.CannotStayAwake(true)
+	r.b.CannotHearSleep(true)
+	r.until("two needs", func(s *State) bool { return needs(s) == 2 })
+	time.Sleep(2500 * time.Millisecond)
+	if j := r.lines(); len(j) != 2 || !strings.Contains(j[0]+j[1], "never to sleep") {
+		t.Fatalf("%q", j)
+	}
+	r.b.CannotStayAwake(false)
+	r.b.CannotHearSleep(false)
+	r.until("no need", func(s *State) bool { return needs(s) == 0 })
+
+	// Paper money is not at risk.
+	r.b.CannotHearSleep(true)
+	r.must(r.b.Stop(ctx, false))
+	r.until("no orders", func(*State) bool { return r.resting() == 0 })
+	r.must(r.b.GoPaper(ctx, true))
+	r.until("no need on paper", func(s *State) bool { return s.Mode == Paper && needs(s) == 0 })
+}

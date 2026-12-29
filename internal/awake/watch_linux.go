@@ -19,7 +19,7 @@ const sleepIn = 5 * time.Second
 
 // watch listens to logind. A delay lock makes it wait for us before the computer
 // sleeps, for as long as the computer is set up to, and that is 5 seconds as a rule.
-func watch(before func(context.Context), after func()) (func(), error) {
+func watch(before func(context.Context), after func(), deaf func(bool)) (func(), error) {
 	conn, err := dbus.ConnectSystemBus()
 	if err != nil {
 		return nil, err
@@ -69,11 +69,13 @@ func watch(before func(context.Context), after func()) (func(), error) {
 				if held, err = lock(); err != nil {
 					slog.Warn("the next sleep will not wait for the bot", "err", err)
 				}
+				deaf(err != nil)
 				after()
 			}
 		}
 		if !stopped.Load() {
 			slog.Warn("the connection to the system is gone, so the bot no longer hears when the computer will sleep")
+			deaf(true)
 		}
 	}()
 	return func() { stopped.Store(true); _ = conn.Close() }, nil

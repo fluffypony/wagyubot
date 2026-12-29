@@ -117,7 +117,7 @@ func heard(msg uint32, before func(context.Context), after, allow func()) {
 	}
 }
 
-func watch(before func(context.Context), after func()) (func(), error) {
+func watch(before func(context.Context), after func(), _ func(bool)) (func(), error) {
 	if err := load(); err != nil {
 		return nil, err
 	}

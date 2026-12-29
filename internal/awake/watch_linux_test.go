@@ -65,7 +65,7 @@ func bus(t *testing.T) (end func()) {
 func TestWatch(t *testing.T) {
 	end := bus(t)
 	said := make(chan string, 10)
-	if _, err := Watch(func(context.Context) {}, func() {}); err == nil {
+	if _, err := Watch(func(context.Context) {}, func() {}, nil); err == nil {
 		t.Fatal("there is no logind, but no error")
 	}
 
@@ -94,7 +94,11 @@ func TestWatch(t *testing.T) {
 		}
 		said <- "before"
 		<-finish
-	}, func() { said <- "after" })
+	}, func() { said <- "after" }, func(yes bool) {
+		if yes {
+			t.Error("deaf while the bus is there")
+		}
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +151,8 @@ func TestWatch(t *testing.T) {
 
 	// When the bus is gone nobody tells the bot anything any more. The log says so, but
 	// not when the bot has ended it.
-	if _, err := Watch(func(context.Context) {}, func() {}); err != nil {
+	deaf := make(chan bool, 1)
+	if _, err := Watch(func(context.Context) {}, func() {}, func(yes bool) { deaf <- yes }); err != nil {
 		t.Fatal(err)
 	}
 	if len(log) != 0 {
@@ -161,6 +166,14 @@ func TestWatch(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("no word about the lost bus")
+	}
+	select {
+	case yes := <-deaf:
+		if !yes {
+			t.Fatal("it says that it hears")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the bot was not told")
 	}
 }
 

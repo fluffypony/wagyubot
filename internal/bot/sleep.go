@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/fluffypony/wagyubot/internal/core"
@@ -34,6 +35,49 @@ var (
 	errUnconfirmed = errors.New("it did not confirm in time that they are down")
 	errNoKey       = errors.New("it does not accept the bot's key, so nobody can take them down")
 )
+
+// lack is something that the system does not do for the bot.
+type lack struct {
+	so   atomic.Bool
+	told bool // the journal knows; for the loop
+}
+
+// CannotStayAwake says whether the system refuses to keep the computer awake.
+func (b *Bot) CannotStayAwake(so bool) { b.noHold.so.Store(so) }
+
+// CannotHearSleep says whether nobody tells the bot that the computer is about to sleep.
+func (b *Bot) CannotHearSleep(so bool) { b.deaf.so.Store(so) }
+
+const (
+	textNoHold = "The bot cannot keep this computer awake. Set the computer never to sleep while the bot trades with real money."
+	textDeaf   = "The bot cannot hear when this computer goes to sleep, so its orders would stay at Hyperliquid then. Set the computer never to sleep while the bot trades with real money."
+)
+
+// unwatched is what a person has to know about sleep, which matters with real money.
+func (b *Bot) unwatched() (out []string) {
+	if b.mem.Mode == Live && b.deaf.so.Load() {
+		out = append(out, textDeaf)
+	}
+	if b.mem.Mode == Live && b.noHold.so.Load() {
+		out = append(out, textNoHold)
+	}
+	return out
+}
+
+// warnSleep writes each of those into the journal once, for as long as it is so. It runs
+// in the loop.
+func (b *Bot) warnSleep() {
+	for _, l := range []struct {
+		lack *lack
+		text string
+	}{{&b.deaf, textDeaf}, {&b.noHold, textNoHold}} {
+		so := b.mem.Mode == Live && l.lack.so.Load()
+		if so && !l.lack.told {
+			b.note(store.Urgent, "bot", "trouble", l.text)
+		}
+		l.lack.told = so
+	}
+}
 
 // Sleep takes every order down before the computer sleeps. It returns when the
 // exchange has confirmed that none of the bot's rests there and the hedge is in place,

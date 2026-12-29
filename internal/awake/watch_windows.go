@@ -47,7 +47,7 @@ func heard(kind uintptr, before func(context.Context), after func()) {
 }
 
 // watch needs no window: Windows calls us on a thread of its own.
-func watch(before func(context.Context), after func()) (func(), error) {
+func watch(before func(context.Context), after func(), _ func(bool)) (func(), error) {
 	to := &subscription{callback: windows.NewCallback(func(_, kind, _ uintptr) uintptr {
 		heard(kind, before, after)
 		return 0

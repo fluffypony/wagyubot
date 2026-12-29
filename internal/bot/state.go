@@ -560,6 +560,9 @@ func (b *Bot) needs(now int64) []Need {
 	if err := b.unsaved(); err != nil {
 		out = append(out, Need{"disk", fmt.Sprintf("The bot cannot write to its disk (%v). Make some room. Until then it places no orders, and a restart would forget what has changed.", err)})
 	}
+	for _, text := range b.unwatched() {
+		out = append(out, Need{"sleep", text})
+	}
 	if text := b.keyEnds(now); text != "" {
 		out = append(out, Need{"key", text})
 	}

@@ -187,6 +187,8 @@ type Bot struct {
 	mayRest   bool      // it sleeps, and nobody confirmed that the orders are down
 	missed    *missed   // what they do until the bot has looked again
 	wall      time.Time // the clock on the wall when the bot last looked
+	noHold    lack      // the computer cannot be kept awake
+	deaf      lack      // the bot does not hear that the computer is about to sleep
 }
 
 // caller is what we know about the agent that uses the bot.
@@ -594,6 +596,7 @@ func (b *Bot) everySecond(now int64) {
 		}
 	}
 	b.back()
+	b.warnSleep()
 	b.recountLeft()
 	b.mem.Call.Coming = b.drain.Awaited()
 	b.e.Purse.Disk(now, b.unsaved())
