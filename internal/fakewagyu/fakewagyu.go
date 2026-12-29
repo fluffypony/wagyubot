@@ -70,6 +70,7 @@ type Server struct {
 	change func(*wagyu.Order) // what a new order says instead of what was asked
 	before func(string)       // runs at the start of a request
 	back   []string           // the refund addresses that were given
+	paused bool               // the bridge is switched off
 }
 
 // New starts a false Wagyu with a small catalogue.
@@ -82,6 +83,7 @@ func New(coins ...Coin) *Server {
 	mux.HandleFunc("GET /v2/swaps/route-stats", s.handle(Routes, func(*http.Request, []byte) (any, *Fault) { return map[string]any{"routes": s.routes}, nil }))
 	mux.HandleFunc("POST /v2/swaps", s.handle(Create, s.create))
 	mux.HandleFunc("GET /v2/swaps/{id}", s.handle(Read, s.read))
+	s.bridgeRoutes(mux)
 	mux.HandleFunc("PUT /v2/orders/{id}/refund-address", s.handle(Refund, s.refund))
 	s.srv = httptest.NewServer(mux)
 	s.URL = s.srv.URL
@@ -337,6 +339,9 @@ func (s *Server) read(r *http.Request, _ []byte) (any, *Fault) {
 	var all map[string]any
 	_ = json.Unmarshal(b, &all)
 	all["sessionId"], all["product"], all["errorMessage"] = o.session, "swap", nil
+	if o.Direction != "" {
+		all["product"] = "bridge"
+	}
 	return all, nil
 }
 

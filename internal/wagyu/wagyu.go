@@ -96,6 +96,8 @@ type Created struct {
 	Session        string `json:"sessionId"`
 	DepositAddress string `json:"depositAddress"`
 	ExpiresAt      string `json:"expiresAt"`
+	// SendTo is where the HXMR of a withdrawal goes. It may come a moment later.
+	SendTo string `json:"xmr1DepositAddress,omitempty"`
 }
 
 // Order is what Wagyu says about an order. The session is left out on purpose, so that it
@@ -140,6 +142,22 @@ type Order struct {
 	} `json:"refund,omitempty"`
 	Coinflip     bool `json:"coinflipRequested,omitempty"`
 	CoinflipLost bool `json:"coinflipLost,omitempty"`
+
+	// Of an order of the bridge. A withdrawal is paid to ToAddress and Destination, and
+	// waits for HXMR at SendTo, which Wagyu gives under an older name of the token.
+	Asset         string `json:"asset,omitempty"`
+	Direction     string `json:"direction,omitempty"`
+	Destination   string `json:"destination,omitempty"`
+	SendTo        string `json:"xmr1DepositAddress,omitempty"`
+	RefundAddress string `json:"refundAddress,omitempty"`
+	TxID          string `json:"txid,omitempty"`
+	TxOut         string `json:"txOut,omitempty"`
+	Settlement    *struct {
+		Output *struct {
+			Amount   string `json:"amountAtomic"`
+			Decimals int    `json:"decimals"`
+		} `json:"output"`
+	} `json:"bridgeSettlement,omitempty"`
 }
 
 // Ends is when the deposit must have arrived, or the zero time when the answer does not say.
@@ -219,7 +237,7 @@ var (
 
 // Valid says whether a new order is one that can be followed.
 func (c *Created) Valid() bool {
-	return orderID.MatchString(c.OrderID) && session.MatchString(c.Session) && c.DepositAddress != "" && !c.Ends().IsZero()
+	return orderID.MatchString(c.OrderID) && session.MatchString(c.Session) && !c.Ends().IsZero()
 }
 
 // Tokens searches the coins that can be sent from a chain. Wagyu matches a symbol, a name
@@ -266,11 +284,15 @@ func (c *Client) Create(ctx context.Context, s Swap) (*Created, error) {
 
 // Order reads an order with the session that owns it.
 func (c *Client) Order(ctx context.Context, id, owner string) (*Order, error) {
+	return c.order(ctx, "/v2/swaps/", id, owner)
+}
+
+func (c *Client) order(ctx context.Context, path, id, owner string) (*Order, error) {
 	if !orderID.MatchString(id) || !session.MatchString(owner) {
 		return nil, errors.New("this is no order of Wagyu")
 	}
 	var o Order
-	if err := c.call(ctx, http.MethodGet, "/v2/swaps/"+url.PathEscape(id), owner, nil, &o); err != nil {
+	if err := c.call(ctx, http.MethodGet, path+url.PathEscape(id), owner, nil, &o); err != nil {
 		return nil, err
 	}
 	if o.OrderID != id || o.State.Kind == "" {
