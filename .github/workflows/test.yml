@@ -60,8 +60,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      # Many tests watch the clock. This one compiles the program for six systems, so it
-      # runs by itself.
-      - run: go list ./... | grep -v /cmd/release | xargs go test
+      # Most of these tests wait for a bot that trades, so more of them run at once than
+      # there are processors. The tests of a release compile the program for six systems,
+      # so they run by themselves.
+      - run: go list ./... | grep -v /cmd/release | xargs go test -parallel 8 -timeout 20m
       # The long test of a release runs once; -short leaves it out.
       - run: go test ${{ runner.os != 'Linux' && '-short' || '' }} ./cmd/release
