@@ -108,6 +108,7 @@ circle.fill.asks { fill: var(--sell); }
 
 @media (max-width: 52rem) {
   .lists { grid-template-columns: minmax(0, 1fr); }
+  .rules, .log { height: 12rem; }
   .jump { flex: 1; }
 }
 
