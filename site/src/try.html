@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WagyuBot: watch it trade through a fall, in your browser</title>
-<meta name="description" content="WagyuBot's engine runs in this browser tab: a replay of 26 November 2026, the day with the largest fall of our backtest, and paper trading on live prices. Play money only.">
+<meta name="description" content="WagyuBot's engine runs in this browser tab: a replay of 26 November 2026, the day with the largest fall in our backtest, and paper trading on live prices. Play money only.">
 <link rel="canonical" href="https://wagyubot.com/try">
 <meta property="og:title" content="WagyuBot: watch it trade through a fall">
 <meta property="og:description" content="The bot's engine, running in your browser with play money.">
@@ -40,7 +40,7 @@
 <main id="main">
 <section class="intro wide">
   <h1>Watch it go through a fall.</h1>
-  <p class="lead">WagyuBot's engine, the same code as in the program, runs here in your browser. It trades 26 November 2026, the day with the largest fall of our replay, with play money. Nothing is installed and no order is sent.</p>
+  <p class="lead">This webpage runs the same trading algorithm as WagyuBot directly in your browser. It is simulating trading on 26 November 2026, the day with the biggest drop in our simulation. It is using play money, so no real orders were placed and no real money was at stake. There is also nothing being installed, or submitted anywhere.</p>
   <noscript><p class="note">This page needs JavaScript and WebAssembly.</p></noscript>
 </section>
 
@@ -121,14 +121,14 @@
 <section class="wide part" id="limits">
   <h2>What this does not tell you</h2>
   <div class="body">
-    <p class="big">A replay is not what would have happened. This one is likely too good.</p>
+    <p class="big">This simulation does not predict what would have happened, and likely overestimates the performance of the trading algorithm.</p>
     <ul class="plain">
-      <li>It is play money. Real orders, real money and real loss are different.</li>
-      <li>We have the trades of that day, not the order book. The book is drawn, with our order first at its price. Other people's orders would stand before ours, so the real result would be lower.</li>
-      <li>We chose the bot's settings knowing this data. Some trades are missing from it.</li>
-      <li>The day ended in profit because the price of HXMR came back. That need not happen. Had it stayed down, the bot would have lost on the HXMR that it held.</li>
-      <li>The bot starts on 25 November, and that day is not counted. The <a href="/#results">replay on the front page</a> starts earlier and never stops, so its numbers for 26 November differ.</li>
-      <li>A larger budget takes a larger share of the market, so this replay is even kinder to it.</li>
+      <li>This uses play money, so no real orders were placed and no real money was at stake.</li>
+      <li>We don't have the order book for this date, only the list of transactions, so the order book that you see here is drawn. In this simulation we assume that our orders are the first in the queue at their price level. Other orders would be ahead of ours in reality, reducing performance.</li>
+      <li>We picked the trading algorithm parameters using this data, and this data is incomplete.</li>
+      <li>The profit at the end of the day relies on the recovery of the HXMR price, which may not have happened. Had it not recovered, the algorithm would have lost money due to holding HXMR.</li>
+      <li>In this simulation the algorithm begins trading on 25 November, which is not included in these statistics. The <a href="/#results">simulation on the homepage</a> starts earlier and runs without a break, resulting in different statistics for 26 November.</li>
+      <li>With more money the algorithm will capture more of the market, making this simulation even more of an overestimate.</li>
     </ul>
   </div>
 </section>
@@ -136,8 +136,8 @@
 <section class="wide part" id="live">
   <h2>Now on live prices</h2>
   <div class="body">
-    <p class="big">The same engine can quote on the market as it is now, on paper, in this tab. It starts with the budget and risk that you chose above.</p>
-    <p class="note">This version does not see other exchanges, Wagyu's notices, the news, Wagyu's bridge or status page, or who controls Wagyu's reserve. The program does. A few minutes say little: the bot may not trade at all. A browser may stop a tab in the background, and then nothing runs.</p>
+    <p class="big">The same trading algorithm as WagyuBot can be run on paper against current market conditions in your browser. The simulation will use the budget and risk parameters specified above.</p>
+    <p class="note">Unlike WagyuBot, this simulation does not take into account other exchanges, notifications from Wagyu, news, the Wagyu bridge or status page, or who controls the Wagyu reserve. Also, the algorithm may not trade anything in a short time period. Finally, your browser may pause background tabs, preventing the algorithm from running.</p>
     <p class="live-buttons"><button type="button" class="go" id="live-start">Quote on live prices</button></p>
     <div id="live-view" hidden>
       <p class="status" id="live-status" role="status">&nbsp;</p>
