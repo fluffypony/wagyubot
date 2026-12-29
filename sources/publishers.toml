@@ -4,49 +4,50 @@
 # "rumour" for everyone else. A rumour is shown and is never a witness.
 #
 # Only an official publisher has "about": whom its texts speak of when they do not say.
-# A host that many publishers share needs the path that belongs to this one.
+# A host that many publishers share needs the path that belongs to this one. An official
+# publisher names the paths of its announcements: elsewhere on its site others may write.
 
 [binance]
 name = "Binance"
 voice = "official"
 about = "Binance"
-hosts = ["www.binance.com"]
+hosts = ["www.binance.com/bapi/composite/v1/public/cms", "www.binance.com/en/support/announcement"]
 
 [bybit]
 name = "Bybit"
 voice = "official"
 about = "Bybit"
-hosts = ["api.bybit.com", "announcements.bybit.com"]
+hosts = ["api.bybit.com/v5/announcements", "announcements.bybit.com/en-US/article"]
 
 [kucoin]
 name = "KuCoin"
 voice = "official"
 about = "KuCoin"
-hosts = ["api.kucoin.com", "www.kucoin.com"]
+hosts = ["api.kucoin.com/api/v3/announcements", "www.kucoin.com/announcement"]
 
 [htx]
 name = "HTX"
 voice = "official"
 about = "HTX"
-hosts = ["api.huobi.pro", "www.htx.com"]
+hosts = ["api.huobi.pro/v2/reference", "www.htx.com/-/x/support", "www.htx.com/support"]
 
 [bitfinex]
 name = "Bitfinex"
 voice = "official"
 about = "Bitfinex"
-hosts = ["api-pub.bitfinex.com", "www.bitfinex.com"]
+hosts = ["api-pub.bitfinex.com/v2/conf", "api-pub.bitfinex.com/v2/posts", "www.bitfinex.com/posts"]
 
 [kraken]
 name = "Kraken"
 voice = "official"
 about = "Kraken"
-hosts = ["api.kraken.com", "status.kraken.com"]
+hosts = ["api.kraken.com/0/public", "status.kraken.com/api", "status.kraken.com/incidents"]
 
 [monero]
 name = "Monero"
 voice = "official"
 about = "Monero"
-hosts = ["github.com/monero-project", "www.getmonero.org"]
+hosts = ["github.com/monero-project/monero/releases", "github.com/monero-project/monero/releases.atom", "www.getmonero.org"]
 
 [hyperliquid]
 name = "Hyperliquid"

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -207,6 +208,8 @@ func TestMistakes(t *testing.T) {
 		{"a shared host without a path", pubs("www.example.com", "t.me"), "many publishers share t.me"},
 		{"a path with a dot-dot", pubs("www.example.com", "github.com/a/../b"), "many publishers share"},
 		{"one host for two", two(change(second, "other.example.com", "www.example.com"), change(otherFile, "other.example.com", "www.example.com")), "one owner is one entry"},
+		{"the other's host without www", two(change(second, "other.example.com", "example.com"), change(otherFile, "other.example.com", "example.com")), "one owner is one entry"},
+		{"a page of the other's host", two(change(second, "other.example.com", "www.example.com/news"), change(otherFile, "other.example.com/feed", "www.example.com/news/feed")), "one owner is one entry"},
 		{"http", src("https:", "http:"), "url must be an https address"},
 		{"another host", src("www.example.com", "www.other.com"), "url must be an https address"},
 		{"a user in the address", src("www.example.com", "u:p@www.example.com"), "url must be an https address"},
@@ -226,6 +229,37 @@ func TestMistakes(t *testing.T) {
 	} {
 		if _, err := load(c.files); err == nil || !strings.HasPrefix(err.Error(), "sources/") || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
+// An exchange's voice is that of its announcements, not of every page on its site, and
+// the Monero project's is not that of whoever opens an issue there.
+func TestOfficialPages(t *testing.T) {
+	for publisher, address := range map[string]string{
+		"binance":  "https://www.binance.com/en/square/feed",
+		"bybit":    "https://announcements.bybit.com/en-US/community/feed",
+		"kucoin":   "https://www.kucoin.com/news/rss",
+		"htx":      "https://www.htx.com/news/feed",
+		"bitfinex": "https://www.bitfinex.com/pulse/feed",
+		"monero":   "https://github.com/monero-project/monero/issues.atom",
+	} {
+		folder := fstest.MapFS{}
+		names, err := fs.Glob(sources.Files, "*.toml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range names {
+			b, err := fs.ReadFile(sources.Files, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			folder[name] = &fstest.MapFile{Data: b}
+		}
+		p := sourceNamed(map[string]string{"binance": "Binance", "bybit": "Bybit", "kucoin": "KuCoin", "htx": "HTX", "bitfinex": "Bitfinex", "monero": "Monero blog"}[publisher])
+		folder["zz.toml"] = &fstest.MapFile{Data: []byte(fmt.Sprintf("publisher = %q\nname = %q\nevery = \"5m\"\nurl = %q\nformat = \"feed\"\n", publisher, p.publisher+" more", address))}
+		if _, err := load(folder); err == nil || !strings.Contains(err.Error(), "url must be") {
+			t.Errorf("%s: %v", address, err)
 		}
 	}
 }

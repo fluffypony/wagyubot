@@ -98,10 +98,14 @@ func load(folder fs.FS) ([]source, error) {
 			if at == "" && slices.Contains(shared, host) || strings.HasSuffix(h, "/") || at != "" && path.Clean("/"+at) != "/"+at {
 				return nil, wrong("many publishers share %s: write the path that belongs to this one, such as %s/name", host, host)
 			}
-			if other := claimed[h]; other != "" {
-				return nil, wrong("[%s] claims %s already: one owner is one entry", other, h)
+			// A site and a page of it are one owner's, with or without www.
+			mine := strings.TrimPrefix(h, "www.") + "/"
+			for theirs, other := range claimed {
+				if other != id && (strings.HasPrefix(mine, theirs) || strings.HasPrefix(theirs, mine)) {
+					return nil, wrong("[%s] claims %s already: one owner is one entry", other, h)
+				}
 			}
-			claimed[h] = id
+			claimed[mine] = id
 		}
 	}
 
