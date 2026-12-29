@@ -261,11 +261,16 @@ func judge(t *target, built []byte, version, commit string, out io.Writer) error
 	defer done()
 	site, listed, err := published(ctx, version, t.goos, t.goarch)
 	var old *release.NotListed
+	var away *release.Unreachable
+	var bad error // what is wrong with the release on the website
 	switch {
 	case errors.As(err, &old):
 		fmt.Fprintf(out, "Website:   not compared: it lists version %s, not %s.\n", old.Newest, version)
-	case err != nil:
+	case errors.As(err, &away):
 		fmt.Fprintf(out, "Website:   not compared: %v\n", err)
+	case err != nil:
+		bad = err
+		fmt.Fprintf(out, "Website:   its release is NOT IN ORDER: %v\n", err)
 	default:
 		fmt.Fprintf(out, "Website:   %s (from the signed list)\n", sum(site))
 	}
@@ -279,6 +284,9 @@ func judge(t *target, built []byte, version, commit string, out io.Writer) error
 			why = "The website's program is the one that the source gives; this file is another one. " + why
 		}
 		return fmt.Errorf("NOT IDENTICAL: the file is not what the source of v%s builds. %s", version, why)
+	}
+	if bad != nil {
+		return fmt.Errorf("the file is what the source of v%s builds, but the release on the website is NOT IN ORDER: %w. Do not install or upgrade from the website", version, bad)
 	}
 	if site != nil && !bytes.Equal(site, t.data) {
 		return fmt.Errorf("NOT IDENTICAL: the file is what the source of v%s builds, but the website lists another program for that version. Do not install from the website", version)

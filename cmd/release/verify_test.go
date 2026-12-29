@@ -121,9 +121,16 @@ func TestVerify(t *testing.T) {
 	out, err = verified(t, file)
 	says(t, out, err, true, "not compared: it lists version 2.0.0", "was not compared with the website")
 
-	website(t, nil, errors.New("cannot reach it"))
+	website(t, nil, &release.Unreachable{Err: errors.New("cannot reach it")})
 	out, err = verified(t, file)
-	says(t, out, err, true, "not compared: cannot reach it")
+	says(t, out, err, true, "not compared: cannot reach it", "was not compared with the website")
+
+	website(t, nil, errors.New("the list is not signed"))
+	out, err = verified(t, file)
+	says(t, out, err, false, "is what the source of v1.2.3 builds", "NOT IN ORDER: the list is not signed")
+	if strings.Contains(out, "Identical") {
+		t.Fatal(out)
+	}
 
 	website(t, []byte("another"), nil)
 	out, err = verified(t, file)

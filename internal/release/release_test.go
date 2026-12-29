@@ -297,8 +297,21 @@ func TestPublished(t *testing.T) {
 	if _, _, err := Published(ctx, "1.1.0", runtime.GOOS, runtime.GOARCH); !errors.As(err, &old) || old.Newest != "1.2.0" {
 		t.Fatal(err)
 	}
-	s.files["/releases/"+ArchiveName("1.2.0", runtime.GOOS, runtime.GOARCH)] = targz(t, map[string][]byte{"wagyubot": program("6.6.6")})
-	if _, _, err := Published(ctx, "1.2.0", runtime.GOOS, runtime.GOARCH); err == nil || !strings.Contains(err.Error(), "not the one") {
-		t.Fatal(err)
+	// A website that does not answer is one thing, a release that is not in order another.
+	fails := func(away bool, word string) {
+		t.Helper()
+		var e *Unreachable
+		if _, _, err := Published(ctx, "1.2.0", runtime.GOOS, runtime.GOARCH); err == nil || errors.As(err, &e) != away || !strings.Contains(err.Error(), word) {
+			t.Fatal(err)
+		}
 	}
+	archive := "/releases/" + ArchiveName("1.2.0", runtime.GOOS, runtime.GOARCH)
+	s.files[archive] = targz(t, map[string][]byte{"wagyubot": program("6.6.6")})
+	fails(false, "not the one")
+	delete(s.files, archive)
+	fails(true, "HTTP 404")
+	s.files["/releases/latest.json.sig"] = []byte("AAAA")
+	fails(false, "not signed")
+	site = "http://127.0.0.1:1"
+	fails(true, "cannot reach")
 }

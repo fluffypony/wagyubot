@@ -114,6 +114,13 @@ func Newer(a, b string) bool {
 	}) > 0
 }
 
+// Unreachable means that the website did not give a file. That says nothing about what
+// it has.
+type Unreachable struct{ Err error }
+
+func (e *Unreachable) Error() string { return e.Err.Error() }
+func (e *Unreachable) Unwrap() error { return e.Err }
+
 // get fetches a file of the site and refuses one that is larger than it may be.
 func get(ctx context.Context, path string, limit int64, to io.Writer) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, site+path, nil)
@@ -123,17 +130,19 @@ func get(ctx context.Context, path string, limit int64, to io.Writer) error {
 	req.Header.Set("User-Agent", "wagyubot (+https://wagyubot.com)")
 	res, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("cannot reach %s: %w. Check the connection", site, err)
+		return &Unreachable{fmt.Errorf("cannot reach %s: %w. Check the connection", site, err)}
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s answered with HTTP %d", site+path, res.StatusCode)
+		return &Unreachable{fmt.Errorf("%s answered with HTTP %d", site+path, res.StatusCode)}
 	}
-	n, err := io.Copy(to, io.LimitReader(res.Body, limit+1))
-	if err == nil && n > limit {
-		err = fmt.Errorf("%s is larger than %d bytes", site+path, limit)
+	switch n, err := io.Copy(to, io.LimitReader(res.Body, limit+1)); {
+	case err != nil:
+		return &Unreachable{fmt.Errorf("%s stopped halfway: %w", site+path, err)}
+	case n > limit:
+		return fmt.Errorf("%s is larger than %d bytes", site+path, limit)
 	}
-	return err
+	return nil
 }
 
 // latest reads the manifest and believes it only with a good signature.
@@ -264,7 +273,8 @@ func (e *NotListed) Error() string { return "the website lists only version " + 
 
 // Published is the program of a version for a platform as the website has it, checked
 // against the signed list, and the commit that the list names. It is for "release
-// verify".
+// verify". An error that is neither NotListed nor Unreachable means that what the website
+// has is not in order.
 func Published(ctx context.Context, version, goos, goarch string) (program []byte, commit string, err error) {
 	m, err := latest(ctx)
 	if err != nil {
