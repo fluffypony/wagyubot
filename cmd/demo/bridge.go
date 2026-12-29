@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,7 +41,7 @@ func (d *swaps) bridge(w *world, o *drain.Options) {
 		return h
 	}
 	o.Call = func() float64 {
-		if strings.HasPrefix(w.scene, "call") && w.mode == bot.Live {
+		if strings.HasPrefix(w.scene, "call") && w.mode == bot.Live && !d.Coming() {
 			return calledXMR
 		}
 		return 0
@@ -154,12 +155,22 @@ func (d *swaps) read(state string) error {
 	return err
 }
 
+// takingOut says that the newest order is a withdrawal whose HXMR has not left, so the
+// bot places nothing.
+func (w *world) takingOut() bool {
+	if w.swaps == nil {
+		return false
+	}
+	d := w.swaps.Summary()
+	return d != nil && d.Kind == wagyu.Withdraw && slices.Contains([]string{"stilling", "asking", "checking", "signing", "sending"}, d.State)
+}
+
 // theCalls is what the state says about calls in the demo.
 func (w *world) theCalls(ms int64, xmr, premium, usual float64) bot.Calls {
 	c := bot.Calls{Since: w.since, Missing: []string{}}
 	if strings.HasPrefix(w.scene, "call") {
 		c.Made, c.Followed, c.XMR, c.Earned, c.Arrival = 14, 11, 9.4, 22.17, 9.8
-		if w.controls.Calls && w.scene == "call" {
+		if w.controls.Calls && w.scene == "call" && (w.swaps == nil || !w.swaps.Coming()) {
 			c.Now = &bot.CallNow{Text: "HXMR trades far above Monero and the bot has little or none to sell.", XMR: calledXMR, USD: calledXMR * xmr,
 				Premium: math.Round(premium*10) / 10, Usual: math.Round(usual*10) / 10, Since: ms - 4*minute, Until: ms + 26*minute}
 		}

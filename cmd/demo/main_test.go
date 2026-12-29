@@ -212,3 +212,55 @@ func TestCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The page behind the dialog agrees with it: no orders while Monero is taken out, and no
+// card of a call while a deposit is open.
+func TestSceneOfMoneroAgreesWithItsDialog(t *testing.T) {
+	d := &demo{def: "good", every: time.Hour, dir: t.TempDir(), scenes: map[string]*world{}}
+	s := httptest.NewServer(d.handler(site))
+	defer s.Close()
+	defer func() {
+		for _, w := range d.scenes {
+			w.swaps.close()
+		}
+	}()
+	// open chooses a scene, as a browser does, and returns what reads its state.
+	open := func(scene string) (*http.Client, func() bot.State) {
+		jar, _ := cookiejar.New(nil)
+		c := &http.Client{Jar: jar, Timeout: 20 * time.Second}
+		get := func(path string, into any) {
+			r, err := c.Get(s.URL + path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Body.Close()
+			if into != nil {
+				if err := json.NewDecoder(r.Body).Decode(into); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		get("/?scene="+scene, nil)
+		get("/api/drain", nil)
+		return c, func() (out bot.State) {
+			get("/api/state", &out)
+			return out
+		}
+	}
+	_, state := open("outsign")
+	if s := state(); s.Phase != bot.Paused || len(s.Orders) != 0 || !strings.Contains(s.Headline, "take out Monero") {
+		t.Fatal(s.Phase, s.Headline, s.Orders)
+	}
+	c, state := open("call")
+	if state().Calls.Now == nil {
+		t.Fatal("no call to answer")
+	}
+	r, err := c.Post(s.URL+"/api/drain/in", "application/json", strings.NewReader(`{"amount":"1","address":"`+demoMonero+`"}`))
+	if err != nil || r.StatusCode != http.StatusOK {
+		t.Fatal(r.Status, err)
+	}
+	r.Body.Close()
+	if now := state().Calls.Now; now != nil {
+		t.Fatalf("%+v", now)
+	}
+}

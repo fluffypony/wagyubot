@@ -499,7 +499,12 @@ func (w *world) state(now time.Time) *bot.State {
 		s.Market.Bid, s.Market.Ask = s.Market.Bids[0][0], s.Market.Asks[0][0]
 	}
 
-	w.quotes(s, fair, budget)
+	if w.takingOut() {
+		s.Limits = append(s.Limits, bot.Limit{From: "rule", Kind: bot.KindPause, Since: ms,
+			Text: "You are taking out Monero. The bot places nothing until the HXMR has left, or you cancel."})
+	} else {
+		w.quotes(s, fair, budget)
+	}
 	s.Ladder = w.ladder()
 	if w.scene == "badday" { // live long enough to tell
 		s.Real = "Real orders got 61% of the fills that the simulation expected (37 orders)."
@@ -522,6 +527,9 @@ func (w *world) state(now time.Time) *bot.State {
 		}
 	}
 	s.Phase, s.Headline = w.describe(s)
+	if w.takingOut() {
+		s.Phase, s.Headline = bot.Paused, "No orders while you take out Monero. They come back when the HXMR has left, or when you cancel."
+	}
 	return s
 }
 

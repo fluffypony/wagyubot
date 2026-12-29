@@ -443,12 +443,16 @@ func (s *Service) View() View {
 	}
 	now := s.o.Now()
 	held := s.o.Holds()
+	var call float64 // asked outside the lock, as it may ask the drain back
+	if live {
+		call = s.o.Call()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v := View{Account: to, Live: live, Chains: chains, Coins: listed, Orders: []Shown{}, Down: s.down, Busy: s.creating}
 	if live {
 		v.HXMR = strconv.FormatFloat(math.Floor(held.HXMR*1e8+0.01)/1e8, 'f', -1, 64)
-		v.Call = s.o.Call()
+		v.Call = call
 	}
 	for _, r := range slices.Backward(s.orders) {
 		v.Orders = append(v.Orders, r.show(now, liveAccount, held.Worth, s.trouble[r.ID]))
