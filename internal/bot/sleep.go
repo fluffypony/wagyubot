@@ -23,8 +23,9 @@ import (
 var dozeMost = 2 * time.Minute
 
 // gapMost is how far the clock on the wall may move between two looks of the bot, which
-// are a moment apart, before the bot takes it that the computer has slept.
-const gapMost = 10 * time.Second
+// are a moment apart, before the bot takes it that the computer has slept. Tests make it
+// shorter.
+var gapMost = 10 * time.Second
 
 var (
 	// What the journal says when nobody confirmed that the orders are down. That is no

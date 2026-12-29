@@ -551,6 +551,25 @@ func TestAwakeInTheDarkTakesTheSwitchBack(t *testing.T) {
 	r.until("no switch", func(*State) bool { return at() == 0 && r.resting() == 0 })
 }
 
+// Going back to paper waits for the exchange and holds the bot meanwhile. That is no
+// sleep.
+func TestASlowWayBackToPaperIsNoSleep(t *testing.T) {
+	defer func(gap, down time.Duration) { gapMost, downIn = gap, down }(gapMost, downIn)
+	gapMost, downIn = 1500*time.Millisecond, 3*time.Second
+	r, l := sleeper(t)
+	r.must(r.b.Stop(ctx, false))
+	r.until("no orders", func(*State) bool { return r.resting() == 0 })
+	l.hang.Store("openOrders") // the orders cannot be seen to be down, so it stays live
+	if err := r.b.GoPaper(ctx, true); err == nil || !strings.Contains(err.Error(), "stays with real money") {
+		t.Fatal(err)
+	}
+	l.hang.Store("")
+	time.Sleep(1500 * time.Millisecond)
+	if j := r.lines(); len(j) != 0 {
+		t.Fatalf("%q", j)
+	}
+}
+
 // The computer slept, and nobody had said so: the clock on the wall has moved on.
 func TestSleepWithoutAWord(t *testing.T) {
 	t.Parallel()
