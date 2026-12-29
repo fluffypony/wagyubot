@@ -22,8 +22,15 @@ type Rung struct {
 	Profit float64 `json:"profit"` // USD, at the last full hour
 }
 
-// Pay is the best estimate of what the rung earns, in bps of budget a day.
-func (r Rung) Pay() float64 { return (r.Prior*priorDays + r.Sum) / (priorDays + r.Weight) }
+// Pay is the best estimate of what the rung earns, in bps of budget a day. Once the
+// rung has traded for proof days and lost, that loss is the estimate: the history from
+// before release must not keep the bot at a distance that has stopped paying.
+func (r Rung) Pay() float64 {
+	if r.Weight > proof && r.Sum < 0 {
+		return r.Sum / r.Weight
+	}
+	return (r.Prior*priorDays + r.Sum) / (priorDays + r.Weight)
+}
 
 const (
 	// priorDays is how much the history before release counts.
@@ -120,8 +127,13 @@ func (l *Ladder) Step(now int64, m *market.Market) bool {
 	case best < at && gain > closer && l.Rungs[at].Weight > proof:
 		l.At--
 	}
-	// Start again only when a rung clearly pays, so that we do not flap.
-	l.Rest = l.Rungs[best].Pay() < map[bool]float64{true: better, false: 0}[l.Rest]
+	// Start again only when a rung clearly pays, and has done so lately, so that we do
+	// not flap.
+	if r := l.Rungs[best]; l.Rest {
+		l.Rest = r.Pay() < better || r.Weight > proof && r.Sum < better*r.Weight
+	} else {
+		l.Rest = r.Pay() < 0
+	}
 	return at != l.At || rest != l.Rest
 }
 

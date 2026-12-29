@@ -352,6 +352,75 @@ func TestLadder(t *testing.T) {
 	}
 }
 
+// A small loss at every distance must stop the bot too. The history from before release
+// once kept it trading while every rung lost up to 48 bps of the budget a day.
+func TestLadderRestsWhenNothingPaysLately(t *testing.T) {
+	for _, loss := range []float64{2, 10, 40} { // bps of the budget a day
+		w := newWorld(8)
+		w.run(1200, nil)
+		l := NewLadder(Steady, func(i int, p strategy.Params) *Trader { return account("rung", byte(10+i), p) })
+		w.now += 3_600_000
+		l.Step(w.now, w.e.Market)
+		hours := 0
+		for ; hours < 24*14 && !l.Rest; hours++ {
+			w.now += 3_600_000
+			for _, tr := range l.Traders {
+				tr.Ledger.Capture -= loss / 24 / 1e4 * Steady.Budget
+			}
+			l.Step(w.now, w.e.Market)
+		}
+		if !l.Rest || hours > 72 {
+			t.Fatalf("losing %v bps a day everywhere: rest %v after %d hours, %+v", loss, l.Rest, hours, l.Rungs)
+		}
+	}
+}
+
+// A distance that loses lately must not keep the bot because it paid before release,
+// while another distance pays now.
+func TestLadderLeavesADistanceThatLosesLately(t *testing.T) {
+	w := newWorld(8)
+	w.run(1200, nil)
+	l := NewLadder(Steady, func(i int, p strategy.Params) *Trader { return account("rung", byte(10+i), p) })
+	start := l.At
+	w.now += 3_600_000
+	l.Step(w.now, w.e.Market)
+	for range 24 * 6 {
+		w.now += 3_600_000
+		for i, tr := range l.Traders {
+			bps := 5.0 // a day, at the nearest distance only
+			if i != 0 {
+				bps = -20
+			}
+			tr.Ledger.Capture += bps / 24 / 1e4 * Steady.Budget
+		}
+		l.Step(w.now, w.e.Market)
+	}
+	if l.Rest || l.At >= start {
+		t.Fatalf("at rung %d of %d, rest %v: %+v", l.At, start, l.Rest, l.Rungs)
+	}
+	// It starts again only once a rung has paid clearly, and lately.
+	for range 24 * 6 {
+		w.now += 3_600_000
+		for _, tr := range l.Traders {
+			tr.Ledger.Capture -= 30.0 / 24 / 1e4 * Steady.Budget
+		}
+		l.Step(w.now, w.e.Market)
+	}
+	if !l.Rest {
+		t.Fatalf("trades on although every rung loses: %+v", l.Rungs)
+	}
+	for range 24 * 2 {
+		w.now += 3_600_000
+		for _, tr := range l.Traders {
+			tr.Ledger.Capture += 1.0 / 24 / 1e4 * Steady.Budget
+		}
+		l.Step(w.now, w.e.Market)
+	}
+	if !l.Rest {
+		t.Fatalf("starts again on 1 bps a day after a month of losses: %+v", l.Rungs)
+	}
+}
+
 func TestScoreLooksBackOneDay(t *testing.T) {
 	const hour = 3_600_000
 	var s Score
