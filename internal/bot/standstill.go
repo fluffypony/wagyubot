@@ -153,7 +153,7 @@ func (b *Bot) mustSell(ctx context.Context) (why string) {
 }
 
 // moved has the live account read again, because money left or reached it outside
-// trading.
+// trading, or may have.
 func (b *Bot) moved(ctx context.Context, out bool) {
 	_ = b.do(ctx, func() error {
 		// A transfer that is seen long after it was given up on.
