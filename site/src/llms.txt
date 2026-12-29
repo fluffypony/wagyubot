@@ -2,7 +2,7 @@
 
 > WagyuBot is a free trading bot for HXMR, Wagyu's Monero token on Hyperliquid. It operates on the user's computer, captures the bid-ask spread, and hedges its inventory using the XMR perp. WagyuBot is monitored by AI agents via an MCP server and skill.
 
-The bot initially trades with paper money on real market data. Trading with real money requires human intervention, who provides the bot with a trade-only (i.e., non-withdrawal) key. Agents can monitor all activity, assess news events and pause the bot for a period of time, but cannot increase risk, trade or enable live trading.
+The bot initially trades with paper money on real market data. Trading with real money requires human intervention, who provides the bot with a trade-only (i.e., non-withdrawal) key. Agents can monitor all activity, assess news events and pause the bot for a period of time, but cannot increase risk, trade or enable live trading. The user can fund the bot with USDC or swap other coins, such as meme coins, into it through Wagyu. Only the user can start a swap, on the dashboard.
 
 HXMR represents a claim on Wagyu, which holds the Monero. Users may lose all of the funds provided to the bot.
 
@@ -11,6 +11,10 @@ HXMR represents a claim on Wagyu, which holds the Monero. Users may lose all of 
 - [Install it, for AI agents](https://wagyubot.com/install.md): the commands, how to check the result, and what an agent must not do
 - [Guide](https://wagyubot.com/guide): the first days, AI agents, real money, settings, alarms, commands, servers, files and how it decides
 - [Home page](https://wagyubot.com/): how it earns, a replay of 29 days, what real accounts earned, and what can go wrong
+- [Watch it in a browser](https://wagyubot.com/try): the bot replays 26 November 2026, the day when HXMR crashed
+- [Source code](https://github.com/fluffypony/wagyubot): BSD 3-clause
+- [Check it before you trust it](https://github.com/fluffypony/wagyubot/blob/main/CHECK.md): how an agent rebuilds the installed program from its source and reads what it does with keys and money
+- [Add a news source](https://github.com/fluffypony/wagyubot/blob/main/sources/README.md): one text file and a pull request
 
 ## Files
 

@@ -18,7 +18,7 @@ On Windows, in PowerShell:
 irm https://wagyubot.com/install.ps1 | iex
 ```
 
-The script downloads a single executable, verifies its SHA-256 hash, installs it into `~/.local/bin` (or `%LOCALAPPDATA%\Programs\wagyubot` on Windows), adds that folder to the user's PATH and then runs `wagyubot setup`, which launches the bot in the background and integrates it with any detected AI tools. This does not require `sudo` or admin privileges. You can inspect the script before running it.
+The script downloads a single executable, verifies its SHA-256 hash, installs it into `~/.local/bin` (or `%LOCALAPPDATA%\Programs\wagyubot` on Windows), adds that folder to the user's PATH and then runs `wagyubot setup`, which launches the bot in the background and integrates it with any detected AI tools. This does not require `sudo` or admin privileges. You can inspect the script before running it. The source code is at https://github.com/fluffypony/wagyubot.
 
 In Claude Code, setup also adds a rule to `~/.claude/settings.json` that allows the bot's eight tools without asking each time, so you can observe it, evaluate its news, and pause it for a period of time, but not begin real-money trading or increase its risk. You should inform your user about this settings rule, which they can remove if they prefer to be prompted for these actions. Future updates will respect a user's removal.
 
@@ -53,6 +53,7 @@ If your agent is not listed, register an MCP server in your configuration that i
 - WagyuBot will now be trading using play money, based on live market data.
 - `wagyubot` opens the dashboard.
 - In a new session they can ask you: "How is my WagyuBot doing?"
+- Before they put money in, you can check for them that the program is built from its public source and what that source does. The procedure is https://github.com/fluffypony/wagyubot/blob/main/CHECK.md.
 - If your user wants WagyuBot to be able to launch you in response to alerts or news stories that require your judgment, and for daily reports (which will consume their agent subscription or API usage), run `wagyubot agent claude` (replacing `claude` with `codex` or `opencode` as appropriate).
 
 ## What you must not do
