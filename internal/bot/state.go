@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/fluffypony/wagyubot/internal/core"
+	"github.com/fluffypony/wagyubot/internal/drain"
 	"github.com/fluffypony/wagyubot/internal/engine"
 	"github.com/fluffypony/wagyubot/internal/market"
 	"github.com/fluffypony/wagyubot/internal/risk"
@@ -49,6 +50,9 @@ type State struct {
 	Needs []Need `json:"needs"`
 	// Latest is the number of the newest journal entry, to ask for what comes after it.
 	Latest int64 `json:"latest"`
+	// Drain says that a person turns a coin into USDC, and how far that is. It is absent
+	// while there has been no such order.
+	Drain *drain.Summary `json:"drain,omitempty"`
 }
 
 // Silent is a news source that does not answer, and since when.
@@ -227,7 +231,7 @@ type AgentUse struct {
 
 // Need is something that only a person can do.
 type Need struct {
-	Kind string `json:"kind"` // clear, key, account, disk, upgrade or agent
+	Kind string `json:"kind"` // clear, key, account, disk, swap, upgrade or agent
 	Text string `json:"text"`
 }
 
@@ -318,6 +322,7 @@ func (b *Bot) build(now int64) *State {
 	s.Agent = b.agentUse(now)
 	s.Forecasts = b.forecasts()
 	s.Silent = append([]Silent{}, b.silent...)
+	s.Drain = b.drain.Summary()
 	s.Needs = b.needs(now)
 	if b.mem.Mode == Live && now-b.mem.LiveAt < day {
 		s.Full = b.mem.LiveAt + day
@@ -482,6 +487,9 @@ func (b *Bot) needs(now int64) []Need {
 	}
 	if text := b.keyEnds(now); text != "" {
 		out = append(out, Need{"key", text})
+	}
+	if d := b.drain.Summary(); d != nil && d.Needs {
+		out = append(out, Need{"swap", "A swap at Wagyu needs you. Open it on this dashboard."})
 	}
 	if b.newer != "" {
 		out = append(out, Need{"upgrade", fmt.Sprintf("Version %s is out. Run: wagyubot upgrade", b.newer)})

@@ -39,6 +39,9 @@ type Check struct {
 	Notes  []string `json:"notes"`
 	// Key is the name of the key that the bot already has for this account, or "".
 	Key string `json:"key"`
+	// Short says that the account has too little USDC, or was never used: the drain can
+	// put some there.
+	Short bool `json:"short,omitempty"`
 }
 
 // keyFile is the bot's own key, in a file that only the user can read.
@@ -89,6 +92,7 @@ func (b *Bot) CheckAccount(ctx context.Context, addr string) (*Check, error) {
 	if err := b.started(ctx); err != nil {
 		return nil, err
 	}
+	b.drain.Choose(addr) // a proof of another account ends here
 	c := &Check{Address: addr, Blocks: []string{}, Notes: []string{}}
 	block := func(s string, v ...any) { c.Blocks = append(c.Blocks, fmt.Sprintf(s, v...)) }
 	role, _, err := b.client.Role(ctx, addr)
@@ -97,6 +101,7 @@ func (b *Bot) CheckAccount(ctx context.Context, addr string) (*Check, error) {
 	}
 	switch role {
 	case "missing":
+		c.Short = true
 		block("Hyperliquid has never seen this address. Deposit USDC to it first.")
 		return c, nil
 	case "agent":
@@ -146,9 +151,11 @@ func (b *Bot) CheckAccount(ctx context.Context, addr string) (*Check, error) {
 	// The hedge is a short perp, and only USDC counts as its margin. With less than half
 	// of what the HXMR is worth, the bot could not hedge it, or would have to sell at once.
 	if need := c.HXMRUSD / 2; c.HXMRUSD > core.MinOrderUSD && bal.USDC < need {
+		c.Short = true
 		block("The account holds %.2f HXMR but only %.0f USDC, too little to hedge it. Add USDC until there are at least %.0f, or move some of the HXMR.", c.HXMR, math.Max(bal.USDC, 0), math.Ceil(need))
 	}
 	if total := bal.USDC + c.HXMRUSD; total < engine.MinBudget {
+		c.Short = true
 		block("The account holds %.2f dollars. The bot needs at least %d, because an order at Hyperliquid must be worth 10.", total, engine.MinBudget)
 	}
 	if c.Mode == "portfolioMargin" {

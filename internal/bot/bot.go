@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/fluffypony/wagyubot/internal/core"
+	"github.com/fluffypony/wagyubot/internal/drain"
 	"github.com/fluffypony/wagyubot/internal/engine"
 	"github.com/fluffypony/wagyubot/internal/feed"
 	"github.com/fluffypony/wagyubot/internal/hl"
@@ -28,6 +29,7 @@ import (
 	"github.com/fluffypony/wagyubot/internal/risk"
 	"github.com/fluffypony/wagyubot/internal/store"
 	"github.com/fluffypony/wagyubot/internal/strategy"
+	"github.com/fluffypony/wagyubot/internal/wagyu"
 )
 
 // Modes.
@@ -67,6 +69,8 @@ type Options struct {
 	// Newest returns the version to upgrade to, or "" if this one is the newest. It may
 	// be nil.
 	Newest func(ctx context.Context) (string, error)
+	// Wagyu is where the drain swaps coins. The default is the real thing.
+	Wagyu *wagyu.Client
 }
 
 // Harness is a program that runs an AI agent, such as Claude Code.
@@ -125,6 +129,7 @@ type Bot struct {
 	opt    Options
 	store  *store.Store
 	client *hl.Client
+	drain  *drain.Service
 
 	in    chan feed.Raw
 	cmds  chan func()
@@ -193,6 +198,9 @@ func New(opt Options) (*Bot, error) {
 	if opt.Feeds == nil {
 		opt.Feeds = realFeeds
 	}
+	if opt.Wagyu == nil {
+		opt.Wagyu = wagyu.New()
+	}
 	db, err := store.Open(filepath.Join(opt.Dir, "wagyubot.db"))
 	if err != nil {
 		return nil, err
@@ -213,6 +221,11 @@ func New(opt Options) (*Bot, error) {
 	}
 	b.state.Store(&State{Version: opt.Version, Time: now, Mode: b.mem.Mode, Since: b.mem.Since, Controls: b.mem.Controls, Phase: Starting, Unsure: b.mem.Mode == Live,
 		Headline: "Connecting to Hyperliquid.", Orders: []Quote{}, Limits: []Limit{}, Needs: []Need{}, Silent: []Silent{}, Forecasts: b.forecasts(), Agent: AgentUse{HeldMax: maxHeld, Wakes: b.mem.Harness, Can: []Harness{}}})
+	if b.drain, err = drain.New(drain.Options{Wagyu: opt.Wagyu, Store: db, Plain: Plain, Now: b.now,
+		Live: b.liveAccount, Note: b.drainNote, Changed: b.drainChanged}); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return b, nil
 }
 
@@ -258,6 +271,9 @@ func (b *Bot) Run(ctx context.Context) error {
 	}
 	b.assemble()
 	loop, stop := context.WithCancel(ctx)
+	// What follows the drain's orders writes them down, so it ends before the file closes.
+	var following sync.WaitGroup
+	defer following.Wait()
 	defer stop()
 	b.ctx = loop
 	close(b.ready)
@@ -273,6 +289,7 @@ func (b *Bot) Run(ctx context.Context) error {
 	}
 	go b.look(loop, lookEvery)
 	go b.prices(loop, b.store.LastPrice())
+	following.Go(func() { b.drain.Run(loop) })
 
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()

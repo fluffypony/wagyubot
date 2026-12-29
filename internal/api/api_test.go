@@ -30,7 +30,7 @@ import (
 
 var ctx = context.Background()
 
-func start(t *testing.T) (dir string, port int) {
+func start(t *testing.T, options ...func(*bot.Options)) (dir string, port int) {
 	t.Helper()
 	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	x := fakehl.New(1)
@@ -42,9 +42,13 @@ func start(t *testing.T) (dir string, port int) {
 		}
 	}()
 	dir = t.TempDir()
-	b, err := bot.New(bot.Options{Version: "test", Dir: dir, API: x.URL, WS: x.WS(), Feeds: func(ctx context.Context, b *bot.Bot, user string) {
+	o := bot.Options{Version: "test", Dir: dir, API: x.URL, WS: x.WS(), Feeds: func(ctx context.Context, b *bot.Bot, user string) {
 		go feed.Hyperliquid(ctx, x.WS(), user, nil, b.Put)
-	}})
+	}}
+	for _, f := range options {
+		f(&o)
+	}
+	b, err := bot.New(o)
 	if err != nil {
 		t.Fatal(err)
 	}

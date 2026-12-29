@@ -524,14 +524,15 @@ func TestLive(t *testing.T) {
 	r.refused(r.b.GoLive(ctx, 500), "no key")
 	c, err := r.b.CheckAccount(ctx, "0x"+strings.Repeat("12", 20))
 	r.must(err)
-	if len(c.Blocks) != 1 {
+	// A never used account is one that the drain can put USDC on.
+	if len(c.Blocks) != 1 || !c.Short {
 		t.Fatalf("%+v", c)
 	}
 	_, err = r.b.CheckAccount(ctx, "wallet")
 	r.refused(err, "address")
 	c, err = r.b.CheckAccount(ctx, strings.ToUpper(wallet[2:])[:0]+wallet)
 	r.must(err)
-	if len(c.Blocks) != 0 || len(c.Notes) != 1 || c.USDC != 800 {
+	if len(c.Blocks) != 0 || len(c.Notes) != 1 || c.USDC != 800 || c.Short {
 		t.Fatalf("%+v", c)
 	}
 	r.refused(r.b.Approve(ctx, "0x00"), "waits for a signature")
@@ -1112,19 +1113,19 @@ func TestAccountsThatAreNotForTheBot(t *testing.T) {
 	r.until("orders", trading)
 	c, err := r.b.CheckAccount(ctx, wallet)
 	r.must(err)
-	if len(c.Blocks) != 3 {
+	if len(c.Blocks) != 3 || !c.Short {
 		t.Fatalf("orders, a position and too little money: %q", c.Blocks)
 	}
 	// A hedge needs USDC. Much HXMR with little of it could not be hedged.
 	x.AddUser("0x"+strings.Repeat("cd", 20), "0xb", 50)
 	x.See("0x"+strings.Repeat("cd", 20), func(a *fakehl.Account) { a.HXMR = 20 })
 	c, err = r.b.CheckAccount(ctx, "0x"+strings.Repeat("cd", 20))
-	if r.must(err); len(c.Blocks) != 1 || !strings.Contains(c.Blocks[0], "20.00 HXMR but only 50 USDC") {
+	if r.must(err); len(c.Blocks) != 1 || !strings.Contains(c.Blocks[0], "20.00 HXMR but only 50 USDC") || !c.Short {
 		t.Fatalf("%q", c.Blocks)
 	}
 	x.See("0x"+strings.Repeat("cd", 20), func(a *fakehl.Account) { a.USDC = 4500 })
 	c, err = r.b.CheckAccount(ctx, "0x"+strings.Repeat("cd", 20))
-	if r.must(err); len(c.Blocks) != 0 {
+	if r.must(err); len(c.Blocks) != 0 || c.Short {
 		t.Fatalf("%q", c.Blocks)
 	}
 	// The key of the account itself is refused, whatever the user says.

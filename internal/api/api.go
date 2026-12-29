@@ -467,6 +467,7 @@ func (s *Server) routes(site fs.FS) {
 
 	// Open to all: neither says anything to who has no code, or no token to compare.
 	s.mux.HandleFunc("GET /api/hello", s.hello)
+	s.drainRoutes()
 	s.mux.HandleFunc("POST /api/session", s.session)
 	s.mux.Handle("GET /", s.pages(site))
 }
