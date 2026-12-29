@@ -339,7 +339,7 @@ func (g *Guard) look(now int64, m *market.Market) {
 	g.set(now, "bridge", m.Bridge != nil && !m.Bridge.CanWithdraw, 0, 600_000,
 		"Wagyu's bridge does not pay out Monero right now. The bot buys no more HXMR until it does.", noBids)
 	g.set(now, "status", m.Status.Problem != "", 0, 600_000,
-		"Wagyu reports a problem ("+m.Status.Problem+"). The bot buys no more HXMR until it is solved.", noBids)
+		fmt.Sprintf("Wagyu's status page reports %q. The bot buys no more HXMR until it is solved.", m.Status.Problem), noBids)
 }
 
 func sentence(s string) string {
