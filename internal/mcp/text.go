@@ -167,7 +167,7 @@ func overview(b *strings.Builder, st *bot.State) {
 		line(b, "Distance ladder: none of the distances pays enough now, so the bot rests.")
 	case l.At >= 0 && l.At < len(l.Rungs):
 		g := l.Rungs[l.At]
-		line(b, "Distance ladder: uses %.0f bps from the fair price (step %d of %d), about %.1f bps of the budget a day, from %d paper trades.", g.Away, l.At+1, len(l.Rungs), g.Pays, g.Fills)
+		line(b, "Distance ladder: uses %.0f bps from the fair price (step %d of %d). Estimate: %.1f bps of the budget a day, from a replay of December 2026 and %d paper trades since.", g.Away, l.At+1, len(l.Rungs), g.Pays, g.Fills)
 	}
 	if st.Real != "" {
 		line(b, "%s", st.Real)
@@ -254,7 +254,7 @@ func profit(b *strings.Builder, st *bot.State) {
 }
 
 func ladder(b *strings.Builder, st *bot.State) {
-	line(b, "Seven paper accounts trade at seven distances from the fair price. The bot moves towards the one that pays best, one step at a time and only when it is clearly better.")
+	line(b, "Seven paper accounts trade at seven distances from the fair price. The bot moves towards the one that pays best, one step at a time and only when it is clearly better. What each pays is an estimate, which starts from a replay of December 2026 and learns from the paper trades.")
 	for i, r := range st.Ladder.Rungs {
 		used := ""
 		if i == st.Ladder.At && !st.Ladder.Rest {

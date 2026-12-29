@@ -886,7 +886,7 @@ func (b *Bot) watch(now int64) {
 			case !l.Rest && b.mem.Ladder.Rest:
 				b.note(store.Notice, "bot", "ladder", "Trading pays again, so the bot is back.")
 			case !l.Rest:
-				b.note(store.Info, "bot", "ladder", fmt.Sprintf("Orders now stand %g swings from the fair price. On paper that has made %+.0f bps of the budget a day.", l.Edge(), l.Rungs[l.At].Pay()))
+				b.note(store.Info, "bot", "ladder", fmt.Sprintf("Orders now stand %g swings from the fair price. On paper, the estimate for that distance is %+.0f bps of the budget a day.", l.Edge(), l.Rungs[l.At].Pay()))
 			}
 		}
 		b.mem.Ladder = *l
