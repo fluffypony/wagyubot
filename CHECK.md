@@ -30,13 +30,13 @@ The last command only reads the file. It shows the Go version, system and proces
 
 ## 2. Is the installed program built from this source?
 
-Read `cmd/release/main.go` and `cmd/release/verify.go` first, because the next command runs them. Then, in the clone, at the newest version tag:
+Read `cmd/release`, `internal/release` and `internal/outside` first, because the next command builds and runs them. Then, in the clone, at the newest version tag:
 
 ```sh
 go run ./cmd/release verify            # or: verify <path to a program>
 ```
 
-It reads the program without running it, builds the tag of its version from a fresh checkout, and compares the bytes with the program and with the file in the website's signed list. It names the tag and the commit. Anything but "Identical" is a finding: stop and tell the user not to put money in. The website lists only the newest version; for an older one the tool says that it did not compare.
+It reads the program without running it, builds the tag of its version from a fresh checkout, and compares the bytes with the program and with the file in the website's signed list. It names the tag and the commit. Anything but "Identical" is a finding: stop and tell the user not to put money in. That includes a website whose list is not signed or whose file is not the listed one, also when the program itself is right. The website lists only the newest version. For an older one, or when the website does not answer, the tool says that it did not compare.
 
 Do not rely on the tool alone. Build the same thing yourself and compare. With `V` the version and `GO` the Go version of the program (such as `go1.27.1`):
 
