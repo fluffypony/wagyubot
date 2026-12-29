@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/fluffypony/wagyubot/internal/outside"
 )
 
 // Endpoints of the two Hyperliquid networks.
@@ -73,7 +75,7 @@ func (c *Client) AskTime(ctx context.Context) error {
 
 // NewClient returns a client for a base URL such as MainnetURL.
 func NewClient(url string) *Client {
-	c := &Client{URL: url, HTTP: &http.Client{Timeout: 10 * time.Second}}
+	c := &Client{URL: url, HTTP: outside.To(url, 10*time.Second)}
 	c.Rebase()
 	return c
 }

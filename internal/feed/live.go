@@ -17,6 +17,7 @@ import (
 
 	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/hl"
+	"github.com/fluffypony/wagyubot/internal/outside"
 )
 
 // Sink receives raw messages. It must not block for long.
@@ -65,7 +66,7 @@ func (s socket) session(ctx context.Context, out Sink) error {
 	defer cancel()
 	dial, done := context.WithTimeout(ctx, 15*time.Second)
 	defer done()
-	c, _, err := websocket.Dial(dial, s.url, nil)
+	c, _, err := websocket.Dial(dial, s.url, &websocket.DialOptions{HTTPClient: outside.To(s.url, 0)})
 	if err != nil {
 		return err
 	}
@@ -195,7 +196,7 @@ func History(ctx context.Context, c *hl.Client, out Sink) error {
 func Poll(ctx context.Context, src, url string, every time.Duration, out Sink) {
 	var etag string
 	var last json.RawMessage
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := outside.To(url, 10*time.Second)
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
