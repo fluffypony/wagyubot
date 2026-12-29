@@ -492,6 +492,7 @@ dialog .buttons.start { justify-content: flex-start; margin: 12px 0; }
 .drain-icon.small { display: inline-block; width: 24px; height: 24px; margin: 0 8px 0 0; vertical-align: -5px; }
 .btn.another { margin-left: -19px; }
 .flushing .facts, #monero .facts { margin-top: 16px; border-top: 1px solid var(--line); }
+#monero .facts + p { margin-top: 16px; }
 .flush { flex: 1; }
 .swap { margin-top: 16px; padding-top: 4px; border-top: 1px solid var(--line); }
 .countdown { font-weight: 650; font-variant-numeric: tabular-nums; }
@@ -508,6 +509,7 @@ dialog .buttons.start { justify-content: flex-start; margin: 12px 0; }
 .support { margin-top: 16px; }
 .support .btn.copy { min-height: 36px; padding-block: 4px; }
 .past { border-top: 1px solid var(--line); }
+.note + .past { margin-top: 14px; }
 .past summary { padding: 11px 0; }
 #monero-title { margin-top: 0; }
 #monero ol { list-style: decimal; padding-left: 20px; }
