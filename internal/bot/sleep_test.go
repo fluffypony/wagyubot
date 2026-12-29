@@ -650,8 +650,12 @@ func TestSleepThatTheBotCannotPrevent(t *testing.T) {
 	if s := r.b.State(); need(s) != "" {
 		t.Fatal(need(s))
 	}
-	// But not through a sleep.
+	// But not through a sleep, also when the computer never wakes from it.
 	r.b.Sleep(ctx)
+	var saved memory
+	if ok, err := r.b.Store().Get("bot", &saved); !ok || err != nil || saved.NeverSleeps {
+		t.Fatal("the answer is on the disk while the computer sleeps:", ok, err)
+	}
 	r.b.Woke()
 	r.until("the need again", func(s *State) bool { return need(s) != "" })
 

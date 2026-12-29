@@ -121,7 +121,10 @@ func (b *Bot) Sleep(ctx context.Context) {
 	written := make(chan struct{})
 	go func() {
 		defer close(written)
-		if e := b.do(context.Background(), func() error { b.slept(err, was, sent, checked); return nil }); e != nil {
+		if e := b.do(context.Background(), func() error {
+			b.slept(err, was, sent, checked)
+			return b.store.Flush() // the computer may lose its power before it wakes
+		}); e != nil {
 			slog.Warn("cannot write down that the computer sleeps", "err", e)
 		}
 	}()
@@ -133,7 +136,10 @@ func (b *Bot) Sleep(ctx context.Context) {
 
 // power tells the engine. It runs in the loop.
 func (b *Bot) power(sleeping bool) {
-	b.mem.NeverSleeps = false // it does
+	if b.mem.NeverSleeps { // it does
+		b.mem.NeverSleeps = false
+		b.save()
+	}
 	d, _ := json.Marshal(core.PowerEvent{Sleeping: sleeping})
 	b.step(feed.Raw{T: b.now(), Src: "own.power", Data: d})
 }
