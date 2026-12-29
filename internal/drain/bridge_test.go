@@ -1,0 +1,640 @@
+package drain
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/fluffypony/wagyubot/internal/core"
+	"github.com/fluffypony/wagyubot/internal/fakehl"
+	"github.com/fluffypony/wagyubot/internal/fakewagyu"
+	"github.com/fluffypony/wagyubot/internal/hl"
+	"github.com/fluffypony/wagyubot/internal/wagyu"
+)
+
+// bridged is what the bot and the exchange are to the bridge.
+type bridged struct {
+	x        *fakehl.Exchange
+	standing bool // the bot places nothing
+	stands   int
+	noStand  error
+	sell     string // why a standstill has to end
+	call     float64
+	moved    []bool      // money left, or came in
+	blind    atomic.Bool // the ledger cannot be read
+	// onStand runs while the orders come down.
+	onStand func()
+}
+
+func (r *rig) bridge() {
+	r.x = fakehl.New(1)
+	r.t.Cleanup(r.x.Close)
+}
+
+// exchange is the client that the bot speaks to Hyperliquid with.
+func (r *rig) exchange() *hl.Client {
+	c := hl.NewClient(r.x.URL)
+	next := c.HTTP.Transport
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	c.HTTP = &http.Client{Timeout: c.HTTP.Timeout, Transport: transport(func(q *http.Request) (*http.Response, error) {
+		if r.blind.Load() {
+			body, _ := io.ReadAll(q.Body)
+			if strings.Contains(string(body), "userNonFundingLedgerUpdates") {
+				return nil, errors.New("blind")
+			}
+			q.Body = io.NopCloser(bytes.NewReader(body))
+		}
+		return next.RoundTrip(q)
+	})}
+	return c
+}
+
+type transport func(*http.Request) (*http.Response, error)
+
+func (t transport) RoundTrip(q *http.Request) (*http.Response, error) { return t(q) }
+
+// fund makes the account of the test key live, with HXMR and USDC.
+func (r *rig) fund(hxmr, usdc float64) {
+	r.x.AddUser(r.k.Address(), "0x0000000000000000000000000000000000000001", usdc)
+	r.x.See(r.k.Address(), func(a *fakehl.Account) { a.HXMR = hxmr })
+	r.mu.Lock()
+	r.live = r.k.Address()
+	r.mu.Unlock()
+}
+
+func (r *rig) holds() Holdings {
+	h := Holdings{Worth: 300, Hedge: 0.00045}
+	if r.live != "" {
+		r.x.See(r.live, func(a *fakehl.Account) {
+			if a != nil {
+				h.HXMR = a.HXMR
+			}
+		})
+	}
+	return h
+}
+
+func (r *rig) asked() float64 { r.mu.Lock(); defer r.mu.Unlock(); return r.call }
+
+func (r *rig) stand(context.Context) error {
+	r.mu.Lock()
+	r.stands++
+	r.standing = r.noStand == nil
+	err, then := r.noStand, r.onStand
+	r.mu.Unlock()
+	if then != nil {
+		then()
+	}
+	return err
+}
+
+func (r *rig) resume(context.Context) { r.mu.Lock(); defer r.mu.Unlock(); r.standing = false }
+
+func (r *rig) why(context.Context) string { r.mu.Lock(); defer r.mu.Unlock(); return r.sell }
+
+func (r *rig) money(_ context.Context, out bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.moved = append(r.moved, out)
+}
+
+// stop ends what runs, as the end of the program does.
+func (r *rig) stop() {
+	r.s.mu.Lock()
+	r.s.end()
+	r.s.mu.Unlock()
+	r.s.runs.Wait()
+}
+
+func (r *rig) still() bool { r.mu.Lock(); defer r.mu.Unlock(); return r.standing }
+
+// until waits for what the withdrawal does by itself.
+func (r *rig) until(what string, ok func() bool) {
+	r.t.Helper()
+	for end := time.Now().Add(10 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			r.t.Fatal("never: "+what, " / ", r.newestText())
+		}
+	}
+}
+
+func (r *rig) newestText() string {
+	v := r.s.View()
+	if len(v.Orders) == 0 {
+		return ""
+	}
+	return v.Orders[0].State + ": " + text(v.Orders[0])
+}
+
+func (r *rig) state(state string) Shown {
+	r.t.Helper()
+	r.until(state, func() bool { v := r.s.View(); return len(v.Orders) > 0 && v.Orders[0].State == state })
+	return r.newest()
+}
+
+// over waits until the withdrawal has ended and the bot may place orders again.
+func (r *rig) over() {
+	r.t.Helper()
+	r.until("the end of the standstill", func() bool {
+		r.s.mu.Lock()
+		defer r.s.mu.Unlock()
+		return r.s.op == nil && !r.still()
+	})
+}
+
+var out = OutRequest{Amount: "0.1", Address: standard}
+
+// start takes 0.1 XMR out, up to the signature.
+func (r *rig) startOut() Shown {
+	r.t.Helper()
+	_, err := r.s.Out(ctx, out)
+	r.must(err)
+	return r.state(signing)
+}
+
+// wallet signs what the page was given for an order.
+func (r *rig) wallet(id int64, k *hl.Key, change func(*hl.SpotSend)) string {
+	r.t.Helper()
+	_, err := r.s.Message(id, 42161)
+	r.must(err)
+	r.s.mu.Lock()
+	a := *r.s.op.action
+	r.s.mu.Unlock()
+	if change != nil {
+		change(&a)
+	}
+	sig, err := a.Sign(k)
+	r.must(err)
+	return "0x" + sig.R[2:] + sig.S[2:] + map[int]string{27: "1b", 28: "1c"}[sig.V]
+}
+
+func (r *rig) sign(id int64) {
+	r.t.Helper()
+	_, err := r.s.Sign(id, r.wallet(id, r.k, nil))
+	r.must(err)
+}
+
+func (r *rig) holding() (hxmr, usdc float64) {
+	r.x.See(r.k.Address(), func(a *fakehl.Account) { hxmr, usdc = a.HXMR, a.USDC })
+	return
+}
+
+func TestOut(t *testing.T) {
+	r := newRig(t)
+	r.fund(0.5, 100)
+	e, err := r.s.QuoteOut(ctx, out)
+	r.must(err)
+	if e.Arrives != "0.098" || e.Fee != "0.002" || e.FeePercent != "2.0" || e.USDC != "1" || e.USDCPercent != "3.3" || e.Value != "30.00" || !e.Dear || !e.First {
+		t.Fatalf("%+v", e)
+	}
+	if v := r.s.View(); v.HXMR != "0.5" || !v.Live {
+		t.Fatalf("%+v", v)
+	}
+
+	_, err = r.s.Out(ctx, out)
+	r.must(err)
+	// A second tab presses the button too: one withdrawal at a time.
+	if _, err := r.s.Out(ctx, out); err == nil {
+		t.Fatal("two at once")
+	}
+	s := r.state(signing)
+	if !r.still() {
+		t.Fatal("orders may be placed while the wallet is to sign")
+	}
+	// What the person compares before the wallet opens.
+	if s.Sign == nil || s.Sign.Amount != "0.1" || s.Sign.Monero != standard || len(s.Sign.To) != 42 || s.Sign.Left < 100 || s.Sign.Left > 120 {
+		t.Fatalf("%+v", s.Sign)
+	}
+	if want := `{"asset":"xmr","direction":"withdraw","toAddress":"` + standard + `"}`; r.w.Bodies()[0] != want {
+		t.Fatal(r.w.Bodies())
+	}
+	to := s.Sign.To
+	msg, err := r.s.Message(s.ID, 421614)
+	r.must(err)
+	m := msg.(map[string]any)["message"].(map[string]any)
+	if m["destination"] != to || m["amount"] != "0.1" || m["token"] != "HXMR:"+core.HXMRToken || m["hyperliquidChain"] != "Mainnet" {
+		t.Fatal(m)
+	}
+	r.sign(s.ID)
+	r.over()
+	s = r.newest()
+	r.expect(s, awaitingDeposit, "The HXMR left your account", "0.1 HXMR went to Wagyu")
+	if hxmr, usdc := r.holding(); hxmr != 0.4 || usdc != 99 {
+		t.Fatal(hxmr, usdc)
+	}
+	if r.x.Actions["spotSend"] != 1 || !slices.Equal(r.moved, []bool{true}) {
+		t.Fatal(r.x.Actions["spotSend"], r.moved)
+	}
+	if got := r.noted(); !slices.Equal(got, []string{"HXMR left your account for Wagyu, which pays out the Monero."}) {
+		t.Fatal(got)
+	}
+	s = r.see(func(o *wagyu.Order) { o.State = wagyu.State{Kind: processing} })
+	r.expect(s, processing, "Wagyu is paying out the Monero")
+	s = r.see(func(o *wagyu.Order) {
+		o.State, o.TxOut = wagyu.State{Kind: completed}, "f00d"
+	})
+	r.expect(s, completed, "Wagyu paid out the Monero", "Look for it in your Monero wallet", "budget does not change")
+	if s.TxID != "f00d" || s.Expected != "0.098" || s.Support {
+		t.Fatalf("%+v", s)
+	}
+	if e, err := r.s.QuoteOut(ctx, out); err != nil || e.First {
+		t.Fatal("the first time is over", err)
+	}
+}
+
+func TestOutRefusesBeforeAnything(t *testing.T) {
+	r := newRig(t)
+	if _, err := r.s.Out(ctx, out); err == nil {
+		t.Fatal("without a live account")
+	}
+	r.fund(0.5, 100)
+	for _, q := range []OutRequest{
+		{"0.00499999", standard}, // the least, less one unit
+		{"0.100000001", standard}, {"0.6", standard}, {"0", standard}, {"-0.1", standard}, {"0,1", standard}, {"1e-2", standard},
+		{"0.1", ""}, {"0.1", standard[:94] + "Q"}, {"0.1", address(19, 72)},
+	} {
+		if _, err := r.s.Out(ctx, q); err == nil {
+			t.Errorf("%+v passed", q)
+		}
+	}
+	if _, err := r.s.QuoteOut(ctx, OutRequest{"0.005", sub}); err != nil {
+		t.Error("the least:", err)
+	}
+	r.w.Pause(true)
+	if _, err := r.s.Out(ctx, out); err == nil || !strings.Contains(err.Error(), "switched its bridge off") {
+		t.Error(err)
+	}
+	if r.stands != 0 || r.w.Count(fakewagyu.Create) != 0 || len(r.s.View().Orders) != 0 {
+		t.Fatal("something began")
+	}
+}
+
+// Whatever goes wrong before the signature, nothing is sent and the bot trades again.
+func TestOutEndsBeforeTheSignature(t *testing.T) {
+	cases := map[string]struct {
+		break_ func(*rig)
+		state  string
+		says   string
+	}{
+		"the orders do not come down": {func(r *rig) { r.noStand = errNotLive }, cancelled, "This needs the live account"},
+		"no USDC for the charge":      {func(r *rig) { r.x.See(r.mine, func(a *fakehl.Account) { a.USDC = 0.5 }) }, cancelled, "1 USDC"},
+		"the HXMR is in an offer": {func(r *rig) {
+			r.x.See(r.mine, func(a *fakehl.Account) {
+				a.Orders = append(a.Orders, &fakehl.Order{Coin: core.HXMR, Side: core.Sell, Sz: 0.45, Px: 1000})
+			})
+		}, cancelled, "is free"},
+		"Wagyu refuses": {func(r *rig) {
+			r.w.Fail(fakewagyu.Create, fakewagyu.Fault{Status: 400, Code: "no", Message: "Not now."})
+		}, refused, "Nothing was sent"},
+		"the answer is lost": {func(r *rig) { r.w.Fail(fakewagyu.Create, fakewagyu.Fault{Drop: true}) }, lost, "Nothing was signed"},
+		"another Monero address": {func(r *rig) {
+			r.w.Change(func(o *wagyu.Order) { o.ToAddress = sub })
+		}, wrong, "the Monero address"},
+		"another destination": {func(r *rig) { r.w.Change(func(o *wagyu.Order) { o.Destination = sub }) }, wrong, "the Monero address"},
+		"another direction":   {func(r *rig) { r.w.Change(func(o *wagyu.Order) { o.Direction = wagyu.Deposit }) }, wrong, "the direction"},
+		"another asset":       {func(r *rig) { r.w.Change(func(o *wagyu.Order) { o.Asset = "btc" }) }, wrong, "the coin"},
+		"no address at all":   {func(r *rig) { r.w.Change(func(o *wagyu.Order) { o.SendTo = "" }) }, cancelled, "did not name an address"},
+		"the account itself": {func(r *rig) {
+			r.w.Change(func(o *wagyu.Order) { o.SendTo = strings.ToUpper(r.mine[2:]); o.SendTo = r.mine })
+		}, wrong, "your own account"},
+		"the token's own address": {func(r *rig) {
+			r.w.Change(func(o *wagyu.Order) { o.SendTo = "0x200000000000000000000000000000000000053b" })
+		}, wrong, "Hyperliquid's own"},
+		"not an address":      {func(r *rig) { r.w.Change(func(o *wagyu.Order) { o.SendTo = "somewhere" }) }, wrong, "not an address"},
+		"the bot has to sell": {func(r *rig) { r.sell = "The bot has to sell its HXMR now, so it stopped this." }, cancelled, "has to sell"},
+	}
+	defer func(d time.Duration) { sendAddressWithin = d }(sendAddressWithin)
+	sendAddressWithin = 100 * time.Millisecond
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.fund(0.5, 100)
+			c.break_(r)
+			_, err := r.s.Out(ctx, out)
+			r.must(err)
+			r.over()
+			s := r.state(c.state)
+			if !strings.Contains(text(s), c.says) {
+				t.Fatal(text(s))
+			}
+			if hxmr, _ := r.holding(); hxmr != 0.5 || r.x.Actions["spotSend"] != 0 || len(r.moved) != 0 {
+				t.Fatal("something was sent")
+			}
+			if s.Sign != nil || r.s.View().Busy {
+				t.Fatalf("%+v", s)
+			}
+		})
+	}
+}
+
+// An address that Wagyu has no name for at first comes a moment later.
+func TestAddressComesLater(t *testing.T) {
+	r := newRig(t)
+	r.fund(0.5, 100)
+	var real string
+	r.w.Change(func(o *wagyu.Order) { real, o.SendTo = o.SendTo, "" })
+	_, err := r.s.Out(ctx, out)
+	r.must(err)
+	r.until("a read", func() bool { return r.w.Count(fakewagyu.Read) > 0 })
+	r.w.See(func(o *wagyu.Order) { o.SendTo = real })
+	if s := r.state(signing); s.Sign.To != real {
+		t.Fatal(s.Sign.To)
+	}
+}
+
+func TestSignatureThatIsNotTheOneAskedFor(t *testing.T) {
+	r := newRig(t)
+	r.fund(0.5, 100)
+	other, err := hl.ParseKey("0x0000000000000000000000000000000000000000000000000000000000000007")
+	r.must(err)
+	s := r.startOut()
+	for name, sig := range map[string]string{
+		"another wallet":  r.wallet(s.ID, other, nil),
+		"another amount":  r.wallet(s.ID, r.k, func(a *hl.SpotSend) { a.Amount = "0.5" }),
+		"another address": r.wallet(s.ID, r.k, func(a *hl.SpotSend) { a.Destination = "0x" + strings.Repeat("ab", 20) }),
+		"another time":    r.wallet(s.ID, r.k, func(a *hl.SpotSend) { a.Time++ }),
+		"not a signature": "0x1234",
+	} {
+		if _, err := r.s.Sign(s.ID, sig); err == nil {
+			t.Error(name, "passed")
+		}
+	}
+	if r.x.Actions["spotSend"] != 0 || r.newest().State != signing {
+		t.Fatal("something happened")
+	}
+	// The right one still works, once.
+	good := r.wallet(s.ID, r.k, nil)
+	_, err = r.s.Sign(s.ID, good)
+	r.must(err)
+	if _, err := r.s.Sign(s.ID, good); err == nil {
+		t.Fatal("a second tab sent it again")
+	}
+	r.over()
+	if r.x.Actions["spotSend"] != 1 {
+		t.Fatal(r.x.Actions["spotSend"])
+	}
+}
+
+func TestCancelAndTooLate(t *testing.T) {
+	for name, end := range map[string]func(*rig, int64){
+		"cancel": func(r *rig, id int64) { _, err := r.s.Cancel(id); r.must(err) },
+		"late":   func(r *rig, _ int64) { r.ms.Add(walletWithin.Milliseconds()) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.fund(0.5, 100)
+			s := r.startOut()
+			sig := r.wallet(s.ID, r.k, nil)
+			end(r, s.ID)
+			if _, err := r.s.Sign(s.ID, sig); name == "late" && err == nil {
+				t.Fatal("a signature after the end passed")
+			}
+			r.over()
+			r.expect(r.newest(), cancelled, "Nothing was sent")
+			if _, err := r.s.Sign(s.ID, sig); err == nil {
+				t.Fatal("a signature after the end passed")
+			}
+			if _, err := r.s.Message(s.ID, 1); err == nil {
+				t.Fatal("still something to sign")
+			}
+			if r.x.Actions["spotSend"] != 0 {
+				t.Fatal("sent")
+			}
+		})
+	}
+}
+
+func TestHyperliquidRefuses(t *testing.T) {
+	r := newRig(t)
+	r.fund(0.5, 100)
+	s := r.startOut()
+	sig := r.wallet(s.ID, r.k, nil)
+	r.x.See(r.mine, func(a *fakehl.Account) { a.HXMR = 0.05 })
+	_, err := r.s.Sign(s.ID, sig)
+	r.must(err)
+	r.over()
+	r.expect(r.newest(), unsent, "The HXMR did not leave", "Insufficient balance", "still on your account")
+	if len(r.moved) != 0 {
+		t.Fatal(r.moved)
+	}
+}
+
+// The answer to the transfer is lost, whether it went through or not. The ledger says
+// which, and the bot waits until it does.
+func TestLostAnswer(t *testing.T) {
+	t.Run("sent", func(t *testing.T) {
+		r := newRig(t)
+		r.fund(0.5, 100)
+		s := r.startOut()
+		r.x.SetChaos(fakehl.Chaos{Lose: 1})
+		r.blind.Store(true)
+		sig := r.wallet(s.ID, r.k, nil)
+		_, err := r.s.Sign(s.ID, sig)
+		r.must(err)
+		r.state(sending)
+		if !r.still() {
+			t.Fatal("orders may be placed before anybody knows")
+		}
+		r.x.SetChaos(fakehl.Chaos{})
+		r.blind.Store(false)
+		r.over()
+		r.expect(r.newest(), awaitingDeposit, "The HXMR left your account")
+		if r.x.Actions["spotSend"] != 1 || !slices.Equal(r.moved, []bool{true}) {
+			t.Fatal(r.x.Actions["spotSend"], r.moved)
+		}
+	})
+	t.Run("never arrived", func(t *testing.T) {
+		r := newRig(t)
+		r.fund(0.5, 100)
+		s := r.startOut()
+		sig := r.wallet(s.ID, r.k, nil)
+		r.x.SetChaos(fakehl.Chaos{Break: 1})
+		_, err := r.s.Sign(s.ID, sig)
+		r.must(err)
+		r.state(sending)
+		r.x.SetChaos(fakehl.Chaos{})
+		r.ms.Add(ledgerFor.Milliseconds())
+		r.over()
+		r.expect(r.newest(), unsent, "Hyperliquid shows no transfer", "keeps looking")
+		if r.x.Actions["spotSend"] != 0 || len(r.moved) != 0 {
+			t.Fatal("sent")
+		}
+	})
+}
+
+// A restart before the signature sends nothing. A restart after it looks in the ledger
+// and never sends again.
+func TestRestartDuringOut(t *testing.T) {
+	t.Run("before the order", func(t *testing.T) {
+		r := newRig(t)
+		r.fund(0.5, 100)
+		hold := make(chan struct{})
+		r.onStand = func() { <-hold }
+		_, err := r.s.Out(ctx, out)
+		r.must(err)
+		go func() { time.Sleep(50 * time.Millisecond); close(hold) }()
+		r.restart()
+		r.onStand = nil
+		r.expect(r.newest(), cancelled, "Nothing was sent")
+		if r.w.Count(fakewagyu.Create) != 0 {
+			t.Fatal("an order was made")
+		}
+	})
+	t.Run("before the signature", func(t *testing.T) {
+		r := newRig(t)
+		r.fund(0.5, 100)
+		s := r.startOut()
+		sig := r.wallet(s.ID, r.k, nil)
+		r.restart()
+		r.expect(r.newest(), cancelled, "Nothing was sent")
+		if _, err := r.s.Sign(s.ID, sig); err == nil || r.x.Actions["spotSend"] != 0 || r.newest().Sign != nil {
+			t.Fatal("a signature from before the restart passed")
+		}
+	})
+	t.Run("after the send", func(t *testing.T) {
+		r := newRig(t)
+		r.fund(0.5, 100)
+		s := r.startOut()
+		sig := r.wallet(s.ID, r.k, nil)
+		r.x.SetChaos(fakehl.Chaos{Lose: 1})
+		r.blind.Store(true)
+		_, err := r.s.Sign(s.ID, sig)
+		r.must(err)
+		r.state(sending)
+		r.until("the send", func() bool { hxmr, _ := r.holding(); return hxmr == 0.4 })
+		r.restart()
+		r.x.SetChaos(fakehl.Chaos{})
+		r.blind.Store(false)
+		r.expect(r.newest(), sending, "Do not send it again")
+		if !r.s.View().Busy {
+			t.Fatal("another could be started")
+		}
+		r.after(ledgerEvery)
+		r.expect(r.newest(), awaitingDeposit, "The HXMR left your account")
+		if r.x.Actions["spotSend"] != 1 || !slices.Equal(r.moved, []bool{true}) {
+			t.Fatal(r.x.Actions["spotSend"], r.moved)
+		}
+	})
+}
+
+// What Wagyu says after it has the HXMR tells the person who has the money and where to
+// write.
+func TestAfterTheHXMRLeft(t *testing.T) {
+	for kind, says := range map[string]string{failed: "has not paid the Monero", refunded: "sent the HXMR back", "needs_review": "A person at Wagyu has to look",
+		expired: "HXMR left your account", paused: "Wagyu has your 0.1 HXMR", actionRequired: "Wagyu has your 0.1 HXMR"} {
+		t.Run(kind, func(t *testing.T) {
+			r := newRig(t)
+			r.fund(0.5, 100)
+			r.sign(r.startOut().ID)
+			r.over()
+			s := r.see(func(o *wagyu.Order) {
+				if kind == "needs_review" {
+					o.Status, o.State = kind, wagyu.State{Kind: processing}
+					return
+				}
+				o.State = wagyu.State{Kind: kind}
+			})
+			if !strings.Contains(text(s), says) || s.Support == (kind == refunded) || strings.Contains(text(s), "Nothing was sent") || s.OrderID == "" {
+				t.Fatal(s.Support, text(s))
+			}
+			if want := []bool{true, false}; kind == refunded && !slices.Equal(r.moved, want) {
+				t.Fatal("the books were not told that the HXMR came back:", r.moved)
+			}
+		})
+	}
+}
+
+var back = InRequest{Amount: "0.5", Address: sub}
+
+func TestIn(t *testing.T) {
+	r := newRig(t)
+	r.fund(0, 1000)
+	if _, err := r.s.In(ctx, back); err == nil {
+		t.Fatal("without a call")
+	}
+	r.call = 0.8
+	for _, q := range []InRequest{{"0.81", sub}, {"0.004", sub}, {"0.5", ""}, {"0.5", standard[:94] + "Q"}, {"0.000000001", sub}} {
+		if _, err := r.s.In(ctx, q); err == nil {
+			t.Errorf("%+v passed", q)
+		}
+	}
+	if r.w.Count(fakewagyu.Create) != 0 || r.s.Coming() {
+		t.Fatal("something was made")
+	}
+	v, err := r.s.In(ctx, back)
+	r.must(err)
+	s := v.Orders[0]
+	r.expect(s, awaitingDeposit, "Send the Monero", "also if the call has ended")
+	if d := s.Deposit; d == nil || d.Address != fakewagyu.DepositTo || d.Amount != "0.5" || d.Symbol != "XMR" || d.QR == "" || d.Left < 1000 {
+		t.Fatalf("%+v", s.Deposit)
+	}
+	if want := `{"asset":"xmr","direction":"deposit","toAddress":"` + r.mine + `","refundAddress":"` + sub + `"}`; r.w.Bodies()[0] != want {
+		t.Fatal(r.w.Bodies())
+	}
+	if !r.s.Coming() || r.s.Summary().Kind != wagyu.Deposit {
+		t.Fatal("Monero is coming")
+	}
+	if _, err := r.s.In(ctx, back); err == nil {
+		t.Fatal("a second one at once")
+	}
+	if _, err := r.s.Out(ctx, out); err == nil {
+		t.Fatal("a withdrawal at the same time")
+	}
+	// The call ends, and the order goes on.
+	r.call = 0
+	s = r.see(func(o *wagyu.Order) { o.State = wagyu.State{Kind: processing} })
+	r.expect(s, processing, "Wagyu has your Monero")
+	if !r.s.Coming() || s.Deposit != nil {
+		t.Fatal(s.Deposit)
+	}
+	s = r.see(func(o *wagyu.Order) { o.State, o.Output = wagyu.State{Kind: completed}, "500000000000" })
+	r.expect(s, completed, "0.5 HXMR arrived", "worth about $150.00 now", "No price is promised")
+	if r.s.Coming() || !slices.Equal(r.moved, []bool{false}) || strings.Contains(strings.ToLower(text(s)), "profit") {
+		t.Fatal(r.moved, text(s))
+	}
+}
+
+func TestInReadsBackSomethingElse(t *testing.T) {
+	for name, change := range map[string]func(*wagyu.Order){
+		"another account":   func(o *wagyu.Order) { o.ToAddress = "0x" + strings.Repeat("ab", 20) },
+		"another direction": func(o *wagyu.Order) { o.Direction = wagyu.Withdraw },
+		"another asset":     func(o *wagyu.Order) { o.Asset = "btc" },
+		"another refund":    func(o *wagyu.Order) { o.RefundAddress = standard },
+		"another deposit":   func(o *wagyu.Order) { o.DepositAddress = standard },
+		"no deposit":        func(o *wagyu.Order) { o.DepositAddress = "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.fund(0, 1000)
+			r.call = 1
+			r.w.Change(change)
+			v, err := r.s.In(ctx, back)
+			r.must(err)
+			s := v.Orders[0]
+			if s.State != wrong || s.Deposit != nil || strings.Contains(text(s), fakewagyu.DepositTo) {
+				t.Fatal(s.State, text(s))
+			}
+		})
+	}
+	// A lost answer: no address is shown, and nothing is asked again.
+	r := newRig(t)
+	r.fund(0, 1000)
+	r.call = 1
+	r.w.Fail(fakewagyu.Create, fakewagyu.Fault{Drop: true})
+	v, err := r.s.In(ctx, back)
+	r.must(err)
+	r.expect(v.Orders[0], lost, "No address was shown")
+	r.after(time.Hour)
+	if r.w.Count(fakewagyu.Create) != 1 {
+		t.Fatal("asked again")
+	}
+}

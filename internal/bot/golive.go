@@ -396,6 +396,9 @@ func (b *Bot) GoPaper(ctx context.Context, sure bool) error {
 		if b.mem.Mode != Live {
 			return errors.New("the bot trades on paper already")
 		}
+		if b.e.Sending {
+			return errors.New("HXMR is on its way out of the account. Cancel that on the dashboard, or wait until it is done")
+		}
 		account, works = b.mem.Account, b.trouble == ""
 		blind = works && !b.seen()
 		switch {

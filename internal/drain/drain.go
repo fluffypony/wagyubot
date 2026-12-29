@@ -6,12 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"math/big"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/fluffypony/wagyubot/internal/hl"
 	"github.com/fluffypony/wagyubot/internal/store"
 	"github.com/fluffypony/wagyubot/internal/wagyu"
 )
@@ -30,6 +33,23 @@ type Options struct {
 	Note func(ctx context.Context, level store.Level, text string)
 	// Changed is told that there is something new to show.
 	Changed func(ctx context.Context)
+
+	// What follows is for the bridge, where the HXMR of the live account is at stake.
+
+	// Exchange is Hyperliquid, which takes the transfer that a person signs.
+	Exchange *hl.Client
+	// Holds says what the live account holds.
+	Holds func() Holdings
+	// Call is the most Monero that a standing call asks for, or 0.
+	Call func() float64
+	// Stand takes every order of the live account down and returns when the exchange has
+	// confirmed it. Until Resume the bot places nothing, also when Stand failed.
+	Stand  func(ctx context.Context) error
+	Resume func(ctx context.Context)
+	// MustSell says why a standstill has to end at once, or "".
+	MustSell func(ctx context.Context) string
+	// Moved is told that money left the live account, or reached it, outside trading.
+	Moved func(ctx context.Context, out bool)
 }
 
 // Service is the drain. It is safe for concurrent use.
@@ -50,11 +70,17 @@ type Service struct {
 	routes   []wagyu.Route
 	routesAt int64
 	rev      int64
+	op       *withdrawal // the one that runs, or nil
+
+	ctx  context.Context // ends the withdrawal that runs
+	end  context.CancelFunc
+	runs sync.WaitGroup
 }
 
 // New returns the drain with the orders of earlier runs.
 func New(o Options) (*Service, error) {
 	s := &Service{o: o, trouble: map[int64]bool{}}
+	s.ctx, s.end = context.WithCancel(context.Background())
 	ctx := context.Background()
 	kept, err := o.Store.Orders(ctx)
 	if err != nil {
@@ -69,8 +95,16 @@ func New(o Options) (*Service, error) {
 		}
 		r.ID = k.ID
 		// The program ended while an order was being made. Its address was never shown.
-		if r.State == asking {
+		changed := false
+		switch {
+		case r.held() && (r.State == stilling || r.State == asking || r.State == checking || r.State == signing):
+			r.Problem, changed = "The program stopped before anything was signed.", true
+			r.enter(cancelled, now)
+		case r.State == asking:
+			changed = true
 			r.enter(lost, now)
+		}
+		if changed {
 			if _, err := o.Store.SaveOrder(ctx, r.ID, r); err != nil {
 				slog.Warn("writing an order", "err", err)
 			}
@@ -83,6 +117,12 @@ func New(o Options) (*Service, error) {
 
 // Run follows the orders until ctx ends, whether anybody looks or not.
 func (s *Service) Run(ctx context.Context) {
+	defer func() {
+		s.mu.Lock()
+		s.end()
+		s.mu.Unlock()
+		s.runs.Wait()
+	}()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
@@ -101,7 +141,8 @@ func (s *Service) follow(ctx context.Context) {
 	var due []int64
 	s.mu.Lock()
 	for _, r := range s.orders {
-		if every := r.interval(now); every > 0 && now >= s.quiet && now-r.checked >= every.Milliseconds() {
+		running := s.op != nil && s.op.id == r.ID
+		if every := r.interval(now); every > 0 && !running && (now >= s.quiet || r.held()) && now-r.checked >= every.Milliseconds() {
 			due = append(due, r.ID)
 		}
 	}
@@ -134,7 +175,14 @@ func (s *Service) check(ctx context.Context, id int64) {
 	s.mu.Lock()
 	quiet := now < s.quiet
 	s.mu.Unlock()
-	if !ok || r.interval(now) == 0 || quiet {
+	if !ok || r.interval(now) == 0 {
+		return
+	}
+	if r.held() {
+		s.look(ctx, r)
+		return
+	}
+	if quiet {
 		return
 	}
 	// Too late to show the address at all: nothing can have been sent to it.
@@ -143,7 +191,11 @@ func (s *Service) check(ctx context.Context, id int64) {
 		s.keep(ctx, r)
 		return
 	}
-	o, err := s.o.Wagyu.Order(ctx, r.OrderID, r.Session)
+	read := s.o.Wagyu.Order
+	if r.Dir != "" {
+		read = s.o.Wagyu.BridgeOrder
+	}
+	o, err := read(ctx, r.OrderID, r.Session)
 	if err != nil && ctx.Err() != nil {
 		return
 	}
@@ -163,7 +215,11 @@ func (s *Service) check(ctx context.Context, id int64) {
 	case err != nil:
 		trouble, down = true, e == nil || e.Status >= 500
 	default:
-		if what := r.differs(o, r.State == checking, now); what != "" {
+		differs := r.differs
+		if r.Dir != "" {
+			differs = r.bridgeDiffers
+		}
+		if what := differs(o, r.State == checking, now); what != "" {
 			r.Problem = what
 			r.enter(wrong, now)
 		} else {
@@ -174,8 +230,13 @@ func (s *Service) check(ctx context.Context, id int64) {
 	changed := s.down != down || s.trouble[id] != trouble
 	s.down, s.trouble[id] = down, trouble
 	s.mu.Unlock()
+	before, _ := s.get(id)
 	if !s.keep(ctx, r) && changed {
 		s.publish(ctx)
+	}
+	// Money that the bridge paid in, or sent back, is to be read at once.
+	if after, _ := s.get(id); after.State != before.State && (after.Dir == wagyu.Deposit && after.State == completed || after.Dir == wagyu.Withdraw && after.State == refunded) {
+		s.o.Moved(ctx, false)
 	}
 }
 
@@ -249,6 +310,7 @@ type Summary struct {
 	Open  bool   `json:"open,omitempty"`  // something can still happen
 	Needs bool   `json:"needs,omitempty"` // a person has to act
 	Rev   int64  `json:"rev"`             // grows with every change
+	Kind  string `json:"kind,omitempty"`  // "" for a swap, or deposit or withdraw of Monero
 }
 
 // Summary returns it, or nil while there has been no order.
@@ -267,7 +329,7 @@ func (s *Service) Summary() *Summary {
 		}
 		m.Needs = m.Needs || r.needs(now)
 	}
-	m.State, m.Since = first.State, first.Since
+	m.State, m.Since, m.Kind = first.State, first.Since, first.Dir
 	return m
 }
 
@@ -306,6 +368,10 @@ type View struct {
 	Orders  []Shown `json:"orders"`         // the newest first
 	Busy    bool    `json:"busy,omitempty"` // an order is unfinished, so there can be no other
 	Down    bool    `json:"down,omitempty"` // Wagyu does not answer
+	// Of the live account: what it holds in HXMR, and the most Monero that a standing
+	// call asks for.
+	HXMR string  `json:"hxmr,omitempty"`
+	Call float64 `json:"call,omitempty"`
 }
 
 // View returns what the page shows now.
@@ -316,11 +382,16 @@ func (s *Service) View() View {
 		liveAccount = to
 	}
 	now := s.o.Now()
+	held := s.o.Holds()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v := View{Account: to, Live: live, Chains: chains, Coins: listed, Orders: []Shown{}, Down: s.down, Busy: s.creating}
+	if live {
+		v.HXMR = strconv.FormatFloat(math.Floor(held.HXMR*1e8+0.01)/1e8, 'f', -1, 64)
+		v.Call = s.o.Call()
+	}
 	for _, r := range slices.Backward(s.orders) {
-		v.Orders = append(v.Orders, r.shown(now, liveAccount, s.trouble[r.ID]))
+		v.Orders = append(v.Orders, r.show(now, liveAccount, held.Worth, s.trouble[r.ID]))
 		v.Busy = v.Busy || r.unfinished(now)
 	}
 	return v
@@ -435,33 +506,65 @@ func (s *Service) usual(ctx context.Context, swap wagyu.Swap) string {
 // createWithin is how long Wagyu gets to make an order.
 const createWithin = 20 * time.Second
 
+// Coming says that Monero of a deposit may be on its way.
+func (s *Service) Coming() bool {
+	now := s.o.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.orders, func(r *record) bool { return r.Dir == wagyu.Deposit && r.unfinished(now) })
+}
+
+var errBusy = errors.New("there is an unfinished order; it has to end before the next one")
+
+// begin keeps everybody else from making an order until the returned function is called.
+// It refuses while an order is unfinished.
+func (s *Service) begin() (func(), error) {
+	now := s.o.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.creating {
+		return nil, errors.New("an order is being made; wait for it")
+	}
+	if s.op != nil || slices.ContainsFunc(s.orders, func(r *record) bool { return r.unfinished(now) }) {
+		return nil, errBusy
+	}
+	s.creating = true
+	return func() {
+		s.mu.Lock()
+		s.creating = false
+		s.mu.Unlock()
+	}, nil
+}
+
+// add writes a new order down and puts it in the list.
+func (s *Service) add(ctx context.Context, r *record) error {
+	id, err := s.o.Store.SaveOrder(context.WithoutCancel(ctx), 0, r)
+	if err != nil {
+		slog.Warn("writing an order", "err", err)
+		return errors.New("the bot cannot write to its disk, so it made no order")
+	}
+	r.ID = id
+	s.mu.Lock()
+	first := *r
+	s.orders = append(s.orders, &first)
+	s.mu.Unlock()
+	s.publish(ctx)
+	return nil
+}
+
 // Order makes one order. It runs when a person asks and never again by itself: Wagyu has
 // no way to make a second request harmless. An error means that nothing was asked of
 // Wagyu; whatever became of an order that was asked for is in the view.
 func (s *Service) Order(ctx context.Context, q Request) (View, error) {
-	busy := errors.New("there is an unfinished order; it has to end before the next one")
-	s.mu.Lock()
-	if s.creating {
-		s.mu.Unlock()
-		return View{}, errors.New("an order is being made; wait for it")
+	done, err := s.begin()
+	if err != nil {
+		return View{}, err
 	}
-	s.creating = true
-	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		s.creating = false
-		s.mu.Unlock()
-	}()
+	defer done()
 	s.work.Lock()
 	defer s.work.Unlock()
 
 	now := s.o.Now()
-	s.mu.Lock()
-	unfinished := slices.ContainsFunc(s.orders, func(r *record) bool { return r.unfinished(now) })
-	s.mu.Unlock()
-	if unfinished {
-		return View{}, busy
-	}
 	e, err := s.Quote(ctx, q)
 	if err != nil {
 		return View{}, err
@@ -472,15 +575,9 @@ func (s *Service) Order(ctx context.Context, q Request) (View, error) {
 
 	// What is asked for is on the disk before Wagyu hears of it.
 	r := record{State: asking, Made: now, Since: now, Swap: e.swap, Coin: e.Coin, Expected: e.expected}
-	if r.ID, err = s.o.Store.SaveOrder(context.WithoutCancel(ctx), 0, r); err != nil {
-		slog.Warn("writing an order", "err", err)
-		return View{}, errors.New("the bot cannot write to its disk, so it made no order")
+	if err := s.add(ctx, &r); err != nil {
+		return View{}, err
 	}
-	s.mu.Lock()
-	first := r
-	s.orders = append(s.orders, &first)
-	s.mu.Unlock()
-	s.publish(ctx)
 
 	// A page that is closed now does not stop the request halfway.
 	ctx = context.WithoutCancel(ctx)
@@ -512,13 +609,18 @@ func (s *Service) Refund(ctx context.Context, id int64, address string) (View, e
 	s.work.Lock()
 	defer s.work.Unlock()
 	r, ok := s.get(id)
-	if !ok || r.State != actionRequired || r.Read == nil || r.Read.State.Action != "refund_address" {
+	if !ok || r.State != actionRequired || r.Read == nil || r.Read.State.Action != "refund_address" || r.Dir == wagyu.Withdraw {
 		return View{}, errors.New("this order does not ask for a refund address now")
 	}
-	chain := r.refundChain()
-	if address = strings.TrimSpace(address); !formed(chain, address) {
+	if r.Dir == wagyu.Deposit {
+		var err error
+		if address, err = monero(address); err != nil {
+			return View{}, err
+		}
+	} else if chain := r.refundChain(); !formed(chain, strings.TrimSpace(address)) {
 		return View{}, fmt.Errorf("that is not an address on %s", chainName(chain))
 	}
+	address = strings.TrimSpace(address)
 	within, cancel := context.WithTimeout(context.WithoutCancel(ctx), refundWithin)
 	err := s.o.Wagyu.Refund(within, r.OrderID, r.Session, address)
 	cancel()

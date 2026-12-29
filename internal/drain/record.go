@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fluffypony/wagyubot/internal/hl"
 	"github.com/fluffypony/wagyubot/internal/wagyu"
 )
 
@@ -26,6 +27,13 @@ const (
 	refunded        = "refunded"
 	expired         = "expired"
 	failed          = "failed"
+
+	// Of Monero out, before the HXMR has left. From then on Wagyu's kind is the state.
+	stilling  = "stilling"  // the orders come down
+	signing   = "signing"   // the person's wallet is to sign the transfer
+	sending   = "sending"   // the signed transfer went to Hyperliquid, and nobody has seen it yet
+	unsent    = "unsent"    // the HXMR did not leave
+	cancelled = "cancelled" // it ended before anything was signed
 )
 
 const (
@@ -37,11 +45,16 @@ const (
 	followEvery = 30 * time.Second
 	followLate  = 10 * time.Minute
 	followFor   = 7 * 24 * time.Hour
+	// A transfer whose answer was lost is looked for every ledgerEvery, and after that
+	// every followEvery for lostFollow: it can only have been late.
+	ledgerEvery = 3 * time.Second
+	lostFollow  = time.Hour
 )
 
 // record is what the bot writes down about an order.
 type record struct {
 	ID    int64  `json:"-"`
+	Dir   string `json:"dir,omitempty"` // "" for a swap, or wagyu.Deposit or wagyu.Withdraw
 	State string `json:"state"`
 	Made  int64  `json:"made"`
 	Since int64  `json:"since"` // when the state began
@@ -62,12 +75,30 @@ type record struct {
 	Problem string       `json:"problem,omitempty"` // why it is refused or wrong, or Wagyu's words
 	Noted   string       `json:"noted,omitempty"`   // what the journal was last told
 
+	// Of an order of the bridge. Swap.To is the live account, Swap.Amount the XMR or HXMR
+	// in atomic units, and Address the address to send to.
+	Monero string `json:"monero,omitempty"` // where a withdrawal pays, or a deposit is refunded to
+	Time   uint64 `json:"time,omitempty"`   // the one that the wallet signs for a withdrawal
+	// Signed is written down before it goes to Hyperliquid. It moves exactly this much to
+	// exactly that address, once.
+	Signed *hl.SignedSpotSend `json:"signed,omitempty"`
+	Left   int64              `json:"left,omitempty"` // when the HXMR was seen to have left
+
 	checked int64 // when it was last read
 }
 
 // interval is how long to wait between two reads of an order; 0 when nothing more can
 // happen to it.
 func (r *record) interval(now int64) time.Duration {
+	if r.held() {
+		switch {
+		case r.State == sending:
+			return ledgerEvery
+		case r.State == unsent && r.Signed != nil && now-r.Since < lostFollow.Milliseconds():
+			return followEvery
+		}
+		return 0
+	}
 	switch r.State {
 	case checking, awaitingDeposit, processing, actionRequired, paused, unknown:
 		return followEvery
@@ -78,6 +109,10 @@ func (r *record) interval(now int64) time.Duration {
 	}
 	return 0
 }
+
+// held says that the HXMR of a withdrawal has not been seen to leave, so that Wagyu's
+// order says nothing yet.
+func (r *record) held() bool { return r.Dir == wagyu.Withdraw && r.Left == 0 }
 
 // late says that it is too late to send anything to the address.
 func (r *record) late(now int64) bool { return now >= r.Expires-hideBefore.Milliseconds() }
@@ -92,6 +127,13 @@ func (r *record) arrived() string {
 
 // unfinished says that no other order may be made yet.
 func (r *record) unfinished(now int64) bool {
+	if r.Dir == wagyu.Withdraw {
+		switch r.State {
+		case stilling, asking, checking, signing, sending, awaitingDeposit, processing, actionRequired, paused, unknown:
+			return true
+		}
+		return false
+	}
 	switch r.State {
 	case asking, processing, actionRequired, paused, unknown:
 		return true

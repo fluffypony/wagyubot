@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/fluffypony/wagyubot/internal/fakewagyu"
+	"github.com/fluffypony/wagyubot/internal/hl"
 	"github.com/fluffypony/wagyubot/internal/store"
 	"github.com/fluffypony/wagyubot/internal/wagyu"
 	"rsc.io/qr"
@@ -38,15 +39,18 @@ type rig struct {
 	live  string
 	notes []string
 	mine  string // the proven account
+	k     *hl.Key
+	bridged
 }
 
 func newRig(t *testing.T, coins ...fakewagyu.Coin) *rig {
 	t.Helper()
 	r := &rig{t: t, w: fakewagyu.New(coins...), path: filepath.Join(t.TempDir(), "wagyubot.db")}
 	r.ms.Store(time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC).UnixMilli())
+	r.bridge()
 	r.w.Clock(func() time.Time { return time.UnixMilli(r.ms.Load()) })
 	r.start()
-	t.Cleanup(func() { r.db.Close(); r.w.Close() })
+	t.Cleanup(func() { r.stop(); r.db.Close(); r.w.Close() })
 	r.prove()
 	return r
 }
@@ -65,7 +69,8 @@ func (r *rig) start() {
 			}
 			r.notes = append(r.notes, text)
 		},
-		Changed: func(context.Context) {}})
+		Changed:  func(context.Context) {},
+		Exchange: r.exchange(), Holds: r.holds, Call: r.asked, Stand: r.stand, Resume: r.resume, MustSell: r.why, Moved: r.money})
 	r.must(err)
 	r.db, r.s = db, s
 }
@@ -73,6 +78,7 @@ func (r *rig) start() {
 // restart stops the program and starts it again. The proof of the account is gone.
 func (r *rig) restart() {
 	r.t.Helper()
+	r.stop()
 	r.db.Close()
 	r.start()
 }
@@ -86,7 +92,8 @@ func (r *rig) must(err error) {
 
 func (r *rig) prove() {
 	r.t.Helper()
-	k := key(r.t)
+	r.k = key(r.t)
+	k := r.k
 	text, err := r.s.Challenge(k.Address())
 	r.must(err)
 	r.must(r.s.Prove(k.SignPersonal(text)))

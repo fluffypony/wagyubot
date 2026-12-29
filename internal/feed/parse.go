@@ -120,6 +120,12 @@ func (p *Parser) Parse(r Raw) ([]core.Event, error) {
 		var e core.PowerEvent
 		err := json.Unmarshal(r.Data, &e)
 		return one(e, err)
+	case "own.sending":
+		var e core.SendingEvent
+		err := json.Unmarshal(r.Data, &e)
+		return one(e, err)
+	case "own.moved":
+		return []core.Event{core.MovedEvent{}}, nil
 	case "own.answer":
 		var e core.AnswerEvent
 		err := json.Unmarshal(r.Data, &e)

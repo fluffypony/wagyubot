@@ -11,6 +11,7 @@ import (
 // only while something can be sent there.
 type Shown struct {
 	ID      int64  `json:"id"` // the bot's own number
+	Kind    string `json:"kind,omitempty"`
 	Made    int64  `json:"made"`
 	State   string `json:"state"`
 	OrderID string `json:"order,omitempty"` // Wagyu's number, for its support
@@ -27,6 +28,11 @@ type Shown struct {
 	Refund  string `json:"refund,omitempty"`
 	Support bool   `json:"support,omitempty"` // only Wagyu's support can help from here
 	Open    bool   `json:"open,omitempty"`    // something can still happen
+
+	// Of an order of the bridge.
+	Monero string   `json:"monero,omitempty"` // as Wagyu's order has it: paid, or refunded to
+	Sign   *Signing `json:"sign,omitempty"`
+	TxID   string   `json:"txid,omitempty"` // of the Monero that Wagyu paid
 }
 
 // Deposit is what to send, and where.
@@ -51,6 +57,15 @@ func called(c Coin) string {
 		return c.Symbol
 	}
 	return "coins"
+}
+
+// show says what a person is to see of an order of any kind. worth is the USD value of
+// one HXMR, or 0.
+func (r *record) show(now int64, live string, worth float64, trouble bool) Shown {
+	if r.Dir != "" {
+		return r.bridgeShown(now, worth, trouble)
+	}
+	return r.shown(now, live, trouble)
 }
 
 // short writes an address shortened, to tell two apart.
@@ -250,6 +265,9 @@ func (r *record) refundChain() int64 {
 // news is what the journal is told about an order: a key that changes when there is
 // something new, the line, and whether a person must act. It names no number and no address.
 func (r *record) news(live string) (key, line string, urgent bool) {
+	if r.Dir != "" {
+		return r.bridgeNews()
+	}
 	what := "a swap"
 	if r.Coin.Listed {
 		what = "a swap of " + r.Coin.Symbol
@@ -294,7 +312,7 @@ func (r *record) news(live string) (key, line string, urgent bool) {
 // needs says that a person has to do something now.
 func (r *record) needs(now int64) bool {
 	switch {
-	case r.State == actionRequired:
+	case r.State == actionRequired, r.State == signing, r.needsReview() && r.unfinished(now):
 		return true
 	case r.State == paused:
 		return r.Read != nil && r.Read.State.Reason == "below_minimum"

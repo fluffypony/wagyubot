@@ -185,6 +185,7 @@ type Bot struct {
 	mayRest   bool      // it sleeps, and nobody confirmed that the orders are down
 	missed    *missed   // what they do until the bot has looked again
 	wall      time.Time // the clock on the wall when the bot last looked
+	sent      *bool     // HXMR went out; whether the loss limits were passed already then
 }
 
 // caller is what we know about the agent that uses the bot.
@@ -227,7 +228,8 @@ func New(opt Options) (*Bot, error) {
 	b.state.Store(&State{Version: opt.Version, Time: now, Mode: b.mem.Mode, Since: b.mem.Since, Controls: b.mem.Controls, Phase: Starting, Unsure: b.mem.Mode == Live,
 		Headline: "Connecting to Hyperliquid.", Orders: []Quote{}, Limits: []Limit{}, Calls: Calls{Missing: []string{}}, Needs: []Need{}, Silent: []Silent{}, Forecasts: b.forecasts(), Agent: AgentUse{HeldMax: maxHeld, Wakes: b.mem.Harness, Can: []Harness{}}})
 	if b.drain, err = drain.New(drain.Options{Wagyu: opt.Wagyu, Store: db, Plain: Plain, Now: b.now,
-		Live: b.liveAccount, Note: b.drainNote, Changed: b.drainChanged}); err != nil {
+		Live: b.liveAccount, Note: b.drainNote, Changed: b.drainChanged,
+		Exchange: b.client, Holds: b.holdings, Call: b.asked, Stand: b.stand, Resume: b.resume, MustSell: b.mustSell, Moved: b.moved}); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -591,6 +593,8 @@ func (b *Bot) everySecond(now int64) {
 		}
 	}
 	b.back()
+	b.recountLeft()
+	b.mem.Call.Coming = b.drain.Coming()
 	b.e.Purse.Disk(now, b.unsaved())
 	b.e.Purse.Key(now, b.mem.Mode == Live && b.mem.KeyEnds != 0 && b.mem.KeyEnds-now < day)
 	b.watch(now)

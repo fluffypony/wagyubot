@@ -235,6 +235,14 @@ type (
 	PowerEvent struct {
 		Sleeping bool
 	}
+	// SendingEvent says that a person is about to take HXMR out of the live account, or
+	// that this is over.
+	SendingEvent struct {
+		Sending bool
+	}
+	// MovedEvent says that money left or reached the live account other than by trading,
+	// so that the account is to be read again.
+	MovedEvent struct{}
 	// LinkEvent says that a feed went up or down.
 	LinkEvent struct {
 		Feed string
@@ -293,6 +301,8 @@ func (IssuerEvent) event()  {}
 func (SignersEvent) event() {}
 func (LinkEvent) event()    {}
 func (PowerEvent) event()   {}
+func (SendingEvent) event() {}
+func (MovedEvent) event()   {}
 func (TickEvent) event()    {}
 func (FillEvent) event()    {}
 func (OrderEvent) event()   {}

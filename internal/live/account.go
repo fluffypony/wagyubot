@@ -129,6 +129,17 @@ func (a *Account) resync() {
 	a.out.Sync(a.since, a.paid)
 }
 
+// reread reads the account again, also when a read is under way, because that one may
+// have begun too early. Until then nothing is sent.
+func (a *Account) reread() {
+	switch {
+	case a.syncing:
+		a.again = true
+	case a.synced:
+		a.resync()
+	}
+}
+
 // Submit implements engine.Venue.
 func (a *Account) Submit(now int64, acts []core.Action) {
 	if !a.Ready() {
@@ -184,13 +195,11 @@ func (a *Account) Handle(now int64, ev core.Event) []core.Event {
 		// After a sleep the account is read again. A read that began before it shows
 		// what was there then.
 		a.asleep = e.Sleeping
-		switch {
-		case e.Sleeping:
-		case a.syncing:
-			a.again = true
-		case a.synced:
-			a.resync()
+		if !e.Sleeping {
+			a.reread()
 		}
+	case core.MovedEvent:
+		a.reread()
 	case core.AnswerEvent:
 		a.answer(now, e)
 	case core.OrderEvent:

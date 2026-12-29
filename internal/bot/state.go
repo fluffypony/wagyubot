@@ -418,6 +418,9 @@ func (b *Bot) limits() []Limit {
 	if b.e.Asleep {
 		out = append(out, Limit{From: "rule", Kind: KindPause, Text: "The computer is going to sleep.", Since: b.sleptAt.UnixMilli()})
 	}
+	if b.e.Sending {
+		out = append(out, Limit{From: "rule", Kind: KindPause, Text: "You are taking out Monero. The bot places nothing until the HXMR has left, or you cancel.", Since: b.e.SendingSince()})
+	}
 	for _, h := range b.e.Holds {
 		out = append(out, Limit{ID: h.ID, From: h.From, Kind: h.Kind, Text: h.Text, Since: h.Since, Until: h.Until, News: h.News})
 	}
@@ -465,6 +468,9 @@ func (b *Bot) describe(s *State) (Phase, string) {
 	old := s.Unsure || s.Mode == Live && len(s.Orders) > 0 // may rest although the bot cannot trade
 	stopped := slices.ContainsFunc(s.Limits, func(l Limit) bool { return l.From == engine.You && (l.Kind == KindPause || l.Kind == KindSell) })
 	leaving := len(s.Limits) > 0 && s.Limits[0].Kind == KindSell && s.Money.HXMRUSD > core.MinOrderUSD
+	if b.e.Sending && !stopped && !b.e.Asleep {
+		return Paused, "No orders while you take out Monero. They come back when the HXMR has left, or when you cancel."
+	}
 	switch {
 	case !b.e.Asleep:
 	case b.mayRest:

@@ -5,6 +5,7 @@ import (
 
 	"github.com/fluffypony/wagyubot/internal/drain"
 	"github.com/fluffypony/wagyubot/internal/store"
+	"github.com/fluffypony/wagyubot/internal/strategy"
 )
 
 // The drain turns a coin that a person has into USDC on their account. It is apart from
@@ -19,6 +20,27 @@ func (b *Bot) liveAccount() string {
 		return s.Money.Account
 	}
 	return ""
+}
+
+// holdings is what the live account holds, for taking Monero out.
+func (b *Bot) holdings() drain.Holdings {
+	s := b.State()
+	if s.Mode != Live {
+		return drain.Holdings{}
+	}
+	h := drain.Holdings{HXMR: s.Money.HXMR, Worth: s.Market.Fair, Hedge: strategy.HedgeCost(s.Money.Fees)}
+	if h.HXMR > 0 && s.Money.HXMRUSD > 0 {
+		h.Worth = s.Money.HXMRUSD / h.HXMR
+	}
+	return h
+}
+
+// asked is the most Monero that a standing call asks the live account for, or 0.
+func (b *Bot) asked() float64 {
+	if s := b.State(); s.Mode == Live && s.Calls.Now != nil {
+		return s.Calls.Now.XMR
+	}
+	return 0
 }
 
 func (b *Bot) drainNote(ctx context.Context, level store.Level, text string) {

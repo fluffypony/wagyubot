@@ -6,12 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"time"
 
 	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/feed"
-	"github.com/fluffypony/wagyubot/internal/live"
 	"github.com/fluffypony/wagyubot/internal/store"
 )
 
@@ -25,7 +23,6 @@ var dozeMost = 2 * time.Minute
 const gapMost = 10 * time.Second
 
 var (
-	errAwake = errors.New("the computer is awake again")
 	// What the journal says when nobody confirmed that the orders are down. That is no
 	// alarm yet: a Linux desktop cuts the network off in the same moment, and the orders
 	// are down all the same. What became of them, the bot says when it is awake.
@@ -43,8 +40,11 @@ func (b *Bot) Sleep(ctx context.Context) {
 		try, stop = context.WithDeadline(ctx, end.Add(-time.Until(end)/10))
 		defer stop()
 	}
-	err := b.takeDown(try)
-	if errors.Is(err, errAwake) {
+	err := b.takeDown(try, func() {
+		b.sleptAt, b.mayRest = time.Now(), false
+		b.power(true)
+	}, func() bool { return b.e.Asleep })
+	if errors.Is(err, errStandEnded) {
 		return
 	}
 	// The loop may be busy. The computer does not wait for the line.
@@ -59,75 +59,6 @@ func (b *Bot) Sleep(ctx context.Context) {
 	case <-written:
 	case <-ctx.Done():
 	}
-}
-
-// takeDown returns nil when no order of the bot rests.
-func (b *Bot) takeDown(ctx context.Context) error {
-	if err := b.do(ctx, func() error {
-		b.sleptAt, b.mayRest = time.Now(), false
-		b.power(true)
-		return nil
-	}); err != nil {
-		return err
-	}
-	var failed error  // the last one, for the log
-	var ask time.Time // not before then: an exchange that refuses must not be flooded
-	wait := 250 * time.Millisecond
-	// Past half of the time, ask the exchange although an answer is still missing.
-	late := time.Now().Add(time.Hour)
-	if end, ok := ctx.Deadline(); ok {
-		late = time.Now().Add(time.Until(end) / 2)
-	}
-	for {
-		var wire *live.Wire
-		var quiet, down bool // nothing is on its way; the main account shows no quote
-		err := b.do(ctx, func() error {
-			if !b.e.Asleep {
-				return errAwake
-			}
-			wire = b.wire
-			quiet = wire == nil || wire.Settled()
-			down = !slices.ContainsFunc(b.e.Main.Venue.Open(), func(o core.Order) bool { return o.Tif == core.PostOnly && !o.Refused })
-			return nil
-		})
-		switch {
-		case ctx.Err() != nil:
-			return unconfirmed(failed)
-		case err != nil:
-			return err
-		case wire == nil:
-			if down {
-				return nil
-			}
-		case time.Now().After(ask) && (quiet || time.Now().After(late)):
-			// The books are not enough: only the exchange knows what rests there.
-			n, err := wire.CancelAll(ctx)
-			ask, wait = time.Now().Add(wait), min(2*wait, 2*time.Second)
-			switch {
-			case errors.Is(err, live.ErrKey):
-				return errNoKey
-			case err != nil:
-				if ctx.Err() == nil {
-					failed = err
-				}
-			case n == 0 && quiet:
-				wire.Unarm(ctx)
-				return nil
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return unconfirmed(failed)
-		case <-time.After(20 * time.Millisecond):
-		}
-	}
-}
-
-func unconfirmed(failed error) error {
-	if failed != nil {
-		slog.Warn("cannot take the orders down before the computer sleeps", "err", failed)
-	}
-	return errUnconfirmed
 }
 
 // power tells the engine. It runs in the loop.

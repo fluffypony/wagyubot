@@ -30,6 +30,11 @@ type Engine struct {
 	// Asleep is set while the computer is about to sleep or sleeps. Nobody quotes then:
 	// every trader takes its quotes down and sends nothing else.
 	Asleep bool
+	// Sending is set while a person takes HXMR out of the main account. The main account
+	// then places nothing, not even a hedge, and HXMR in an offer could not be sent. It is
+	// a second reason for a standstill beside Asleep: orders come back when neither holds.
+	Sending bool
+	since   int64 // when Sending began
 	// CallTwin follows its own calls for Monero on paper, and Own is the call of the
 	// user's account. Asks says that the user wants calls. Either may be nil.
 	CallTwin *CallTwin
@@ -96,7 +101,8 @@ func (e *Engine) Apply(now int64, events []core.Event) {
 		if ev = e.clean(now, ev); ev == nil {
 			continue
 		}
-		if p, ok := ev.(core.PowerEvent); ok {
+		switch p := ev.(type) {
+		case core.PowerEvent:
 			e.Asleep = p.Sleeping
 			if e.CallTwin != nil { // what they judged before is old when the computer wakes
 				e.CallTwin.Call.up, e.CallTwin.Call.from = false, 0
@@ -104,6 +110,8 @@ func (e *Engine) Apply(now int64, events []core.Event) {
 			if e.Own != nil {
 				e.Own.up, e.Own.from = false, 0
 			}
+		case core.SendingEvent:
+			e.Sending, e.since = p.Sending, now
 		}
 		e.Market.Apply(now, ev)
 		e.Guard.Apply(now, e.Market, ev)
@@ -120,6 +128,9 @@ func (e *Engine) Apply(now int64, events []core.Event) {
 			t.Withdraw(now)
 		}
 		return
+	}
+	if e.Sending && e.Main != nil {
+		e.Main.Withdraw(now)
 	}
 	// A negative difference means that the clock was corrected. That must not stop us.
 	if d := now - e.last; d >= 0 && d < decideEvery {
@@ -146,6 +157,11 @@ func (e *Engine) Apply(now int64, events []core.Event) {
 		if t.Follows && e.Ladder != nil && e.Ladder.Rest {
 			lim.Pause = true
 		}
+		if e.Sending && t == e.Main {
+			t.Limits = lim // so that the bot can see whether it has to sell
+			t.Withdraw(now)
+			continue
+		}
 		t.Decide(now, e.Market, lim)
 	}
 	e.call(now)
@@ -159,10 +175,13 @@ func (e *Engine) call(now int64) {
 		return
 	}
 	w.Step(now, e.Market, e.Rule, true)
-	if e.Own != nil {
+	if e.Own != nil && !e.Sending { // nobody is asked for Monero while they take some out
 		e.Own.Step(now, e.Market, e.Main, e.Rule, e.Asks && e.Live && w.Proven(e.Market))
 	}
 }
+
+// SendingSince is when the standstill for sending began.
+func (e *Engine) SendingSince() int64 { return e.since }
 
 // follow hands the ladder's distance to the traders that use it.
 func (e *Engine) follow() {
