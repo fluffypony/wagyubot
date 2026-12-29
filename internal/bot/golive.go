@@ -478,7 +478,7 @@ func (b *Bot) GoPaper(ctx context.Context, sure bool) error {
 		}
 		_ = os.Remove(b.keyPath())
 		m := &b.mem
-		m.Mode, m.Account, m.KeyEnds, m.LiveAt, m.Since, m.Outflow = Paper, "", 0, 0, m.Born, nil
+		m.Mode, m.Account, m.KeyEnds, m.LiveAt, m.Since, m.Outflow, m.NeverSleeps = Paper, "", 0, 0, m.Born, nil, false
 		b.trouble = ""
 		b.e.Main, b.e.Live = b.paper, false
 		b.e.Purse = b.e.Purse.Next()

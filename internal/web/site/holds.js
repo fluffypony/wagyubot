@@ -41,6 +41,14 @@ function action(need, state, live, swaps, coins) {
     case "key":
     case "account":
       return state.mode === "live" && h("button", { type: "button", class: "btn", onclick: () => live.renew(state.money.account) }, "Approve a new key");
+    case "sleep":
+      return h("button", {
+        type: "button", class: "btn", onclick: (e) =>
+          run(e.target, async () => {
+            send(await post("/api/sleepless"));
+            toast("Noted. If the computer does sleep, the bot warns you again.");
+          }),
+      }, "It never sleeps now");
     case "upgrade":
       return h("button", {
         type: "button", class: "btn", onclick: async () => {

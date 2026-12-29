@@ -199,6 +199,7 @@ func (d *demo) handler(site string) http.Handler {
 	post("/api/stop", func(w *world, q request) (any, error) { w.stop(q.Sell); return nil, nil })
 	post("/api/start", func(w *world, _ request) (any, error) { w.start(); return nil, nil })
 	post("/api/clear", func(w *world, _ request) (any, error) { w.clear(); return nil, nil })
+	post("/api/sleepless", func(w *world, _ request) (any, error) { w.sleepless(); return nil, nil })
 	post("/api/release", func(w *world, q request) (any, error) { return nil, w.release(q.ID) })
 	post("/api/agent", func(w *world, q request) (any, error) { return nil, w.setHarness(q.Harness) })
 	post("/api/live/check", func(w *world, q request) (any, error) {

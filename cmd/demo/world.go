@@ -37,6 +37,7 @@ var scenes = []struct{ name, what string }{
 	{"keyends", "live, and the key ends soon"},
 	{"deadkey", "live, and Hyperliquid no longer accepts the key"},
 	{"upgrade", "a new version is out"},
+	{"sleeps", "live, on a computer that may sleep unwatched"},
 	{"locked", "a browser that was not let in"},
 	{"drain", "on paper, with an account that a wallet has shown, before the first swap"},
 	{"swap", "live, with a swap that waits for the coins, and two earlier ones"},
@@ -171,7 +172,7 @@ func newWorld(scene string, now time.Time, every time.Duration) *world {
 	case "fresh", "starting", "locked":
 		age = 4 * minute
 		w.harness, w.agent, w.calls, w.seen, w.worth = "", "", 0, 0, 0
-	case "live", "keyends", "deadkey", "swap", "swapdone", "out", "outsign", "outdone", "call", "callwait", "calldone":
+	case "live", "keyends", "deadkey", "sleeps", "swap", "swapdone", "out", "outsign", "outdone", "call", "callwait", "calldone":
 		age = 9 * hour
 		w.mode, w.controls = bot.Live, engine.Controls{Budget: 2000, Risk: "steady", News: "balanced"}
 		w.full = ms + 15*hour
@@ -231,8 +232,8 @@ func newWorld(scene string, now time.Time, every time.Duration) *world {
 				Verdict: bot.Real, Note: "KuCoin says it on its own site."},
 			store.News{ID: "coingape-1", Time: at + 9*minute, Source: "CoinGape", Tier: 2, Title: "KuCoin to delist Monero on 30 November",
 				URL: "https://coingape.com/", Kind: "delisting", Weight: 3})
-		w.note(at+10*minute, store.Notice, "news", "news", "Forecast: Monero falls after such a notice. It counts from "+time.UnixMilli(at+30*minute).Format("15:04")+" on, for 24 hours. KuCoin: "+title)
-		w.expects.Now = append(w.expects.Now, bot.Forecast{Who: bot.Rule, Side: -1, Why: "KuCoin: " + title, News: "kucoin-1",
+		w.note(at+10*minute, store.Notice, "news", "news", "Forecast: Monero falls after such a notice. It counts from "+time.UnixMilli(at+30*minute).Format("15:04")+" on, for 24 hours. KuCoin: "+`"`+title+`"`)
+		w.expects.Now = append(w.expects.Now, bot.Forecast{Who: bot.Rule, Side: -1, Why: `KuCoin: "` + title + `"`, News: "kucoin-1",
 			Opens: at + 30*minute, Ends: at + 30*minute + day, From: w.price(at + 30*minute)})
 	case "live":
 		w.expects.Now = append(w.expects.Now, bot.Forecast{Who: engine.Agent, Side: 1, News: "n3",
@@ -244,6 +245,8 @@ func newWorld(scene string, now time.Time, every time.Duration) *world {
 		w.needs = append(w.needs, bot.Need{Kind: "account", Text: "Hyperliquid does not accept the bot's key any more. Approve it again on the dashboard."})
 	case "upgrade":
 		w.needs = append(w.needs, bot.Need{Kind: "upgrade", Text: "Version 0.10.0 is out. Run: wagyubot upgrade"})
+	case "sleeps":
+		w.needs = append(w.needs, bot.Need{Kind: "sleep", Text: "The bot can neither keep this computer awake nor hear when it goes to sleep, so its orders would stay at Hyperliquid then. Set the computer never to sleep while the bot trades with real money."})
 	case "badday":
 		w.dayLoss, w.lost, w.dayGain = 26.4, 41.2, -24.9
 		w.parts.Price -= 14
@@ -739,6 +742,11 @@ func (w *world) clear() {
 	w.holds = slices.DeleteFunc(w.holds, func(l bot.Limit) bool { return l.Stays })
 	w.needs = slices.DeleteFunc(w.needs, func(n bot.Need) bool { return n.Kind == "clear" })
 	w.note(time.Now().UnixMilli(), store.Notice, "you", "alarm", "The alarms were checked and cleared. The loss limits count from here.")
+}
+
+func (w *world) sleepless() {
+	w.needs = slices.DeleteFunc(w.needs, func(n bot.Need) bool { return n.Kind == "sleep" })
+	w.note(time.Now().UnixMilli(), store.Info, "you", "setting", "You have set this computer never to sleep.")
 }
 
 func (w *world) release(id int64) error {

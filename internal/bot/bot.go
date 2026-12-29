@@ -122,6 +122,8 @@ type memory struct {
 	LiveBooks engine.Saved `json:"liveBooks"`
 	// Outflow watches the loss limits while HXMR leaves the live account, or is nil.
 	Outflow *outflow `json:"outflow,omitempty"`
+	// NeverSleeps says that a person has set the computer never to sleep.
+	NeverSleeps bool `json:"neverSleeps,omitempty"`
 	// Real is what the live orders filled, and what the simulation expected of them.
 	Real paper.Tally `json:"real"`
 }
@@ -182,13 +184,14 @@ type Bot struct {
 	harnesses []Harness
 	caller    caller
 	pending   *approval
-	silent    []Silent  // news sources that do not answer
-	sleptAt   time.Time // when the computer said that it will sleep
-	mayRest   bool      // it sleeps, and nobody confirmed that the orders are down
-	missed    *missed   // what they do until the bot has looked again
-	wall      time.Time // the clock on the wall when the bot last looked
-	noHold    lack      // the computer cannot be kept awake
-	deaf      lack      // the bot does not hear that the computer is about to sleep
+	silent    []Silent    // news sources that do not answer
+	sleptAt   time.Time   // when the computer said that it will sleep
+	mayRest   bool        // it sleeps, and nobody confirmed that the orders are down
+	missed    *missed     // what they do until the bot has looked again
+	wall      time.Time   // the clock on the wall when the bot last looked
+	noHold    atomic.Bool // the computer cannot be kept awake
+	deaf      atomic.Bool // the bot does not hear that the computer is about to sleep
+	warned    string      // what the journal last heard of these two
 }
 
 // caller is what we know about the agent that uses the bot.

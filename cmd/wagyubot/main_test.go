@@ -311,14 +311,8 @@ func TestTheComputerThatCannotBeWatched(t *testing.T) {
 	w.start(unwatched + "=1")
 	w.until("paper orders", trading)
 	w.goLive()
-	w.until("both needs", func(s *bot.State) bool {
-		n := 0
-		for _, x := range s.Needs {
-			if x.Kind == "sleep" {
-				n++
-			}
-		}
-		return n == 2
+	w.until("one need for both", func(s *bot.State) bool {
+		return slices.ContainsFunc(s.Needs, func(n bot.Need) bool { return n.Kind == "sleep" && strings.Contains(n.Text, "neither keep") })
 	})
 }
 

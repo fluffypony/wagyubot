@@ -111,6 +111,9 @@ func TestTheDrainIsForAPersonOnly(t *testing.T) {
 			t.Errorf("a stranger and %s: %d", route, code)
 		}
 	}
+	if code, body := agent.ask("POST /api/sleepless", map[string]any{}); code != http.StatusForbidden || !strings.Contains(body, "Only a person") {
+		t.Errorf("the agent answers the warning about sleep: %d %s", code, body)
+	}
 	if w.Count(fakewagyu.Tokens)+w.Count(fakewagyu.Quote)+w.Count(fakewagyu.Create) != 0 {
 		t.Fatal("a refused caller reached Wagyu")
 	}

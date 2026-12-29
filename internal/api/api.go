@@ -417,6 +417,7 @@ func (s *Server) routes(site fs.FS) {
 	})
 	s.handle("POST /api/start", true, func(_ string, r *http.Request) (any, error) { return nil, b.Start(r.Context()) })
 	s.handle("POST /api/clear", true, func(_ string, r *http.Request) (any, error) { return nil, b.Clear(r.Context()) })
+	s.handle("POST /api/sleepless", true, func(_ string, r *http.Request) (any, error) { return nil, b.NeverSleeps(r.Context()) })
 	s.handle("POST /api/live/check", true, func(_ string, r *http.Request) (any, error) {
 		q, err := read[accountRequest](r)
 		if err != nil {

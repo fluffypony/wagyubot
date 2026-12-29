@@ -623,29 +623,49 @@ func TestSleepWithoutAWord(t *testing.T) {
 func TestSleepThatTheBotCannotPrevent(t *testing.T) {
 	t.Parallel()
 	r, _ := sleeper(t)
-	needs := func(s *State) (n int) {
+	need := func(s *State) string {
 		for _, x := range s.Needs {
 			if x.Kind == "sleep" {
-				n++
+				return x.Text
 			}
 		}
-		return n
+		return ""
 	}
-	r.b.CannotStayAwake(true)
 	r.b.CannotHearSleep(true)
-	r.until("two needs", func(s *State) bool { return needs(s) == 2 })
+	r.until("a need", func(s *State) bool { return strings.Contains(need(s), "never to sleep") })
 	time.Sleep(2500 * time.Millisecond)
-	if j := r.lines(); len(j) != 2 || !strings.Contains(j[0]+j[1], "never to sleep") {
+	if j := r.lines(); len(j) != 1 || j[0] != need(r.b.State()) {
 		t.Fatalf("%q", j)
 	}
-	r.b.CannotStayAwake(false)
-	r.b.CannotHearSleep(false)
-	r.until("no need", func(s *State) bool { return needs(s) == 0 })
+	r.b.CannotStayAwake(true)
+	r.until("one need for both", func(s *State) bool { return strings.Contains(need(s), "neither keep") })
+
+	// A person has seen to it, and that lasts through a restart.
+	r.must(r.b.NeverSleeps(ctx))
+	r.until("no need", func(s *State) bool { return need(s) == "" })
+	r.stop()
+	r = run(t, r.x, r.dir)
+	r.b.CannotHearSleep(true)
+	r.until("trading", func(s *State) bool { return s.Mode == Live && s.Phase == Trading })
+	if s := r.b.State(); need(s) != "" {
+		t.Fatal(need(s))
+	}
+	// But not through a sleep.
+	r.b.Sleep(ctx)
+	r.b.Woke()
+	r.until("the need again", func(s *State) bool { return need(s) != "" })
 
 	// Paper money is not at risk.
-	r.b.CannotHearSleep(true)
+	r.until("trading", func(s *State) bool { return s.Phase == Trading })
 	r.must(r.b.Stop(ctx, false))
 	r.until("no orders", func(*State) bool { return r.resting() == 0 })
 	r.must(r.b.GoPaper(ctx, true))
-	r.until("no need on paper", func(s *State) bool { return s.Mode == Paper && needs(s) == 0 })
+	r.until("no need on paper", func(s *State) bool { return s.Mode == Paper && need(s) == "" })
+	r.must(r.b.NeverSleeps(ctx))
+	r.must(r.b.do(ctx, func() error {
+		if r.b.mem.NeverSleeps {
+			t.Error("it answers a warning that does not stand")
+		}
+		return nil
+	}))
 }

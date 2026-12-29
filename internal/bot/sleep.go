@@ -8,10 +8,10 @@ import (
 	"log/slog"
 	"math"
 	"slices"
-	"sync/atomic"
 	"time"
 
 	"github.com/fluffypony/wagyubot/internal/core"
+	"github.com/fluffypony/wagyubot/internal/engine"
 	"github.com/fluffypony/wagyubot/internal/feed"
 	"github.com/fluffypony/wagyubot/internal/live"
 	"github.com/fluffypony/wagyubot/internal/store"
@@ -36,47 +36,53 @@ var (
 	errNoKey       = errors.New("it does not accept the bot's key, so nobody can take them down")
 )
 
-// lack is something that the system does not do for the bot.
-type lack struct {
-	so   atomic.Bool
-	told bool // the journal knows; for the loop
-}
-
 // CannotStayAwake says whether the system refuses to keep the computer awake.
-func (b *Bot) CannotStayAwake(so bool) { b.noHold.so.Store(so) }
+func (b *Bot) CannotStayAwake(so bool) { b.noHold.Store(so) }
 
 // CannotHearSleep says whether nobody tells the bot that the computer is about to sleep.
-func (b *Bot) CannotHearSleep(so bool) { b.deaf.so.Store(so) }
+func (b *Bot) CannotHearSleep(so bool) { b.deaf.Store(so) }
 
-const (
-	textNoHold = "The bot cannot keep this computer awake. Set the computer never to sleep while the bot trades with real money."
-	textDeaf   = "The bot cannot hear when this computer goes to sleep, so its orders would stay at Hyperliquid then. Set the computer never to sleep while the bot trades with real money."
-)
-
-// unwatched is what a person has to know about sleep, which matters with real money.
-func (b *Bot) unwatched() (out []string) {
-	if b.mem.Mode == Live && b.deaf.so.Load() {
-		out = append(out, textDeaf)
+// unwatched is what a person has to do about sleep, or "". That is nothing on paper
+// money, and nothing once they say that the computer never sleeps: a server may offer
+// the bot neither of the two, and never sleep all the same.
+func (b *Bot) unwatched() string {
+	what := ""
+	switch noHold, deaf := b.noHold.Load(), b.deaf.Load(); {
+	case b.mem.Mode != Live || b.mem.NeverSleeps:
+	case noHold && deaf:
+		what = "The bot can neither keep this computer awake nor hear when it goes to sleep, so its orders would stay at Hyperliquid then."
+	case deaf:
+		what = "The bot cannot hear when this computer goes to sleep, so its orders would stay at Hyperliquid then."
+	case noHold:
+		what = "The bot cannot keep this computer awake."
 	}
-	if b.mem.Mode == Live && b.noHold.so.Load() {
-		out = append(out, textNoHold)
+	if what != "" {
+		what += " Set the computer never to sleep while the bot trades with real money."
 	}
-	return out
+	return what
 }
 
-// warnSleep writes each of those into the journal once, for as long as it is so. It runs
-// in the loop.
+// warnSleep writes that into the journal when it is new. It runs in the loop.
 func (b *Bot) warnSleep() {
-	for _, l := range []struct {
-		lack *lack
-		text string
-	}{{&b.deaf, textDeaf}, {&b.noHold, textNoHold}} {
-		so := b.mem.Mode == Live && l.lack.so.Load()
-		if so && !l.lack.told {
-			b.note(store.Urgent, "bot", "trouble", l.text)
-		}
-		l.lack.told = so
+	text := b.unwatched()
+	if text != "" && text != b.warned {
+		b.note(store.Urgent, "bot", "trouble", text)
 	}
+	b.warned = text
+}
+
+// NeverSleeps is a person's answer to that warning: they have seen to it. It counts until
+// the computer sleeps after all, or the bot goes back to paper money.
+func (b *Bot) NeverSleeps(ctx context.Context) error {
+	return b.change(ctx, func() error {
+		if b.unwatched() == "" {
+			return nil
+		}
+		b.mem.NeverSleeps = true
+		b.note(store.Info, engine.You, "setting", "You have set this computer never to sleep.")
+		b.save()
+		return nil
+	})
 }
 
 // Sleep takes every order down before the computer sleeps. It returns when the
@@ -127,6 +133,7 @@ func (b *Bot) Sleep(ctx context.Context) {
 
 // power tells the engine. It runs in the loop.
 func (b *Bot) power(sleeping bool) {
+	b.mem.NeverSleeps = false // it does
 	d, _ := json.Marshal(core.PowerEvent{Sleeping: sleeping})
 	b.step(feed.Raw{T: b.now(), Src: "own.power", Data: d})
 }

@@ -144,7 +144,8 @@ func (c *cli) printState(s *bot.State) {
 	if len(s.Needs) > 0 {
 		c.line()
 	}
-	how := map[string]string{"clear": "When you have checked it, run: wagyubot clear", "key": "Or run: wagyubot live", "account": ""}
+	how := map[string]string{"clear": "When you have checked it, run: wagyubot clear", "key": "Or run: wagyubot live", "account": "",
+		"sleep": "Then press the button on the dashboard. To open it, run: wagyubot"}
 	for i, n := range s.Needs {
 		label := ""
 		if i == 0 {
