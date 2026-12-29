@@ -22,16 +22,16 @@ var (
 	// disowned finds a headline that says of itself that it is not to be taken as news. The
 	// words count only where they speak of the headline: "a fake deposit attack" is an attack.
 	disowned = re(strings.NewReplacer(
-		"{no}", `(?:rumou?r(?:s|ed)?|unconfirmed|unverified|false|fake|hoax|denied|debunked)`,
-		"{item}", `(?:news|reports?|claims?|rumou?rs?|alarm|stor(?:y|ies)|headline|posts?|announcement)`,
+		"{no}", `(?:rumou?r(?:s|ed)?|unconfirmed|unverified|not (?:yet )?confirmed|false|fake|hoax|denied|debunked)`,
+		"{item}", `(?:news|reports?|claims?|rumou?rs?|alarm|alert|stor(?:y|ies)|headline|posts?|announcement|screenshots?|images?|leaks?)`,
 	).Replace(strings.Join([]string{
 		`\bfact[- ]?check`,
 		// A label in front: "Rumour: ...", "[FAKE] ...", "Unconfirmed report: ...".
 		`^\W*(?:\w+\W+){0,2}?{no}(?: {item}| has it)?\W*(?::|\||\.|!|\]|\)| [-–—] |$)`,
-		// Or behind: "... (unconfirmed)", "... - rumour". Or said in words: "the report is false".
-		`(?:[:;,|(\[]| [-–—]) ?{no}(?: {item})?\W*$`,
+		// Or behind: "... (unconfirmed)", "...? Rumour". Or said in words: "the report is false".
+		`(?:[:;,.?|(\[]| [-–—]) ?{no}(?: {item})?\W*$`,
 		`\b{item} (?:is|are|was|were) (?:an? )?{no}\b|\b(?:unconfirmed|unverified) {item}\b`,
-		`\brumou?r has it\b|\baccording to (?:an? )?(?:unconfirmed )?rumou?rs?\b`,
+		`\brumou?rs? (?:ha(?:s|ve) it|says?|claims?|suggests?)\b|\baccording to (?:an? )?(?:unconfirmed )?rumou?rs?\b`,
 	}, "|")))
 )
 

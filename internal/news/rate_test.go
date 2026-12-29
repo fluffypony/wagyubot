@@ -292,6 +292,8 @@ func TestDisowned(t *testing.T) {
 	} {
 		// The lines under it repeat the claim, and a post has no title.
 		for _, j := range []judgement{rate("", title, claim+"."), rate("", "", title+"\n"+claim+".")} {
+		"RUMOR ALERT: " + claim, claim + ", rumor says", claim + ", sources say (not confirmed)", "Not yet confirmed: " + claim,
+		"Unverified screenshot shows that " + claim, claim + "? Not confirmed",
 			if j.kind != "" {
 				t.Errorf("%q: %s %d", title, j.kind, j.weight)
 			}
