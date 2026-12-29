@@ -61,6 +61,11 @@ type trial struct {
 	held    float64
 	counted bool  // it is in Tally.Orders
 	end     int64 // exchange time at which the real order was gone, 0 while it is there
+	oid     int64 // of the real order, once the exchange has answered
+	// A change takes time to arrive, and what fills until then is of the order before
+	// it: before is that trial, and from is when the copy has the change.
+	before *trial
+	from   int64
 }
 
 // Shadow holds the paper copies of one real account's orders.
@@ -95,7 +100,12 @@ func (s *Shadow) Submit(now int64, acts []core.Action) {
 		case o.Coin != core.HXMR || o.Tif != core.PostOnly:
 			continue
 		default:
-			s.trials[o.Cloid] = &trial{px: o.Px}
+			t := &trial{px: o.Px}
+			if b := s.trials[o.Cloid]; b != nil && act.Modify != nil {
+				b.before = nil // one change at a time
+				t.before, t.from = b, now+s.sim.Latency
+			}
+			s.trials[o.Cloid] = t
 			c := *o
 			// The copy may have filled already. Then the changed order is new to it.
 			if act = (core.Action{Place: &c}); s.sim.find(c.Cloid) != nil {
@@ -115,12 +125,23 @@ func (s *Shadow) Forget() {
 // Handle shows one event to the copies, after the real account has seen it. out is
 // what happened to the real account with it, and open is what it has open now.
 func (s *Shadow) Handle(now int64, ev core.Event, out []core.Event, open []core.Order) {
+	if a, ok := ev.(core.AnswerEvent); ok {
+		for _, r := range a.Orders {
+			if t := s.trials[r.Cloid]; t != nil && r.Oid != 0 {
+				t.oid = r.Oid
+			}
+		}
+	}
 	for _, r := range s.sim.Handle(now, ev) {
 		f, ok := r.(core.FillEvent)
 		if !ok {
 			continue
 		}
-		switch t := s.trials[f.Fill.Cloid]; {
+		t := s.trials[f.Fill.Cloid]
+		if t != nil && t.before != nil && f.Fill.Time-s.sim.Seen < t.from {
+			t = t.before
+		}
+		switch {
 		case t == nil:
 		case t.resting:
 			s.count(now, t)
@@ -136,6 +157,10 @@ func (s *Shadow) Handle(now int64, ev core.Event, out []core.Event, open []core.
 			continue
 		}
 		if t := s.trials[f.Fill.Cloid]; t != nil {
+			// The exchange gives a changed order a new number, so the old one tells.
+			if b := t.before; b != nil && b.oid != 0 && f.Fill.Oid == b.oid {
+				t = b
+			}
 			s.rests(now, t)
 			s.count(now, t)
 			s.Tally.Real += f.Fill.Px * f.Fill.Sz
@@ -152,6 +177,11 @@ func (s *Shadow) Handle(now int64, ev core.Event, out []core.Event, open []core.
 		}
 	}
 	for id, t := range s.trials {
+		// A change that never rested leaves the order before it, which was there until now.
+		if !there[id] && !t.resting && t.before != nil {
+			t = t.before
+			s.trials[id] = t
+		}
 		switch {
 		case there[id]:
 		case !t.resting: // refused, or taken down before it rested

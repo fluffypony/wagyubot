@@ -163,6 +163,44 @@ func TestWhatTheComparisonCounts(t *testing.T) {
 	c.counted("sold", 325.5, 450.5, 6)
 }
 
+// Both the order and its copy may fill while a change is on its way. That is still the
+// order as it was: one order, not two.
+func TestAFillDuringAChangeIsOfTheOrderBeforeIt(t *testing.T) {
+	// The exchange refuses the change, because the order was filled before it arrived.
+	c := newCompared(t, 0)
+	c.do(core.Action{Place: c.order("a", core.Buy, 100, 1)})
+	c.answer("a", "open")
+	c.filled("a", c.trade(100, 0.25), 100, 0.25)
+	c.do(core.Action{Modify: c.order("a", core.Buy, 100.5, 1)})
+	at := c.now + 50
+	c.filled("a", at, 100, 0.75)
+	c.answer("a", "gone")
+	c.counted("refused", 100, 25, 1)
+	// The public trade that took it comes after the exchange's word.
+	c.at(core.TradeEvent{Coin: core.HXMR, Time: at, Side: core.Sell, Px: 100, Sz: 0.75})
+	c.counted("its trade", 100, 100, 1)
+
+	// A change that travels for five seconds and is accepted.
+	c = newCompared(t, 0)
+	c.Shadow.Delays(5000, 100)
+	c.do(core.Action{Place: c.order("a", core.Buy, 100, 1)})
+	for range 6 {
+		c.book(0)
+	}
+	c.answer("a", "open")
+	c.filled("a", c.trade(100, 0.25), 100, 0.25)
+	c.do(core.Action{Modify: c.order("a", core.Buy, 99.5, 1)})
+	c.filled("a", c.trade(100, 0.25), 100, 0.25)
+	c.answer("a", "open")
+	c.counted("on its way", 50, 50, 1)
+	// What it fills after that is of the new version.
+	for range 6 {
+		c.book(0)
+	}
+	c.filled("a", c.trade(99.5, 0.25), 99.5, 0.25)
+	c.counted("changed", 74.875, 74.875, 2)
+}
+
 // An account with other people in front of it, which only the truth knows about, gets
 // that share of the fills. The copy is never refused for lack of balance or quota.
 func TestTheComparisonFindsAQueue(t *testing.T) {
