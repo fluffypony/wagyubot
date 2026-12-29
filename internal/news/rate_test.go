@@ -343,6 +343,7 @@ func TestThefts(t *testing.T) {
 			"Trader on PLACE loses $21M in private key hack", "Lending vault on Hyperliquid drained of $3.6M", "Hyperliquid DeFi protocol hacked for $5M",
 			"PLACE token drops 45% after hackers drain $285M from Drift", "PLACE volumes surge after $285M hack", "PLACE open interest jumps as hackers drain $285M from Drift",
 			"PLACE investigates $5M exploit of Drift", "PLACE reports exploit bounty of $5M", "PLACE, the exchange that Drift's users flee to, gains $200M after hack",
+			"PLACE warns of North Korean hacking attempts", "PLACE warns of supply chain attack", "PLACE freezes wallet after hackers drain $285M", "PLACE freezes $5M after Drift hack",
 			"Hypervault hack on PLACE", "$3.6M Hypervault exploit on PLACE", "Hypervault exploit on PLACE sends TVL lower", "$21M theft on PLACE", "Private key hack on PLACE costs trader $21M",
 			"Hack on PLACE user nets $21M", "Hack on Drift sends traders to PLACE", "PLACE launches hack insurance fund", "Binance founder's attack on PLACE sparks debate"})
 	real, err := os.ReadFile("testdata/thefts.txt")

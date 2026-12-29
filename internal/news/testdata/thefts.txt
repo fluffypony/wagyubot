@@ -100,9 +100,12 @@
 + Record hack on PLACE raises questions over security, shakes investor confidence
 + Hack at PLACE sends crypto developers scrambling to lock down API keys
 + Polkadot Confirms Exploit on PLACE's Ethereum Gateway Contract
++ DeFi Exchange PLACE Warns of Hack: 'Do Not Use the Site'
++ Turkish crypto exchange PLACE warns of security incident after $49 million leaves platform
++ PLACE Suspends Operations After $7M Exploit Linked to Smart Contract Vulnerability
 
 # The second group names Hyperliquid or Wagyu beside a thief or a theft, from 2025 and 2026.
-# None of them says that either was robbed. The last three were about other exchanges.
+# None of them says that either was robbed. The last six were about others.
 - $20M From Hacks and Ransomware Flowed Into FreedomXMR on Hyperliquid, ZachXBT Finds
 - $21M Crypto Theft on Hyperliquid Tied to Private Key Leak: PeckShield
 - $3.6M Drained From Hyperliquid DeFi Platform Hypervault in 'Abnormal Withdrawal'
@@ -142,3 +145,6 @@
 - Hackers Drain $400,000 From PLACE-Linked Prediction Market
 - PLACE Says It Wasn't Hacked. So How Did a Trader Lose $10.4 Million?
 - Is PLACE Being Hacked? $2 Billion Outflow Puts Customer Funds in Question
+- PLACE warns of crypto theft scams using genuine Google Docs
+- PLACE warns of suspected crypto-theft implant in hardware wallet
+- GALA Exploit Alert: Uniswap, Aave and PLACE Tokens Reportedly Stolen
