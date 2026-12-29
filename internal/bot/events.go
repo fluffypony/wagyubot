@@ -325,8 +325,12 @@ func (b *Bot) count(now int64, n *store.News) error {
 		if covered > 0 || confirms {
 			does = "does more"
 		}
-		b.note(store.Urgent, engine.News, "news", fmt.Sprintf("%s reports %s, and the bot waits for a second publisher before it %s.",
-			n.Publisher, cmp.Or(eventNames[n.Kind], "an event"), does), subject(*n))
+		text := fmt.Sprintf("%s reports %s, and the bot waits for a second publisher before it %s.", n.Publisher, cmp.Or(eventNames[n.Kind], "an event"), does)
+		// Nobody is waited for when the setting never acts on anything this grave.
+		if kind, _ := reaction(b.mem.Controls.News, gravest(r.Event)); kind == "" {
+			text = fmt.Sprintf("%s reports %s. %s", n.Publisher, cmp.Or(eventNames[n.Kind], "an event"), ignored)
+		}
+		b.note(store.Urgent, engine.News, "news", text, subject(*n))
 	}
 	return nil
 }
@@ -356,6 +360,10 @@ func (b *Bot) confirmed(now int64, n *store.News, event *store.Event, partner st
 	case kind == "":
 		if before == 0 {
 			event.Status = "Confirmed. " + ignored
+		}
+		// A grave one is worth a person's look, and one publisher alone was told of already.
+		if grade >= Serious && before < Serious {
+			b.note(level, engine.News, "news", who+" "+ignored, subject(*n))
 		}
 	case b.mem.NewsTime.used(now) >= maxHeld:
 		// The user heard at most that the bot waits, and it goes on trading: say so, once.

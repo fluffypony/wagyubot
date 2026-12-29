@@ -115,6 +115,28 @@ func TestHeadlinesAreQuoted(t *testing.T) {
 	}
 }
 
+// At a setting that never acts on an event, the person is not told that the bot waits to act,
+// and hears once when two publishers confirm it.
+func TestNothingToWaitFor(t *testing.T) {
+	t.Parallel()
+	d := newsDesk(t, "guard")
+	d.tell(report("a", "Rogue", Press, Serious, HXMRDoubt, 0, "one"))
+	if a := d.told(); len(a) != 1 || a[0] != "Rogue reports trouble with HXMR. At your setting it changes nothing." {
+		t.Fatalf("%q", a)
+	}
+	d.tell(report("b", "Other", Press, Serious, HXMRDoubt, 0, "two"))
+	d.tell(report("c", "Third", Press, Serious, HXMRDoubt, 0, "three"))
+	const confirmed = `Rogue and Other report trouble with HXMR. At your setting it changes nothing. Other: "two"`
+	if j := d.journal(); d.held() != "" || len(d.told()) != 0 || len(j) != 2 || j[1] != confirmed {
+		t.Fatalf("%q", j)
+	}
+	// Both at once: one says that it changes nothing, and so does the confirmation.
+	d.tell(report("d", "Rogue", Press, Serious, "chain_attack", 0, "four"), report("e", "Other", Press, Serious, "chain_attack", 0, "five"))
+	if j := d.journal(); d.held() != "" || len(j) != 4 || !strings.Contains(j[3], "Rogue and Other report an attack on Monero. At your setting it changes nothing.") {
+		t.Fatalf("%q", j)
+	}
+}
+
 func TestOnePublisherIsNotEnough(t *testing.T) {
 	t.Parallel()
 	d := newsDesk(t, "fast")
