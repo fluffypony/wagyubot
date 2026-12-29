@@ -69,7 +69,7 @@ func (r *record) outShown(s *Shown, now int64) {
 		say("Sign the transfer in your wallet", "The bot places no order until you sign or cancel.")
 		return
 	case sending:
-		say("Looking for the transfer", "The transfer is signed and went to Hyperliquid, but no answer came. The bot looks for it for 2 minutes at most and places no order. Then it reads the account again and goes on. Do not send it again.")
+		say("Looking for the transfer", "The transfer is signed and went to Hyperliquid, but no answer came. The bot looks for it, and places no order for 2 minutes at most. Then it reads the account again and trades on. Do not send it again.")
 		return
 	case refused:
 		say("Wagyu did not make the order", r.Problem, kept)
