@@ -3,6 +3,7 @@ package awake
 import (
 	"context"
 	"runtime"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -30,15 +31,23 @@ type subscription struct {
 	callback, context uintptr
 }
 
+// suspended is what Windows has said last. Its clocks run on while it sleeps, so nobody
+// can tell from the time that passed.
+var suspended atomic.Bool
+
+func full() bool { return !suspended.Load() }
+
 // watch needs no window: Windows calls us on a thread of its own.
 func watch(before func(context.Context), after func()) (func(), error) {
 	to := &subscription{callback: windows.NewCallback(func(_, kind, _ uintptr) uintptr {
 		switch kind {
 		case suspend:
+			suspended.Store(true)
 			ctx, stop := context.WithTimeout(context.Background(), sleepIn)
 			defer stop()
 			before(ctx)
 		case resumeAutomatic, resumeSuspend:
+			suspended.Store(false)
 			after()
 		}
 		return 0

@@ -601,10 +601,11 @@ func TestLiveInChaos(t *testing.T) {
 
 type reads struct {
 	silent
-	n int
+	n, checks int
 }
 
 func (r *reads) Sync(int64, int64) { r.n++ }
+func (r *reads) Check()            { r.checks++ }
 
 // After a sleep the account is read again. A read that was under way shows what was
 // there before the sleep, so another one follows it.
@@ -630,6 +631,22 @@ func TestAfterASleepTheAccountIsReadAgain(t *testing.T) {
 	handle(core.AccountEvent{Time: 3})
 	if out.n != 3 || !a.Sure() {
 		t.Fatalf("%d reads", out.n)
+	}
+
+	// With the check goes the dead man's switch, which must not be set in a sleep.
+	later := int64(1000)
+	minute := func() { later += checkEvery + 1; a.Handle(later, core.TickEvent{}) }
+	minute()
+	handle(core.PowerEvent{Sleeping: true})
+	minute()
+	if out.checks != 1 {
+		t.Fatalf("%d checks, one of them asleep", out.checks)
+	}
+	handle(core.PowerEvent{})
+	handle(core.AccountEvent{Time: 4})
+	minute()
+	if out.checks != 2 {
+		t.Fatalf("%d checks", out.checks)
 	}
 }
 

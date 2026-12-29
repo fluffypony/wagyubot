@@ -15,3 +15,8 @@ func Watch(before func(context.Context), after func()) (stop func(), err error) 
 	}
 	return sync.OnceFunc(end), nil
 }
+
+// Full reports whether the computer is fully awake, as far as the system tells. A Mac
+// also wakes in the dark, for seconds or for hours. It says neither that it does nor
+// that it sleeps again.
+func Full() bool { return full() }

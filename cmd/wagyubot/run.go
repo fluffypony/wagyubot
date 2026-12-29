@@ -37,6 +37,7 @@ var (
 	showAlert  = notify.Show
 	keepAwake  = awake.Keep
 	watchSleep = awake.Watch
+	fullyAwake = awake.Full
 	wakeAgent  = harness.Wake
 )
 
@@ -200,6 +201,7 @@ func (c *cli) trade(ctx context.Context, l net.Listener, fail func(error)) error
 	opt := bot.Options{Version: version, Dir: c.dir,
 		Harnesses: wakers,
 		Wake:      func(ctx context.Context, id, reason string) error { return c.wake(ctx, id, exe, reason) },
+		Full:      fullyAwake,
 		Alert: func(text string) {
 			alerts.Add(1)
 			defer alerts.Done()

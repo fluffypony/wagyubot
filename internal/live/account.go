@@ -63,6 +63,7 @@ type Account struct {
 	synced   bool
 	syncing  bool
 	again    bool  // the read that is under way is too old; another follows
+	asleep   bool  // the computer sleeps or is about to
 	since    int64 // fills up to here are in the books
 	paid     int64 // funding up to here is in the books
 	at       int64 // when the exchange last told us the whole balance
@@ -182,6 +183,7 @@ func (a *Account) Handle(now int64, ev core.Event) []core.Event {
 	case core.PowerEvent:
 		// After a sleep the account is read again. A read that began before it shows
 		// what was there then.
+		a.asleep = e.Sleeping
 		switch {
 		case e.Sleeping:
 		case a.syncing:
@@ -241,7 +243,9 @@ func (a *Account) tick(now int64) {
 		}
 		i++
 	}
-	if now-a.checkAt > checkEvery {
+	// Not while the computer sleeps: with the check goes the dead man's switch, which
+	// would then cancel the orders that the user has placed by hand.
+	if now-a.checkAt > checkEvery && !a.asleep {
 		a.checkAt = now
 		a.out.Check()
 	}

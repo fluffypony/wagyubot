@@ -318,3 +318,68 @@ func TestSleepWithoutWaking(t *testing.T) {
 		t.Fatalf("%q", l)
 	}
 }
+
+// A Mac wakes in the dark several times a night and says nothing about it. However long
+// that lasts, nothing may rest: it goes back to sleep without a word too.
+func TestAwakeInTheDark(t *testing.T) {
+	defer func(d time.Duration) { dozeMost = d }(dozeMost)
+	dozeMost = time.Second
+	x := exchange(t)
+	x.SetStill(true)
+	x.AddUser(wallet, "0xnobody", 1000)
+	var full atomic.Bool
+	full.Store(true)
+	woken := 0
+	r := run(t, x, t.TempDir(), func(o *Options) {
+		o.Full = full.Load
+		o.Wake = func(context.Context, string, string) error { woken++; return nil }
+	})
+	r.live(1000)
+	r.sleep(10 * time.Second)
+	full.Store(false)
+	r.quiet(3 * time.Second)
+	if l := r.lines(); len(l) != 1 {
+		t.Fatalf("it thought that it was awake: %q", l)
+	}
+	r.must(r.b.do(ctx, func() error {
+		r.b.mem.Harness = "claude"
+		if r.b.wake("in the dark") {
+			t.Error("an agent starts while the computer sleeps")
+		}
+		return nil
+	}))
+	full.Store(true)
+	r.until("quotes in the morning", func(s *State) bool { return trading(s) && r.resting() > 0 })
+
+	// The bot itself was started in the dark, or the word that it will sleep got lost.
+	full.Store(false)
+	r.until("no orders", func(s *State) bool { return s.Phase == Paused && r.resting() == 0 })
+	r.quiet(2 * time.Second)
+	full.Store(true)
+	r.b.Woke()
+	r.until("quotes again", func(s *State) bool { return trading(s) && r.resting() > 0 })
+	if woken != 0 {
+		t.Error("an agent was started")
+	}
+}
+
+// The computer slept, and nobody had said so: the clock on the wall has moved on and the
+// other one has not.
+func TestSleepWithoutAWord(t *testing.T) {
+	t.Parallel()
+	r, _ := sleeper(t)
+	var reads int
+	r.must(r.b.do(ctx, func() error {
+		reads = r.b.acc.Resyncs
+		r.b.wall = r.b.wall.Add(-time.Hour)
+		return nil
+	}))
+	r.until("a new read of the account", func(*State) (yes bool) {
+		r.must(r.b.do(ctx, func() error { yes = r.b.acc.Resyncs > reads && r.b.acc.Sure(); return nil }))
+		return yes
+	})
+	r.until("quotes", func(s *State) bool { return trading(s) && r.resting() == len(s.Orders) })
+	if l := r.lines(); len(l) != 1 || !strings.Contains(l[0], "jumped by 1h0m0s") {
+		t.Fatalf("%q", l)
+	}
+}

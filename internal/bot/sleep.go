@@ -14,9 +14,14 @@ import (
 	"github.com/fluffypony/wagyubot/internal/store"
 )
 
-// dozeMost is how long the bot waits, awake, for word that the computer is awake
-// again. Tests make it shorter.
+// dozeMost is how long the bot waits for word that the computer is awake again when it
+// seems to be. Without that it would wait for ever if the word got lost. Tests make it
+// shorter.
 var dozeMost = 2 * time.Minute
+
+// slipMost is how far this computer's two clocks may drift apart from one look to the
+// next before the bot takes it that the computer has slept.
+const slipMost = 5 * time.Second
 
 var errAwake = errors.New("the computer is awake again")
 
@@ -127,9 +132,33 @@ func (b *Bot) slept(err error) {
 	}
 }
 
+// mind looks after what the system does not say. It runs in the loop, all the time.
+func (b *Bot) mind() {
+	now := time.Now()
+	wall := now.Round(0) // Sub then counts the time asleep too, which it leaves out of now
+	slip := wall.Sub(b.wall) - now.Sub(b.looked)
+	b.wall, b.looked = wall, now
+	full := b.opt.Full == nil || b.opt.Full()
+	switch {
+	case b.e.Asleep && full && now.Sub(b.sleptAt) > dozeMost:
+		b.woke()
+	case b.e.Asleep:
+	case !full:
+		// A Mac wakes in the dark, for example to fetch mail, and goes back to sleep
+		// without a word to us. What rests then would rest until the next time.
+		b.sleptAt, b.mayRest = now, false
+		b.power(true)
+	case slip > slipMost:
+		b.client.Rebase()
+		b.power(false)
+		if b.mem.Mode == Live {
+			b.note(store.Notice, "bot", "trouble", "The clock of this computer has jumped by "+slip.Round(time.Second).String()+". It slept without a warning, or somebody has set the clock. The bot reads the account before it trades.")
+		}
+	}
+}
+
 // Woke ends the pause after a sleep. The bot reads the account again before it trades.
 func (b *Bot) Woke() {
-	b.client.Rebase() // or all that was heard before the sleep would look fresh
 	_ = b.do(context.Background(), func() error { b.woke(); return nil })
 }
 
@@ -138,6 +167,7 @@ func (b *Bot) woke() {
 		return
 	}
 	b.mayRest = false
+	b.client.Rebase() // or all that was heard before the sleep would look fresh
 	b.power(false)
 	b.phaseAt = b.now() // how long it slept says nothing about what is wrong now
 	l, text := store.Info, "The computer is awake again."

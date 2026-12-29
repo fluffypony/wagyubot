@@ -13,6 +13,21 @@ import (
 	"github.com/ebitengine/purego"
 )
 
+// The number must be the one that macOS shows, or the bot would never trade.
+func TestFull(t *testing.T) {
+	bits, ok := capabilities()
+	out, err := exec.Command("ioreg", "-r", "-d1", "-c", "IOPMrootDomain").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok || !strings.Contains(string(out), fmt.Sprintf("\"System Capabilities\" = %d\n", bits)) {
+		t.Fatal(bits, ok)
+	}
+	if Full() != (bits&graphics != 0) {
+		t.Fatal(bits)
+	}
+}
+
 // A test cannot put the computer to sleep. It hands the callback that macOS has been
 // given the messages that macOS would send, from a thread of the kind that does so.
 func TestWatch(t *testing.T) {

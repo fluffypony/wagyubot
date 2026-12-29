@@ -59,6 +59,7 @@ func TestMain(m *testing.M) {
 		showAlert = func(string, string) error { return nil }
 		keepAwake = func() (func(), error) { return func() {}, nil }
 		watchSleep = func(func(context.Context), func()) (func(), error) { return func() {}, nil }
+		fullyAwake = func() bool { return true }
 		retry = 100 * time.Millisecond
 		main()
 		return

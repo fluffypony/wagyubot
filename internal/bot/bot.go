@@ -59,6 +59,9 @@ type Options struct {
 	// Wake starts one of them because something needs judgement, and returns when it is
 	// done. The reason never contains text from outside.
 	Wake func(ctx context.Context, id, reason string) error
+	// Full reports whether the computer is fully awake: the bot does not trade when it is
+	// awake in the dark. It may be nil.
+	Full func() bool
 	// Alert tells the user something urgent, on the desktop for example. It may be nil.
 	Alert func(text string)
 	// Newest returns the version to upgrade to, or "" if this one is the newest. It may
@@ -169,6 +172,8 @@ type Bot struct {
 	silent    []Silent        // news sources that do not answer
 	sleptAt   time.Time       // when the computer said that it will sleep
 	mayRest   bool            // it sleeps, and nobody confirmed that the orders are down
+	looked    time.Time       // the last look at the clock that stands still in sleep
+	wall      time.Time       // and at the one that does not
 }
 
 // caller is what we know about the agent that uses the bot.
@@ -270,6 +275,8 @@ func (b *Bot) Run(ctx context.Context) error {
 
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
+	b.looked = time.Now()
+	b.wall = b.looked.Round(0)
 	for {
 		select {
 		case <-ctx.Done():
@@ -280,11 +287,7 @@ func (b *Bot) Run(ctx context.Context) error {
 		case f := <-b.cmds:
 			f()
 		case <-tick.C:
-			// The word that the computer is awake again must not stop the bot for good
-			// if it gets lost. This time does not pass while it sleeps.
-			if b.e.Asleep && time.Since(b.sleptAt) > dozeMost {
-				b.woke()
-			}
+			b.mind()
 			now := b.now()
 			b.step(feed.Raw{T: now, Src: "tick"})
 			b.routine(now)

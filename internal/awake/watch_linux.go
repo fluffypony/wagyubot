@@ -69,3 +69,5 @@ func watch(before func(context.Context), after func()) (func(), error) {
 	}()
 	return func() { _ = conn.Close() }, nil
 }
+
+func full() bool { return true }

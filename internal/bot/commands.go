@@ -390,7 +390,7 @@ func (b *Bot) wake(reason string) bool {
 	now := b.now()
 	b.mem.WokenAt = slices.DeleteFunc(b.mem.WokenAt, func(t int64) bool { return t < now-day })
 	n := len(b.mem.WokenAt)
-	if b.opt.Wake == nil || b.mem.Harness == "" || n >= wakeMost || n > 0 && now-b.mem.WokenAt[n-1] < wakeEvery {
+	if b.e.Asleep || b.opt.Wake == nil || b.mem.Harness == "" || n >= wakeMost || n > 0 && now-b.mem.WokenAt[n-1] < wakeEvery {
 		return false
 	}
 	b.mem.WokenAt = append(b.mem.WokenAt, now)
