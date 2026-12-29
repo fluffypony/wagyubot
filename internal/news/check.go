@@ -80,7 +80,11 @@ func check(ctx context.Context, file string, w io.Writer, pause time.Duration) e
 	}
 	// A channel may give several posts one title, such as a weekly one.
 	ids := map[string][]string{}
+	var bad error
 	for _, it := range items {
+		if bad == nil {
+			bad = f.unfit(it)
+		}
 		title := it.title
 		if title == "" {
 			title, _, _ = strings.Cut(it.body, "\n")
@@ -96,6 +100,9 @@ func check(ctx context.Context, file string, w io.Writer, pause time.Duration) e
 		j := rate(about, it.title, it.body)
 		fmt.Fprintf(w, "%s  %-19s %-13s %.100s\n", at, j.kind, weightNames[j.weight], title)
 		ids[title] = append(ids[title], f.id(it.guid))
+	}
+	if bad != nil {
+		return bad
 	}
 
 	select {
@@ -136,6 +143,20 @@ func check(ctx context.Context, file string, w io.Writer, pause time.Duration) e
 		return err
 	}
 	fmt.Fprintf(w, "The IDs stayed the same. Wrote %s (%d bytes).\n", out, len(sample))
+	return nil
+}
+
+// unfit says what is wrong when the [json] of a source reads what the bot cannot use.
+// Nothing else would show it: the source would look alive and never count.
+func (s *source) unfit(it item) error {
+	switch {
+	case s.format != "json":
+		return nil
+	case it.at.Year() < 2015:
+		return fmt.Errorf("an item reads as of %s: time must name a field in milliseconds or RFC 3339, not in seconds", it.at.UTC().Format("2006-01-02"))
+	case s.paths.Link != "" && s.link(it.url) == "":
+		return fmt.Errorf("link gives %q, which is not kept: it must be an https address of the publisher, so name another field or write a pattern such as https://www.example.com/a/{id}", it.url)
+	}
 	return nil
 }
 

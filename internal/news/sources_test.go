@@ -86,6 +86,9 @@ func TestSources(t *testing.T) {
 				t.Errorf("%s has %d items: it needs 1 to %d, so %s", file, count, sampleItems, again)
 			}
 			for _, it := range items {
+				if err := s.unfit(it); err != nil {
+					t.Errorf("%s: %v", file, err)
+				}
 				if it.guid == "" || it.at.IsZero() || it.title == "" && it.body == "" || markup.MatchString(it.title+it.body) {
 					t.Errorf("%s: an item needs an id, a time and plain text: %+v", file, it)
 				}
@@ -280,7 +283,7 @@ func TestCheck(t *testing.T) {
 	feed += "</channel></rss>"
 	list := `{"data":{"pages":[{"rows":[`
 	for i := range 8 {
-		list += fmt.Sprintf(`{"id":%d85050254280823,"head":{"text":"Story %d"},"made":1798039000000,"private":"not read","note":%q},`, i+1, i, long)
+		list += fmt.Sprintf(`{"id":%d85050254280823,"head":{"text":"Story %d"},"made":1798039000000,"sec":1798039000,"path":"/a/%d","private":"not read","note":%q},`, i+1, i, i, long)
 	}
 	list = strings.TrimSuffix(list, ",") + `],"total":8}]},"code":0}`
 	post := ""
@@ -358,6 +361,18 @@ func TestCheck(t *testing.T) {
 	// The newest posts stand at the end of a channel's page.
 	if sample, _ := os.ReadFile(filepath.Join(dir, "testdata", "post.html")); !strings.Contains(string(sample), "example/7") || strings.Contains(string(sample), "example/2") {
 		t.Errorf("%s", sample)
+	}
+
+	// A list that reads without complaint and would never count: its times are in seconds,
+	// or its links are paths on the site.
+	for paths, want := range map[string]string{
+		"time = \"sec\"\n":                   "not in seconds",
+		"time = \"made\"\nlink = \"path\"\n": `link gives "/a/0", which is not kept`,
+	} {
+		write("list.toml", "publisher = \"example\"\nevery = \"5m\"\nname = \"Example list\"\nurl = \"https://www.example.com/list\"\nformat = \"json\"\n[json]\nitems = \"data.pages.*.rows\"\nid = \"id\"\ntitle = \"head.text\"\n"+paths)
+		if err := check(context.Background(), filepath.Join(dir, "list.toml"), io.Discard, 0); err == nil || !strings.Contains(err.Error(), want) {
+			t.Error(want, err)
+		}
 	}
 
 	unstable = true

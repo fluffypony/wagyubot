@@ -17,7 +17,7 @@ voice = "press"
 hosts = ["coingape.com"]
 ```
 
-Use `official` for the subject of the news itself, `press` for a publisher or known analyst who signs their content and `rumour` for anything else. The bot will display the content of rumours but they will never be considered one of the two publishers. For `official` publishers, also set `about` to the name of the subject of the news, adding it to the list in `internal/news/sources_test.go` if necessary. If multiple publishers are hosted on the same host (such as t.me), also include the path (such as `t.me/s/wublockchainenglish`).
+Use `official` for the subject of the news itself, `press` for a publisher or known analyst who signs their content and `rumour` for anything else. The bot will display the content of rumours but they will never be considered one of the two publishers. For `official` publishers, also set `about` to the name of the subject of the news, adding it to the list in `internal/news/sources_test.go` if necessary. If multiple publishers are hosted on the same host (such as t.me), also include the path (such as `t.me/s/wublockchainenglish`). An `official` publisher must include the paths of their posts, such as `www.kucoin.com/announcement`, since other people may post in other locations on the site.
 
 Add `NAME.toml`, including a comment describing the source:
 
@@ -29,7 +29,9 @@ url = "https://coingape.com/feed/"
 format = "feed"
 ```
 
-Use `feed` for RSS/Atom, `telegram` for the `t.me/s/` page of a public channel, `statuspage` for the list of incidents on a status page or `json` with a `[json]` table specifying the location of items (see `binance.toml` for an example). Set `every` to a duration between `1m` and `1h`. A second source of one publisher needs a `name` of its own.
+Use `feed` for RSS/Atom, `telegram` for the `t.me/s/` page of a public channel, `statuspage` for the list of incidents on a status page or `json` with a `[json]` table specifying the location of items (see `binance.toml` for an example). Set `every` to a duration between `1m` and `1h`. Each additional source from a publisher must have a distinct `name`, starting with the publisher name, such as `KuCoin notices`.
+
+In the `[json]` section, fields must be indicated by their keys and numbers separated by dots, with a `*` for each item in a list. The `link` must be either a field or a pattern such as `https://www.example.com/a/{id}`. The `time` must be in milliseconds or RFC 3339.
 
 ## Try it
 
