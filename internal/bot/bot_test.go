@@ -1526,11 +1526,26 @@ func TestRealAgainstPaper(t *testing.T) {
 	x.AddUser(wallet, "0xnobody", 800)
 	r := run(t, x, dir)
 	r.live(600)
-	// A stranger takes our orders, one after the other. The copies see the same trades.
+	x.SetStill(true)
+	// A stranger takes our best buy order each time that it has rested for a second, as its
+	// copy then has too. The copy sees the same trade.
 	var got paper.Tally
+	var best string
+	var since time.Time
 	r.until("fills, for real and on paper", func(*State) bool {
-		x.Hit(wallet, core.Buy)
-		x.Hit(wallet, core.Sell)
+		px, id := 0.0, ""
+		x.See(wallet, func(a *fakehl.Account) {
+			for _, o := range a.Orders {
+				if o.Coin == core.HXMR && o.Side == core.Buy && o.Px > px {
+					px, id = o.Px, fmt.Sprint(o.Cloid, o.Px)
+				}
+			}
+		})
+		if id != best {
+			best, since = id, time.Now()
+		} else if id != "" && time.Since(since) > time.Second {
+			x.Hit(wallet, core.Buy)
+		}
 		r.must(r.b.do(ctx, func() error { got = r.b.shadow.Tally; return nil }))
 		return got.Real > 0 && got.Sim > 0
 	})

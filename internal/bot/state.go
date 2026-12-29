@@ -374,7 +374,7 @@ func (b *Bot) real() string {
 	if b.shadow != nil {
 		t = b.shadow.Tally
 	}
-	share, orders, ok := t.Share()
+	share, orders, ok := t.Share(b.now())
 	if !ok {
 		return ""
 	}

@@ -43,7 +43,8 @@ func (t *Tally) fade(now int64) {
 
 // Share is the part of the fills that the simulation expected which the real orders
 // got. It is not ok before there is enough to go on.
-func (t Tally) Share() (share float64, orders int, ok bool) {
+func (t Tally) Share(now int64) (share float64, orders int, ok bool) {
+	t.fade(now)
 	orders = int(math.Round(t.Orders))
 	if orders < enough || t.Sim <= 0 {
 		return 0, orders, false
@@ -157,16 +158,11 @@ func (s *Shadow) Handle(now int64, ev core.Event, out []core.Event, open []core.
 			s.drop(id)
 		case t.end == 0:
 			// The trade that took the real order may still be on its way to the copy. No
-			// later one may fill it.
-			switch trade, ok := ev.(core.TradeEvent); {
-			case ok:
-				t.end = trade.Time
-			case filled[id] != 0:
-				t.end = filled[id]
-			default:
+			// later one may fill it, nor what the order was about to become.
+			if t.end = filled[id]; t.end == 0 {
 				t.end = now - s.sim.Seen
 			}
-			if o := s.sim.find(id); o != nil {
+			for o := s.sim.find(id); o != nil; o = o.next {
 				o.last = t.end
 			}
 		case now-t.end > s.sim.Seen+late:

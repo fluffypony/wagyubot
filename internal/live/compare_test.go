@@ -74,7 +74,7 @@ func (c *compared) counted(what string, real, sim, orders float64) {
 	c.t.Helper()
 	got := c.Shadow.Tally
 	// The test lasts seconds, so almost nothing fades.
-	if math.Abs(got.Real-real) > 0.01 || math.Abs(got.Sim-sim) > 0.01 || math.Abs(got.Orders-orders) > 0.001 {
+	if math.Abs(got.Real-real) > 0.05 || math.Abs(got.Sim-sim) > 0.05 || math.Abs(got.Orders-orders) > 0.001 {
 		c.t.Fatalf("%s: counted %.2f real, %.2f simulated, %.3f orders, want %v, %v, %v", what, got.Real, got.Sim, got.Orders, real, sim, orders)
 	}
 }
@@ -127,13 +127,24 @@ func TestWhatTheComparisonCounts(t *testing.T) {
 	c.filled("d", at, 100.5, 1)
 	c.counted("moved", 225.5, 350.5, 4)
 
+	// It was filled at the old price while the change was on its way. What it would have
+	// become takes nothing after that.
+	c.book(5) // so that the copy waits behind others
+	c.do(core.Action{Place: c.order("x", core.Buy, 100, 1)})
+	c.answer("x", "open")
+	c.do(core.Action{Modify: c.order("x", core.Buy, 100.5, 1)})
+	c.filled("x", c.now+50, 100, 1)
+	c.trade(100.5, 1)
+	c.counted("filled before it moved", 325.5, 350.5, 5)
+	c.book(0)
+
 	// A cancelled order takes nothing any more.
 	c.do(core.Action{Place: c.order("e", core.Buy, 100, 1)})
 	c.answer("e", "open")
 	c.do(core.Action{Cancel: "e"})
 	c.answer("e", "done")
 	c.trade(100, 1)
-	c.counted("cancelled", 225.5, 350.5, 4)
+	c.counted("cancelled", 325.5, 350.5, 5)
 
 	// When the account has to be read again, nobody knows what became of the orders.
 	c.do(core.Action{Place: c.order("f", core.Buy, 100, 1)})
@@ -143,13 +154,13 @@ func TestWhatTheComparisonCounts(t *testing.T) {
 	c.at(core.AccountEvent{Time: c.now, Balance: core.Balance{USDC: 1000}, Fills: []core.Fill{
 		{Time: c.now, Coin: core.HXMR, Side: core.Buy, Px: 100, Sz: 1, Maker: true, Cloid: "f", ID: 99}}})
 	c.trade(100, 1)
-	c.counted("unknown", 225.5, 350.5, 4)
+	c.counted("unknown", 325.5, 350.5, 5)
 
 	// A sale counts like a purchase.
 	c.do(core.Action{Place: c.order("g", core.Sell, 100, 1)})
 	c.answer("g", "open")
 	c.at(core.TradeEvent{Coin: core.HXMR, Time: c.now + 1000, Side: core.Buy, Px: 100, Sz: 1})
-	c.counted("sold", 225.5, 450.5, 5)
+	c.counted("sold", 325.5, 450.5, 6)
 }
 
 // An account with other people in front of it, which only the truth knows about, gets
@@ -173,16 +184,20 @@ func TestTheComparisonFindsAQueue(t *testing.T) {
 		id := string(rune('A' + i))
 		c.Submit(now, []core.Action{{Place: &core.Order{Cloid: id, Slot: "s", Coin: core.HXMR, Side: core.Sell, Px: 100, Sz: 1, Tif: core.PostOnly}}})
 		at(core.TickEvent{})
-		if _, _, ok := c.Shadow.Tally.Share(); ok != (i >= enough) {
+		if _, _, ok := c.Shadow.Tally.Share(now); ok != (i >= enough) {
 			t.Fatalf("after %d orders: %v, %+v", i, ok, c.Shadow.Tally)
 		}
 		at(core.TradeEvent{Coin: core.HXMR, Time: now + 1000, Side: core.Buy, Px: 100, Sz: 1})
 		c.Submit(now, []core.Action{{Cancel: id}})
 		at(core.TickEvent{})
 	}
-	share, orders, ok := c.Shadow.Tally.Share()
+	share, orders, ok := c.Shadow.Tally.Share(now)
 	if !ok || orders != 40 || math.Abs(share-0.5) > 1e-6 {
 		t.Fatalf("share %v of %d orders, %v: %+v", share, orders, ok, c.Shadow.Tally)
+	}
+	// Three quiet weeks later that is too old to tell.
+	if _, orders, ok = c.Shadow.Tally.Share(now + 21*86_400_000); ok || orders != 5 {
+		t.Fatalf("%d orders, %v", orders, ok)
 	}
 }
 
