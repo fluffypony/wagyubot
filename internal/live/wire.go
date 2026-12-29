@@ -10,6 +10,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fluffypony/wagyubot/internal/core"
@@ -45,9 +46,10 @@ type Wire struct {
 	lost  time.Time // when the last one left that never got a clear answer
 	busy  sync.WaitGroup
 
-	switching sync.Mutex // held while the dead man's switch is set or removed
-	armed     bool       // we have set it
-	cleared   bool       // the orders are down for good, so it is not set again
+	switching sync.Mutex   // held while the dead man's switch is set or removed
+	armed     bool         // we have set it
+	cleared   bool         // the orders are down for good, so it is not set again
+	naps      atomic.Int64 // sleeps of the computer; a check that began before one sets no switch
 }
 
 // ErrKey means that the exchange does not know the key that we sign with.
@@ -392,6 +394,7 @@ const (
 
 // Check implements Outbox.
 func (w *Wire) Check() {
+	naps := w.naps.Load()
 	w.busy.Go(func() {
 		ctx, stop := context.WithTimeout(w.ctx, 20*time.Second)
 		defer stop()
@@ -410,15 +413,15 @@ func (w *Wire) Check() {
 		}
 		w.say("own.account", e)
 		if volume >= switchFrom {
-			w.arm(ctx)
+			w.arm(ctx, naps)
 		}
 	})
 }
 
-func (w *Wire) arm(ctx context.Context) {
+func (w *Wire) arm(ctx context.Context, naps int64) {
 	w.switching.Lock()
 	defer w.switching.Unlock()
-	if w.cleared {
+	if w.cleared || w.naps.Load() != naps {
 		return
 	}
 	w.armed = true // also when the answer gets lost
@@ -426,6 +429,9 @@ func (w *Wire) arm(ctx context.Context) {
 		slog.Warn("the exchange did not take the dead man's switch", "err", err)
 	}
 }
+
+// stays is what the log says about a switch that nobody could remove.
+const stays = "cannot remove the dead man's switch, so it may still cancel all orders of the account"
 
 // disarm removes the switch after a clean end. Left alone it would still fire, and
 // cancel the orders that the user has placed by hand. A run that crashed may have set
@@ -440,7 +446,7 @@ func (w *Wire) disarm(ctx context.Context) {
 		if w.armed {
 			level = slog.LevelWarn
 		}
-		slog.Log(ctx, level, "cannot remove the dead man's switch, so it may still cancel all orders of the account", "err", err)
+		slog.Log(ctx, level, stays, "err", err)
 	}
 }
 
@@ -460,13 +466,21 @@ func (w *Wire) Settled() bool {
 // would fire during the sleep and cancel the orders that the user has placed by hand.
 // The next Check sets it again.
 func (w *Wire) Unarm(ctx context.Context) {
-	w.switching.Lock()
+	w.naps.Add(1)
+	for !w.switching.TryLock() { // a check may hold it for as long as the network is slow
+		select {
+		case <-ctx.Done():
+			slog.Warn(stays, "err", ctx.Err())
+			return
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
 	defer w.switching.Unlock()
 	if !w.armed {
 		return
 	}
 	if err := w.x.ScheduleCancel(ctx, time.Time{}); err != nil {
-		slog.Warn("cannot remove the dead man's switch, so it may still cancel all orders of the account", "err", err)
+		slog.Warn(stays, "err", err)
 		return
 	}
 	w.armed = false

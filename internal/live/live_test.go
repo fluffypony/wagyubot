@@ -264,9 +264,20 @@ func TestLiveTheSwitchRestsDuringASleep(t *testing.T) {
 	r.until("the switch", func() bool { return at() > time.Now().UnixMilli() })
 	r.wire.Wait()
 	r.wire.Unarm(r.ctx)
+	r.wire.arm(r.ctx, 0) // the end of a check that began before the sleep
 	if at() != 0 {
 		t.Fatal("the switch is still set")
 	}
+	// The computer waits only so long, also when a check holds the switch.
+	r.wire.switching.Lock()
+	soon, stop := context.WithTimeout(r.ctx, 50*time.Millisecond)
+	defer stop()
+	began := time.Now()
+	r.wire.Unarm(soon)
+	if time.Since(began) > time.Second {
+		t.Fatal("it waited for the check")
+	}
+	r.wire.switching.Unlock()
 	r.wire.Check()
 	r.wire.Wait()
 	if at() <= time.Now().UnixMilli() {
