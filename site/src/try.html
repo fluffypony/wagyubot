@@ -121,15 +121,16 @@
 <section class="wide part" id="limits">
   <h2>What this does not tell you</h2>
   <div class="body">
-    <p class="big">This simulation does not predict what would have happened, and likely overestimates the performance of the trading algorithm.</p>
+    <p class="big">Since this is a simulation of past trading for one day, it does not predict the returns for trading with the bot.</p>
     <ul class="plain">
       <li>This uses play money, so no real orders were placed and no real money was at stake.</li>
-      <li>We don't have the order book for this date, only the list of transactions, so the order book that you see here is drawn. In this simulation we assume that our orders are the first in the queue at their price level. Other orders would be ahead of ours in reality, reducing performance.</li>
-      <li>We picked the trading algorithm parameters using this data, and this data is incomplete.</li>
+      <li>We have data on all transactions on this date, but data on the order book only every minute, so the order book shown is simulated. There would have been other orders ahead of ours at the same price, and we assume that there were $2,000 of other orders ahead of each of ours, since this leads to the simulation on the homepage having similar returns as real accounts.</li>
+      <li>We picked the trading algorithm parameters using this data.</li>
       <li>The profit at the end of the day relies on the recovery of the HXMR price, which may not have happened. Had it not recovered, the algorithm would have lost money due to holding HXMR.</li>
       <li>In this simulation the algorithm begins trading on 25 November, which is not included in these statistics. The <a href="/#results">simulation on the homepage</a> starts earlier and runs without a break, resulting in different statistics for 26 November.</li>
-      <li>With more money the algorithm will capture more of the market, making this simulation even more of an overestimate.</li>
+      <li>A larger amount of money traded would have captured more of the market, so this simulation overstates the returns for trading with a larger budget.</li>
     </ul>
+    <p class="note">Data on transactions and prices is from <a href="https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir">Reservoir</a>, an open archive of Hyperliquid by <a href="https://hydromancer.xyz">Hydromancer</a>, licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. We used this data to get HXMR trades on these two dates and calculate the price of Monero every second.</p>
   </div>
 </section>
 

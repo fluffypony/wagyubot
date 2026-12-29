@@ -92,10 +92,10 @@
 </section>
 
 <section class="wide part" id="results">
-  <h2>A replay of 29 days</h2>
+  <h2>A replay of 27 days</h2>
   <div class="body">
-    <p class="big">We ran WagyuBot on the historical trading data of HXMR between 24 November and 22 December 2026. Note that this is a backtest, so the real returns will likely be lower.</p>
-    <noscript><p>With $1,000 and the steady setting it earned $17.53 on an average day, $11.68 on the median day and $1.22 on the worst one. The largest fall was $121.</p></noscript>
+    <p class="big">WagyuBot made these returns in a replay of all trading in HXMR between 24 November and 20 December 2026. Since this is a backtest, it is likely that the returns for actual trading would have been lower. These returns also declined over time, with a day in the last week making roughly a quarter as much as an average day.</p>
+    <noscript><p>With $1,000 and the steady setting it earned $15.70 on an average day, $3.81 a day in the last week and $0.61 on the worst day. The largest fall was $116.</p></noscript>
     <div class="result">
       <div class="controls">
         <fieldset class="segments" id="risk">
@@ -112,36 +112,41 @@
       </figure>
       <dl class="figures">
         <div><dt>Average day</dt><dd id="r-mean"></dd></div>
-        <div><dt>Median day</dt><dd id="r-median"></dd></div>
+        <div><dt>A day in the last week</dt><dd id="r-week"></dd></div>
         <div><dt>Worst day</dt><dd id="r-worst"></dd></div>
         <div><dt>Largest fall</dt><dd id="r-fall"></dd></div>
       </dl>
     </div>
     <div class="event">
       <h3>The fall on 26 November</h3>
-      <p>After about $700,000 of HXMR was sold off in two waves during the afternoon of 26 November, the order book became empty. Within five minutes, the price of HXMR fell from about $430 to $250 while Monero didn't, and after ten more minutes it had recovered. The bot was holding as much HXMR as it could, and at the lowest point the steady account was $121 below its high point, with a budget of $1,000. For the calm setting, it was $76 and for the bold one, $184. The bot stopped buying until the price recovered, and at the end of the day, the steady account was up $18.50 for that day. Had the price of HXMR not recovered, it would have taken a loss as the bot sells if a loss like that lasts for half an hour.</p>
+      <p>There was a period on the afternoon of 26 November when around $740,000 was sold in HXMR in two waves, draining the order book. Over the course of five minutes, the price of HXMR dropped from around $430 to $239, without a corresponding drop in the price of Monero, before recovering ten minutes later. WagyuBot was holding as much HXMR as it could during this time, and at the lowest point, the steady account was $116 below its peak balance with a $1,000 budget (the calm one was $72 below and the bold one $173 below). WagyuBot stopped buying HXMR until the price recovered, and the steady account was up $38.34 on the day by the end of the day. If the price of HXMR had not recovered, WagyuBot would have realized a loss, since it sells when a loss like that lasts for half an hour.</p>
     </div>
     <div class="real">
       <h3>What real accounts earned</h3>
-      <p>All trading accounts on Hyperliquid have public profits. These 22 place passive orders on HXMR, and trade only in HXMR and Monero. The eight that fully hedge their trades, like WagyuBot, were all profitable in the 29 days of the replay, with a median return of 0.77% of their account per day. Nine of the 14 that hedge partially or not at all were profitable, and their median return was 0.08%. We left out one account that got its HXMR straight from Wagyu's reserve.</p>
+      <p>Hyperliquid keeps a public record of all trading accounts. We looked through all trading in HXMR between 24 November and 20 December 2026 and found 33 trading accounts that were mostly passive on both the buy and sell side, and traded at least four fifths in HXMR and Monero. 16 of them fully hedge, like WagyuBot, and they were all profitable, with a median return of 0.66% of their account per day. 17 of them hedge partially or not at all, and while 12 of them were profitable, they had much worse down days, with a median worst day of -4.5% of their account compared to -0.15% for the fully hedged accounts. We excluded one account that received HXMR directly from Wagyu's reserve and was not profitable.</p>
       <figure>
         <div id="accounts" class="accounts"></div>
-        <figcaption>Each dot is one account. Daily returns in the days of the replay, or since its first trade on HXMR if that was later, as a percentage of the average account size. These accounts were found by looking at 70% of all HXMR trades. <button type="button" class="link" id="accounts-table">Show as a table</button></figcaption>
+        <figcaption>Each point represents a trading account that traded at least $10,000 in HXMR passively. The return is calculated per day from 24 November (or when they started trading HXMR) to 20 December as a percentage of their average account size. <button type="button" class="link" id="accounts-table">Show as a table</button></figcaption>
       </figure>
-      <p>But these returns are decreasing: in the last week of the replay, the median return of the eight was 0.53% per day, and one of the eight lost money.</p>
+      <figure>
+        <div id="weeks" class="scroll"></div>
+        <figcaption>The median per-day return of hedged accounts that traded in a given week, and the per-day return of the replay using the steady setting. Only three accounts traded in the first week.</figcaption>
+      </figure>
+      <p>Both sets of returns are decreasing: for the seven hedged accounts that traded in both the first and second halves of the period, their per-day returns were all lower in the second half. These accounts are also mostly small, with a median of around $700, and one large account accounting for around $35,000 of the total $43,000 return of the 16 accounts. Some of these accounts share an owner.</p>
     </div>
     <div class="columns">
       <div>
         <h3>Why the real result will be lower</h3>
-        <p>The returns are decreasing: the steady setting made $26.78 a day during the first two weeks of our backtest but only $8.93 a day in the final two weeks. Our backtest also sees the trades without the order book, and thus assumes that our orders get priority. On 1 December, the one day when we have the full order book, this hardly mattered, but if there had been $2,000 of other people's orders ahead of each of ours, we would have made $8.23 per day instead of $17.53 in those 29 days. The backtest also doesn't take into account how other traders might respond to a new entrant, and we chose our parameters knowing this data (which is missing some information on some days). Finally, the backtest starts four days after Wagyu's earlier Monero token was stolen, meaning that there is no day like that in it.</p>
+        <p>The returns of the steady setting were $26.29 per day in the first half of the replay and $5.87 per day in the second half, and $3.81 per day in the last week. The simulation has to make an assumption about how many other orders were ahead of ours in the order book, and we assumed $2,000 of other orders were ahead of each of ours, since out of the seven values we tested, this best matched the returns of the real accounts. If we assumed no other orders were ahead of ours, the per-day return would have been $31.02 instead of $15.70, and if we assumed $10,000 of other orders were ahead, the per-day return would have been $8.35. The simulation also doesn't account for possible reactions from other traders to a new trader, and our parameters were chosen with knowledge of this data. Finally, our simulation starts four days after the hack of Wagyu's previous Monero token, so there is no similar day in our simulation.</p>
       </div>
       <div>
         <h3>More bots earn less each</h3>
         <p>The total returns of all bots are limited. Below is what a budget of $1,000 would earn per day in the backtest for various combined usage of all bots:</p>
-        <noscript><p>$17.53 with $1,000 in all bots, $12.53 with $10,000, $9.60 with $25,000, $6.77 with $100,000 and $4.10 with $300,000.</p></noscript>
+        <noscript><p>$15.70 with $1,000 in all bots, $13.75 with $10,000, $11.42 with $25,000, $8.66 with $100,000 and $5.43 with $300,000.</p></noscript>
         <div id="crowd" class="crowd"></div>
       </div>
     </div>
+    <p class="note">Data on trades and prices is from <a href="https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir">Reservoir</a>, an open archive of Hyperliquid by <a href="https://hydromancer.xyz">Hydromancer</a>, licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. We used this data to get all HXMR trades and calculate the price of Monero every second and the returns of the accounts. The data can be downloaded and the simulation can be run using <a href="https://github.com/fluffypony/wagyubot/blob/main/cmd/lab/archive.sql">these commands</a>.</p>
   </div>
 </section>
 

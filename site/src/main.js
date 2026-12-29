@@ -2,7 +2,7 @@ import "/copy.js";
 import "/tabs.js";
 import { Marble, pour, dropSize, lines } from "/brand/marble.js";
 import { Market } from "/market.js";
-import { accounts, notice, results, trades as old } from "/data.js";
+import { accounts, notice, results, trades as old, weeks } from "/data.js";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -128,13 +128,14 @@ const drawDays = columns($("#days"), () => results.days.map((d, i) => ({ d, v: r
     if (i % 7 === 0 && (last || cx < w - 80)) s.append(svg("text", { x: last ? w : cx, y: h - 4, "text-anchor": last ? "end" : "middle" }, day(x.d)));
   },
 });
+const mean = (v) => v.reduce((a, b) => a + b, 0) / v.length;
 function showRisk() {
-  const v = [...results.risk[risk]].sort((a, b) => a - b);
+  const v = results.risk[risk];
   const r = RISK[risk];
   $("#risk-text").textContent = `Holds up to $${r.hold} of HXMR. Buys no more after a loss of $${r.day} within a day or $${r.all} in total, and sells and stops if the second lasts for half an hour.`;
-  $("#r-mean").textContent = dollars(v.reduce((a, b) => a + b) / v.length);
-  $("#r-median").textContent = dollars(v[v.length >> 1]);
-  $("#r-worst").textContent = dollars(v[0]);
+  $("#r-mean").textContent = dollars(mean(v));
+  $("#r-week").textContent = dollars(mean(v.slice(-7)));
+  $("#r-worst").textContent = dollars(Math.min(...v));
   $("#r-fall").textContent = dollars(results.fall[risk], 0);
   drawDays();
 }
@@ -167,22 +168,26 @@ accountTip.className = "tip";
 accountTip.hidden = true;
 $("#accounts").append(accountTip);
 figure($("#accounts"), (s, w, h) => {
-  const r = 7;
-  const [low, high] = [-1.6, 2.9];
+  const r = w < 560 ? 5 : 7;
+  const all = ROWS.flatMap(([key]) => accounts[key].map(([v]) => v));
+  const [low, high] = [Math.min(...all), Math.max(...all)];
   const [left, right] = [r + 1, w - r - 1];
-  const x = (v) => left + ((Math.min(v, high + 0.25) - low) / (high + 0.25 - low)) * (right - left);
+  const x = (v) => left + ((v - low) / (high - low)) * (right - left);
   const foot = 24;
   const tall = (h - foot) / ROWS.length;
-  for (const t of [-1, 0, 1, 2]) s.append(svg("line", { x1: x(t), x2: x(t), y1: 0, y2: h - foot, class: t ? "grid" : "fair" }), svg("text", { x: x(t), y: h - 4, "text-anchor": "middle" }, t ? `${t < 0 ? "\u2212" : "+"}${Math.abs(t)}%${w < 560 ? "" : " a day"}` : "0"));
+  for (let t = Math.ceil(low); t <= high; t++) s.append(svg("line", { x1: x(t), x2: x(t), y1: 0, y2: h - foot, class: t ? "grid" : "fair" }), svg("text", { x: x(t), y: h - 4, "text-anchor": "middle" }, t ? `${t < 0 ? "\u2212" : "+"}${Math.abs(t)}%${w < 560 ? "" : " a day"}` : "0"));
   for (const [i, [key, name]] of ROWS.entries()) {
     const list = accounts[key];
     const top = tall * i;
     s.append(svg("text", { x: 0, y: top + 15, class: "mine-text halo" }, name), svg("text", { x: w, y: top + 15, "text-anchor": "end", class: "halo" }, earned(list)));
     const placed = [];
+    const mid = top + 22 + (tall - 22) / 2;
+    const free = (cx, y) => !placed.some(([a, b]) => Math.hypot(a - cx, b - y) < 2 * r + 2);
     for (const [v, size, days] of list) {
       const cx = x(v);
-      const mid = top + 22 + (tall - 22) / 2;
-      const cy = [0, -1, 1, -2, 2].map((n) => mid + n * (r + 1.5)).find((y) => !placed.some(([a, b]) => Math.hypot(a - cx, b - y) < 2 * r + 2)) ?? mid;
+      let off = 0; // the nearest free place above or below the middle
+      while (off < tall / 2 - 11 - r && !free(cx, mid - off) && !free(cx, mid + off)) off++;
+      const cy = free(cx, mid - off) ? mid - off : mid + off;
       placed.push([cx, cy]);
       const dot = svg("circle", { cx, cy, r, class: "dot" + (v < 0 ? " loss" : "") });
       const hit = svg("circle", { cx, cy, r: r + 5, class: "hit" });
@@ -195,6 +200,11 @@ figure($("#accounts"), (s, w, h) => {
   }
 })();
 asTable($("#accounts-table"), $("#accounts"), () => table(["Account", "Average size", "Days", "Profit a day"], ROWS.flatMap(([key, name]) => accounts[key].map(([v, size, days]) => [name, dollars(size, 0), days, signed(v)]))));
+
+/* The replay beside those accounts */
+
+const during = (from, to) => mean(results.risk.steady.filter((_, i) => results.days[i] >= from && results.days[i] <= to)) / 10; // percent of $1,000
+$("#weeks").append(table(["Days", "Accounts", "Median", "Replay"], weeks.map(([from, to, count, median]) => [`${from.slice(0, 2) === to.slice(0, 2) ? +from.slice(3) : day(from)} to ${day(to)}`, count, signed(median), signed(during(from, to))])));
 
 /* A notice, and what the price did after it */
 

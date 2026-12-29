@@ -10,7 +10,7 @@ HXMR represents a claim on Wagyu, which holds the Monero. Users may lose all of 
 
 - [Install it, for AI agents](https://wagyubot.com/install.md): the commands, how to check the result, and what an agent must not do
 - [Guide](https://wagyubot.com/guide): the first days, AI agents, real money, settings, alarms, commands, servers, files and how it decides
-- [Home page](https://wagyubot.com/): how it earns, a replay of 29 days, what real accounts earned, and what can go wrong
+- [Home page](https://wagyubot.com/): how it earns, a replay of 27 days, what real accounts earned, and what can go wrong
 - [Watch it in a browser](https://wagyubot.com/try): the bot replays 26 November 2026, the day when HXMR crashed
 - [Source code](https://github.com/fluffypony/wagyubot): BSD 3-clause
 - [Check it before you trust it](https://github.com/fluffypony/wagyubot/blob/main/CHECK.md): how an agent rebuilds the installed program from its source and reads what it does with keys and money

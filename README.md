@@ -47,7 +47,7 @@ WAGYUBOT_DIR=/tmp/wagyubot WAGYUBOT_PORT=12000 go run ./cmd/wagyubot run
 
 To demo all the states of the dashboard without a live bot, go to http://127.0.0.1:11900/scenes. The final command will run a paper bot alongside your installation. No test contacts the real Hyperliquid or Wagyu. The tests use a small Hyperliquid implementation which validates signatures and drops responses or disconnects (`internal/fakehl`) and a Wagyu implementation which doesn't transfer any funds (`internal/fakewagyu`).
 
-`cmd/lab` will backtest the engine against market data with a paper account per configuration. This is used to generate the stats for the website.
+`cmd/lab` will backtest the engine against market data with a paper account per configuration. This is used to generate the stats for the website. The commands to fetch the data are in `cmd/lab/archive.sql`.
 
 ## Check it
 
@@ -68,3 +68,5 @@ git push origin v1.2.3
 ## Licence
 
 This software is released under a BSD 3-clause licence, which can be found in [LICENSE](LICENSE).
+
+Data for the recorded day on the website (`site/src/try/day.bin`), and for the prices in the graph of 26 November and the returns of real accounts (`site/src/data.js`), is from [Reservoir](https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir) by [Hydromancer](https://hydromancer.xyz), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We used this data to get HXMR trades and calculate the price of Monero every second and the returns of the accounts.

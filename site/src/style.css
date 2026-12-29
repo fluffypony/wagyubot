@@ -269,7 +269,7 @@ figcaption { margin-top: 0.9rem; font-size: 0.95rem; }
 .segments input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
 .days, .ladder, .crowd, .accounts, .notice { position: relative; font-variant-numeric: tabular-nums; }
 .days { height: 250px; }
-.accounts { height: 190px; }
+.accounts { height: 250px; }
 .notice { height: 290px; touch-action: pan-y; }
 .days svg, .ladder svg, .crowd svg, .accounts svg, .notice svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .days text, .ladder text, .crowd text, .accounts text, .notice text { font: 500 13px var(--text); fill: var(--ink-2); }
