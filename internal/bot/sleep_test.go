@@ -495,7 +495,8 @@ func TestSleepWithoutWaking(t *testing.T) {
 // On Windows the clocks run on during a sleep. Only the time that the bot has run since
 // counts, and after that it is awake, also without the word.
 func TestSleepTimeDoesNotCountAsAwake(t *testing.T) {
-	defer func(d time.Duration) { dozeMost = d }(dozeMost)
+	d := dozeMost
+	t.Cleanup(func() { dozeMost = d }) // after the bot has ended
 	dozeMost = 3 * time.Second
 	r := run(t, exchange(t), t.TempDir())
 	r.until("orders", trading)
@@ -579,7 +580,8 @@ func TestAwakeInTheDarkTakesTheSwitchBack(t *testing.T) {
 // Going back to paper waits for the exchange and holds the bot meanwhile. That is no
 // sleep.
 func TestASlowWayBackToPaperIsNoSleep(t *testing.T) {
-	defer func(gap, down time.Duration) { gapMost, downIn = gap, down }(gapMost, downIn)
+	gap, down := gapMost, downIn
+	t.Cleanup(func() { gapMost, downIn = gap, down }) // after the bot has ended
 	gapMost, downIn = 1500*time.Millisecond, 3*time.Second
 	r, l := sleeper(t)
 	r.must(r.b.Stop(ctx, false))
