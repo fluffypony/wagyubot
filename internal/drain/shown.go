@@ -32,13 +32,17 @@ type Shown struct {
 // Deposit is what to send, and where.
 type Deposit struct {
 	Address  string   `json:"address"`
-	Amount   string   `json:"amount"` // exactly, to be copied
+	Amount   string   `json:"amount"`  // exactly, to be copied
+	Grouped  string   `json:"grouped"` // the same, to be read
 	Symbol   string   `json:"symbol"`
 	Contract string   `json:"contract,omitempty"` // none for the coin that a chain runs on
 	Chain    string   `json:"chain"`
 	Ends     int64    `json:"ends"` // the deadline
 	Left     int64    `json:"left"` // seconds until the address goes away, by the bot's clock
 	Rules    []string `json:"rules"`
+	// QR is the address as a QR code, an SVG path in a square of Size by Size.
+	QR   string `json:"qr"`
+	Size int    `json:"size"`
 }
 
 // called is how sentences name a coin. The words of a stranger stay out of them.
@@ -79,7 +83,7 @@ func (r *record) shown(now int64, live string, trouble bool) Shown {
 	}
 	owed := r.owed()
 	if owed != "" && !r.late(now) {
-		s.Deposit = &Deposit{Address: r.Address, Amount: wholes(owed, r.Coin.Decimals), Symbol: r.Coin.Symbol,
+		s.Deposit = &Deposit{Address: r.Address, Amount: wholes(owed, r.Coin.Decimals), Grouped: amount(owed, r.Coin), Symbol: r.Coin.Symbol,
 			Chain: chainName(r.Swap.FromChain), Ends: r.Expires, Left: (r.Expires - hideBefore.Milliseconds() - now) / 1000,
 			Rules: []string{
 				"Send only " + sym + " on " + chainName(r.Swap.FromChain) + ". Anything else can be lost.",
@@ -89,6 +93,7 @@ func (r *record) shown(now int64, live string, trouble bool) Shown {
 		if a := r.Swap.FromToken; a != native && a != nativeSOL {
 			s.Deposit.Contract = a
 		}
+		s.Deposit.QR, s.Deposit.Size = code(r.Address)
 	}
 
 	switch r.State {
@@ -173,7 +178,7 @@ func (r *record) shown(now int64, live string, trouble bool) Shown {
 	case paused:
 		switch {
 		case o.State.Reason == "preparing_refund":
-			say("Wagyu is preparing a refund", "Nothing has failed. The bot keeps looking.")
+			say("Wagyu is preparing a refund", "You do not have to do anything. The bot keeps looking.")
 		case o.State.Reason == "below_minimum" && s.Deposit != nil:
 			say("The deposit is under Wagyu's minimum", fmt.Sprintf("Wagyu has seen %s, and needs at least %s.", of(r.arrived()), of(o.State.Minimum)),
 				"Send "+of(owed)+" more to the same address, and the order goes on.")
@@ -209,7 +214,7 @@ func (r *record) shown(now int64, live string, trouble bool) Shown {
 		}
 		if live != "" && strings.EqualFold(live, r.Swap.To) {
 			text = append(text, "The bot counts it as money that you put in, not as profit.",
-				"Your budget did not change. Change it in the settings if the bot is to use more.")
+				"The budget does not change by itself. Change it in the settings if the bot is to use more.")
 		} else {
 			text = append(text, "It is on your Hyperliquid account "+short(r.Swap.To)+".")
 		}

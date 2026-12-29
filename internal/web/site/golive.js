@@ -6,21 +6,14 @@ import { money, round } from "./format.js";
 import { toast } from "./dialog.js";
 import { RISK, RISK_NAMES, MIN_BUDGET, MAX_BUDGET } from "./rules.js";
 import { send } from "./hero.js";
+import { wallets as found, lookForWallets } from "./wallets.js";
 
 const KEY_PAGE = "https://app.hyperliquid.xyz/API";
 
-export function golive(state) {
+export function golive(state, drain) {
   const dialog = $("live");
   const body = $("live-body");
   let flow; // null while closed
-
-  // Wallets announce themselves (EIP-6963); older ones only set window.ethereum.
-  const wallets = new Map();
-  addEventListener("eip6963:announceProvider", (e) => wallets.set(e.detail.info.uuid, e.detail));
-  const found = () => {
-    if (wallets.size) return [...wallets.values()];
-    return window.ethereum ? [{ info: { name: "Browser wallet" }, provider: window.ethereum }] : [];
-  };
 
   const close = () => {
     flow = null;
@@ -91,10 +84,10 @@ export function golive(state) {
     const input = h("input", { id: "address", type: "text", autocomplete: "off", spellcheck: "false", placeholder: "0x\u2026", value: flow.address, maxlength: 42 });
     const check = h("button", { type: "submit", class: "btn primary" }, "Check this account");
     const look = async (mine) => {
-      const found = await post("/api/live/check", { address: mine.address });
+      const answer = await post("/api/live/check", { address: mine.address });
       if (!still(mine)) return;
-      mine.check = found;
-      showCheck(result, found);
+      mine.check = answer;
+      showCheck(result, answer, () => attempt(check, out, look));
     };
     input.addEventListener("input", () => {
       flow.wallet = flow.check = null;
@@ -123,10 +116,28 @@ export function golive(state) {
           attempt(check, out, look);
         },
       }, h("label", { for: "address" }, "Account address"), input, out, result, h("div", { class: "buttons" }, check)));
-    if (flow.check) showCheck(result, flow.check);
+    if (flow.check) showCheck(result, flow.check, () => attempt(check, out, look));
   }
 
-  function showCheck(result, c) {
+  // With too little USDC on the account, coins that are not needed can fill it. When the
+  // drain closes, the account is looked at again.
+  function offer(c, again) {
+    const mine = flow;
+    const back = async () => {
+      if (!still(mine)) return;
+      await again();
+      // The new answer replaced what had the focus.
+      if (still(mine) && !dialog.contains(document.activeElement)) (dialog.querySelector(".offer .btn") || $("live-title")).focus();
+    };
+    return h("div", { class: "offer" },
+      h("p", null, "Do you have coins that you do not want? Turn them into USDC on this account."),
+      h("button", {
+        type: "button", class: "btn",
+        onclick: () => drain.open({ address: c.address, wallet: mine.wallet, back }),
+      }, "Flush coins into this account"));
+  }
+
+  function showCheck(result, c, again) {
     const blocked = c.blocks.length > 0;
     result.replaceChildren(
       h("dl", { class: "rows" },
@@ -134,6 +145,7 @@ export function golive(state) {
         h("div", null, h("dt", null, "HXMR"), h("dd", null, c.hxmr ? `${c.hxmr} worth ${money(c.hxmrUsd)}` : "None"))),
       ...c.blocks.map((t) => h("p", { class: "error" }, icon("cross"), t)),
       ...c.notes.map((t) => h("p", { class: "note" }, icon("info"), t)),
+      ...(c.short ? [offer(c, again)] : []),
       blocked
         ? h("p", { class: "quiet" }, "Solve this first, then check the account again.")
         : h("div", { class: "buttons" }, h("button", { type: "button", class: "btn primary", onclick: () => (c.key ? settingsStep() : keyStep()) }, "Continue")),
@@ -277,7 +289,7 @@ export function golive(state) {
   }
 
   function open(next) {
-    dispatchEvent(new Event("eip6963:requestProvider"));
+    lookForWallets();
     flow = { address: "", ...next };
     dialog.showModal();
   }

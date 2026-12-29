@@ -5,13 +5,13 @@ import { when } from "./format.js";
 import { ask, run, toast } from "./dialog.js";
 import { send } from "./hero.js";
 
-const TITLES = { clear: "An alarm waits for you", key: "The key needs renewing", account: "Trouble with the account", disk: "Trouble with the disk", upgrade: "A new version is out", agent: "Your AI agent" };
+const TITLES = { clear: "An alarm waits for you", key: "The key needs renewing", account: "Trouble with the account", disk: "Trouble with the disk", swap: "A swap needs you", upgrade: "A new version is out", agent: "Your AI agent" };
 const WHO = { rule: "A safety rule", you: "You", agent: "Your AI agent", news: "A news item" };
 const DOES = { careful: "Trades carefully", no_buying: "Buys no HXMR", pause: "No orders", sell: "Sells and stops" };
 
-export function holds(live) {
+export function holds(live, swaps) {
   return (state) => {
-    needs(state, live);
+    needs(state, live, swaps);
     limits(state, live);
   };
 }
@@ -30,10 +30,12 @@ function clearButton() {
   }, "Check and clear");
 }
 
-function action(need, state, live) {
+function action(need, state, live, swaps) {
   switch (need.kind) {
     case "clear":
       return clearButton();
+    case "swap":
+      return h("button", { type: "button", class: "btn", onclick: () => swaps.open() }, "Show the swap");
     case "key":
     case "account":
       return state.mode === "live" && h("button", { type: "button", class: "btn", onclick: () => live.renew(state.money.account) }, "Approve a new key");
@@ -48,7 +50,7 @@ function action(need, state, live) {
   }
 }
 
-function needs(state, live) {
+function needs(state, live, swaps) {
   const el = $("needs");
   el.hidden = !state.needs.length;
   if (!changed("needs", [state.needs, state.mode])) return;
@@ -56,7 +58,7 @@ function needs(state, live) {
     h("li", { class: n.kind === "upgrade" ? "need calm" : "need" },
       icon(n.kind === "upgrade" ? "info" : "alert"),
       h("div", null, h("h2", null, TITLES[n.kind] || "Needs you"), h("p", null, n.text)),
-      action(n, state, live)))));
+      action(n, state, live, swaps)))));
 }
 
 function limits(state) {

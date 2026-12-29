@@ -34,6 +34,7 @@
   <h1 class="sr">WagyuBot dashboard</h1>
   <p id="announce" class="sr" aria-live="polite"></p>
   <p id="stale" class="banner stale-note" role="alert" hidden></p>
+  <p id="swap-line" class="banner calm" hidden><span id="swap-line-text"></span><button type="button" class="btn" id="swap-open">Show it</button></p>
 
   <section id="needs" aria-label="Needs you" hidden></section>
 
@@ -87,6 +88,10 @@
     <section aria-labelledby="h-holds">
       <div class="head"><h2 id="h-holds">What it holds</h2></div>
       <dl id="holdings" class="rows"></dl>
+      <div class="money-in">
+        <button type="button" class="btn" id="add-money" hidden>Add money</button>
+        <button type="button" class="btn quiet-btn" id="your-swaps" hidden>Your swaps</button>
+      </div>
       <h3>Loss limits</h3>
       <div id="meters"></div>
       <p id="worst" class="worst"></p>
@@ -227,6 +232,21 @@
   </div>
   <h2 id="live-title" tabindex="-1"></h2>
   <div id="live-body"></div>
+</dialog>
+
+<dialog id="drain" class="wide" aria-labelledby="drain-title">
+  <div class="dialog-head">
+    <p class="quiet">Add money</p>
+    <button type="button" class="btn quiet-btn" id="drain-close">Close</button>
+  </div>
+  <div class="drain-top">
+    <svg id="drain-icon" class="drain-icon" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21"/><circle cx="24" cy="24" r="2.5"/><path d="M28.5 24c0 7-7 13-16.5 9.5M21.75 27.9c-6-3.5-7.800-12.500 0-18.800M21.750 20.100c6-3.500 14.800-.500 16.300 9.400"/></svg>
+    <div>
+      <h2 id="drain-title" tabindex="-1">Flush your near-worthless meme coins down the WagyuBot drain</h2>
+      <p>For each coin, what you send must be worth $20 or more.</p>
+    </div>
+  </div>
+  <div id="drain-body"></div>
 </dialog>
 </body>
 </html>

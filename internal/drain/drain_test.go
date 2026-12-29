@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/fluffypony/wagyubot/internal/fakewagyu"
 	"github.com/fluffypony/wagyubot/internal/store"
 	"github.com/fluffypony/wagyubot/internal/wagyu"
+	"rsc.io/qr"
 )
 
 const (
@@ -183,7 +185,7 @@ func TestFromACoinToUSDC(t *testing.T) {
 	r.expect(o, awaitingDeposit, "Send the coins")
 	d := o.Deposit
 	if d == nil || d.Address != made.DepositAddress || d.Amount != "8000000" || d.Contract != pepe || d.Chain != "Ethereum" || d.Left != 45*60 ||
-		d.Ends != r.ms.Load()+time.Hour.Milliseconds() || len(d.Rules) != 3 || d.Rules[0] != "Send only PEPE on Ethereum. Anything else can be lost." {
+		d.Ends != r.ms.Load()+time.Hour.Milliseconds() || d.Size < 21 || d.QR == "" || len(d.Rules) != 3 || d.Rules[0] != "Send only PEPE on Ethereum. Anything else can be lost." {
 		t.Fatalf("%+v", d)
 	}
 	if !r.s.View().Busy || !o.Open || o.Expected != "27.64" || o.OrderID != made.OrderID {
@@ -252,7 +254,7 @@ func TestTheLiveAccount(t *testing.T) {
 		t.Fatal(to)
 	}
 	o := r.see(func(o *wagyu.Order) { o.State, o.Output = wagyu.State{Kind: completed}, "2751000000" })
-	r.expect(o, completed, "The bot counts it as money that you put in, not as profit.", "Your budget did not change.")
+	r.expect(o, completed, "The bot counts it as money that you put in, not as profit.", "The budget does not change by itself.")
 	if n := r.noted(); len(n) != 1 || !strings.HasSuffix(n[0], "The budget did not change.") {
 		t.Fatal(n)
 	}
@@ -393,7 +395,7 @@ func TestARefundAddress(t *testing.T) {
 	if !slices.Equal(r.w.Returns(), []string{back}) {
 		t.Fatal(r.w.Returns())
 	}
-	r.expect(v.Orders[0], paused, "Wagyu is preparing a refund", "Nothing has failed.")
+	r.expect(v.Orders[0], paused, "Wagyu is preparing a refund", "You do not have to do anything.")
 	o = r.see(func(o *wagyu.Order) {
 		r.must(json.Unmarshal([]byte(`{"refund":{"toAddress":"`+back+`"}}`), o))
 		o.State = wagyu.State{Kind: refunded}
@@ -859,6 +861,31 @@ func TestTheSessionStaysInTheFile(t *testing.T) {
 	r.must(err)
 	if !strings.Contains(string(l[0].Data), r.w.Sessions()[0]) {
 		t.Fatal("the session is not kept")
+	}
+}
+
+// The picture holds the modules of a QR code of the address, and nothing else.
+func TestTheCodeOfAnAddress(t *testing.T) {
+	const address = "0x52908400098527886E0F7030069857D2E4169EE7"
+	path, size := code(address)
+	want, err := qr.Encode(address, qr.M)
+	if err != nil || size != want.Size {
+		t.Fatal(err, size)
+	}
+	drawn := map[[2]int]bool{}
+	for _, square := range strings.Split(strings.TrimPrefix(path, "M"), "M") {
+		var x, y int
+		if _, err := fmt.Sscanf(square, "%d %dh1v1h-1z", &x, &y); err != nil {
+			t.Fatal(square, err)
+		}
+		drawn[[2]int{x, y}] = true
+	}
+	for y := range size {
+		for x := range size {
+			if drawn[[2]int{x, y}] != want.Black(x, y) {
+				t.Fatal("the module", x, y)
+			}
+		}
 	}
 }
 
