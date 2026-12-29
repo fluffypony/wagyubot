@@ -26,6 +26,7 @@ type publisher struct {
 	Name  string   `toml:"name"`
 	Voice string   `toml:"voice"`
 	About string   `toml:"about"`
+	Word  bool     `toml:"word"`
 	Hosts []string `toml:"hosts"`
 }
 
@@ -70,6 +71,7 @@ func load(folder fs.FS) ([]source, error) {
 		return nil, err
 	}
 	names, claimed := map[string]bool{}, map[string]string{}
+	var press []paper
 	for _, id := range slices.Sorted(maps.Keys(publishers)) {
 		p := publishers[id]
 		wrong := func(format string, a ...any) error {
@@ -87,6 +89,9 @@ func load(folder fs.FS) ([]source, error) {
 		}
 		if p.About != "" && p.Voice != "official" {
 			return nil, wrong(`only a publisher with the voice "official" has an about: take the line out`)
+		}
+		if p.Word && p.Voice != "press" {
+			return nil, wrong(`only a publisher with the voice "press" has a word: take the line out`)
 		}
 		if len(p.Hosts) == 0 {
 			return nil, wrong(`add hosts = ["www.example.com"]`)
@@ -107,6 +112,9 @@ func load(folder fs.FS) ([]source, error) {
 				}
 			}
 			claimed[mine] = id
+		}
+		if voices[p.Voice] == bot.Press {
+			press = append(press, paper{p.Name, naming(p)})
 		}
 	}
 
@@ -131,6 +139,9 @@ func load(folder fs.FS) ([]source, error) {
 			return nil, fmt.Errorf("sources/%s: %s has the name %q already: give one of them a name of its own with name =", file, other, s.name)
 		}
 		sourceNames[s.prefix()], used[id] = file, true
+		if s.tier == bot.Press {
+			s.press = press
+		}
 		out = append(out, s)
 	}
 	for _, id := range slices.Sorted(maps.Keys(publishers)) {
@@ -139,6 +150,36 @@ func load(folder fs.FS) ([]source, error) {
 		}
 	}
 	return out, nil
+}
+
+// paper is a publisher of the press, and how others name it.
+type paper struct {
+	name string
+	by   *regexp.Regexp
+}
+
+// credited are the ways to give a name as the source of a text. An ordinary word is a
+// publisher's name only in one of them.
+var credited = strings.Join([]string{
+	`(?i:\b(?:according to|per|via|citing|told|h/t|sources?:?|(?:reported|published|written) (?:by|in|on)|(?:report|article|story|interview) (?:by|from|in|with)) (?:an? )?@?)NAME\b`,
+	`\bNAME(?i:(?:'s [\w-]+(?: [\w-]+)?)? (?:(?:first|also|has|have|had|previously) )*(?:reports?|reported|says?|said|writes?|wrote|learn(?:s|ed)|not(?:es|ed)|f(?:inds|ound)|confirm(?:s|ed))\b)`,
+	`^\W*NAME(?::|\W*$)`, `[(\[]NAME[)\]]`, `(?:[,:|]| [-–—]) NAME\W*$`,
+}, "|")
+
+// naming finds a publisher in a line by its name, also when that is written as one word, or
+// by its site.
+func naming(p publisher) *regexp.Regexp {
+	name := strings.ReplaceAll(regexp.QuoteMeta(p.Name), " ", " ?")
+	if p.Word {
+		name = strings.ReplaceAll(credited, "NAME", name)
+	} else {
+		name = `(?i:\b` + name + `\b)`
+	}
+	for _, h := range p.Hosts {
+		site := strings.Replace(strings.TrimPrefix(h, "www."), "t.me/s/", "t.me/", 1)
+		name += `|(?i:\b` + regexp.QuoteMeta(site) + `\b)`
+	}
+	return regexp.MustCompile(name)
 }
 
 // decode reads a file of plain ASCII, so that no letter can pass for another, and

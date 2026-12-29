@@ -359,12 +359,15 @@ func (s source) news(it item, now time.Time) (store.News, bool) {
 	}
 	// A post without a title is all text. Its Words come from that text and not from the
 	// title that was chosen for it, so that a text which starts with another's title is known.
-	if own := core.Plain(it.title, 1000); own != "" {
+	own, lines := core.Plain(it.title, 1000), sentences(it.body)
+	if own != "" {
 		n.Words = textOf(own)
+		lines = append([]string{own}, lines[:min(len(lines), leadSentences)]...)
 	} else {
-		lines := sentences(it.body)
-		n.Words = textOf(strings.Join(lines[:min(len(lines), postSentences)], "\n"))
+		lines = lines[:min(len(lines), postSentences)]
+		n.Words = textOf(strings.Join(lines, "\n"))
 	}
+	n.Cites = s.cites(lines)
 	if j.kind == delisting {
 		n.Venue = venueOf(s.about, n.Title, j.line)
 	}
@@ -392,13 +395,26 @@ func (s source) published(at time.Time) time.Time {
 	return at
 }
 
-var (
-	// flag is what a channel puts in front of a headline that it passes on, like "BREAKING:",
-	// and credit is how it says whose headline that is: "According to CoinDesk, ..." or
-	// "... (via CoinDesk)".
-	flag   = regexp.MustCompile(`(?i)^[^\pL\pN]*(?:(?:breaking(?: news)?|just in|news?|update|flash|urgent|alert|exclusive|developing)\b[^\pL\pN]*)+`)
-	credit = regexp.MustCompile(`(?i)^[^\pL\pN]*(?:according to|per|via) [^,:;|]{1,40}[,:;|]|[^\pL\pN]+(?:according to|per|via|h/t) [^,:;|]{1,40}$`)
-)
+// cites names the publisher of the press whose story a text tells, or "": the first that it
+// names. Whoever a story is about, such as an exchange, is not where a paper has it from.
+func (s *source) cites(lines []string) string {
+	for _, l := range lines {
+		l = flag.ReplaceAllString(l, "")
+		first, who := len(l), ""
+		for _, p := range s.press {
+			if at := p.by.FindStringIndex(l); at != nil && at[0] < first && p.name != s.publisher {
+				first, who = at[0], p.name
+			}
+		}
+		if who != "" {
+			return who
+		}
+	}
+	return ""
+}
+
+// flag is what a channel puts in front of a headline that it passes on, like "BREAKING:".
+var flag = regexp.MustCompile(`(?i)^[^\pL\pN]*(?:(?:breaking(?: news)?|just in|news?|update|flash|urgent|alert|exclusive|developing)\b[^\pL\pN]*)+`)
 
 // textOf makes the words by which two reports are known to carry one text, whatever
 // kind of source brings it: the words of each sentence, one sentence a line, without case,
@@ -406,8 +422,7 @@ var (
 func textOf(text string) string {
 	var out []string
 	for _, s := range sentences(text) {
-		s = credit.ReplaceAllString(flag.ReplaceAllString(s, ""), "")
-		words := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		words := strings.FieldsFunc(strings.ToLower(flag.ReplaceAllString(s, "")), func(r rune) bool {
 			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 		})
 		for i, w := range words {

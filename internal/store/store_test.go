@@ -442,7 +442,7 @@ func TestReportsAndEvents(t *testing.T) {
 	day := int64(86_400_000)
 	s.AddNews(News{ID: "a", Time: 1, Seen: day, Weight: 3, Publisher: "not kept here"})
 	s.AddNews(News{ID: "b", Time: 2, Seen: 2 * day, Weight: 3})
-	s.AddReport(Report{ID: "a", Event: "a", What: "outage", Publisher: "One", Tier: 2, Words: "w", Time: 1, Seen: day, Weight: 3, Witness: true})
+	s.AddReport(Report{ID: "a", Event: "a", What: "outage", Publisher: "One", Tier: 2, Words: "w", Cites: "Two", Time: 1, Seen: day, Weight: 3, Witness: true})
 	s.AddReport(Report{ID: "a", Event: "other", What: "outage", Publisher: "Two"})
 	s.SetEvent(Event{ID: "a", Grade: 0, Status: "waits", Until: 100})
 	n, err := s.NewsItem(ctx, "a")
@@ -471,7 +471,7 @@ func TestReportsAndEvents(t *testing.T) {
 	}
 	// A report comes with what became of its event.
 	s.SetEvent(Event{ID: "a", Grade: 3, Held: 2, At: 7, Status: "held"})
-	want := Report{ID: "a", Event: "a", What: "outage", Publisher: "One", Tier: 2, Words: "w", Time: 1, Seen: day, Weight: 3, Witness: true, Grade: 3, Held: 2, HeldAt: 7}
+	want := Report{ID: "a", Event: "a", What: "outage", Publisher: "One", Tier: 2, Words: "w", Cites: "Two", Time: 1, Seen: day, Weight: 3, Witness: true, Grade: 3, Held: 2, HeldAt: 7}
 	if r, err := s.Report(ctx, "a"); err != nil || r != want {
 		t.Fatalf("%+v %v", r, err)
 	}

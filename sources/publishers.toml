@@ -6,6 +6,10 @@
 # Only an official publisher has "about": whom its texts speak of when they do not say.
 # A host that many publishers share needs the path that belongs to this one. An official
 # publisher names the paths of its announcements: elsewhere on its site others may write.
+#
+# A text of the press that names another publisher of the press passes on its report, and
+# is no second one. "word" marks a name that is ordinary English too, such as Decrypt: it
+# counts as a name only beside words such as "according to" or "reports".
 
 [binance]
 name = "Binance"
@@ -88,6 +92,7 @@ hosts = ["cryptopotato.com"]
 [decrypt]
 name = "Decrypt"
 voice = "press"
+word = true
 hosts = ["decrypt.co"]
 
 [forklog]
@@ -103,11 +108,13 @@ hosts = ["t.me/s/lookonchainchannel"]
 [theblock]
 name = "The Block"
 voice = "press"
+word = true
 hosts = ["www.theblock.co"]
 
 [defiant]
 name = "The Defiant"
 voice = "press"
+word = true
 hosts = ["thedefiant.io"]
 
 [wublockchain]

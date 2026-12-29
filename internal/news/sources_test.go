@@ -202,6 +202,7 @@ func TestMistakes(t *testing.T) {
 		{"a source that names another first", src("every", "name = \"Examples\"\nevery"), `must be "Example", or begin with it`},
 		{"an unknown voice", pubs("press", "news"), `"official", "press" or "rumour"`},
 		{"about on the press", pubs("hosts", "about = \"Binance\"\nhosts"), "only a publisher with the voice"},
+		{"word on an exchange", pubs("voice = \"press\"", "voice = \"official\"\nword = true"), "only a publisher with the voice \"press\" has a word"},
 		{"no hosts", pubs(`["www.example.com"]`, `[]`), "add hosts"},
 		{"a port", pubs("www.example.com", "www.example.com:443"), "public host"},
 		{"a number for a host", pubs("www.example.com", "10.0.0.1"), "public host"},

@@ -408,7 +408,7 @@ func TestOneWitness(t *testing.T) {
 	// Case and punctuation do not make it another text.
 	second := c.say("CoinDesk", "BINANCE will delist Monero!")
 	c.unmoved(held)
-	if n := c.item(second); n.Status != "The same words as another publisher's, so one report. Waits for a second." {
+	if n := c.item(second); n.Status != "One of these reports repeats another publisher's and does not count. Waits for a second." {
 		t.Fatal(n.Status)
 	}
 	// The same news in words of its own is a second report.
@@ -418,21 +418,35 @@ func TestOneWitness(t *testing.T) {
 	}
 }
 
-// A text that a channel copies from a paper is one report, although a post has no title and is
-// read sentence by sentence. TestTextOf knows more ways to pass a headline on.
-func TestACopyOnAChannel(t *testing.T) {
-	for title, post := range map[string]string{
-		"Binance will delist Monero (XMR)": "🚨 JUST IN 🚨 Binance will delist Monero (XMR). Trading ends on February 20.",
-		"Binance delists Monero":           "According to CoinDesk, Binance delists Monero",
+// What a channel passes on from a paper is one report, although a post has no title and is read
+// sentence by sentence: the paper's words, or its story with its name. TestTextOf and
+// TestCites know more ways.
+func TestAStoryPassedOn(t *testing.T) {
+	c := newChain(t, "guard")
+	c.say("CoinDesk", "Binance will delist Monero (XMR)")
+	for _, post := range []string{
+		"🚨 JUST IN 🚨 Binance will delist Monero (XMR). Trading ends on February 20.",
+		"CoinDesk: Binance to end Monero trading in February",
+		"Binance to delist XMR next month. CoinDesk has it from two people who know of the plan.",
 	} {
-		t.Run(post, func(t *testing.T) {
-			c := newChain(t, "guard")
-			c.say("CoinDesk", title)
-			second := c.say("Wu Blockchain", post)
-			if n := c.item(second); c.holds() != "" || n.Grade != 0 {
-				t.Fatalf("a copied text held the bot: %q %+v", c.holds(), n)
-			}
-		})
+		n := c.item(c.say("Wu Blockchain", post))
+		if c.holds() != "" || n.Grade != 0 || !strings.HasPrefix(n.Status, "One of these reports repeats another publisher's") {
+			t.Fatalf("%s: %q %+v", post, c.holds(), n)
+		}
+	}
+	// Whoever has it from the channel has it from the paper too.
+	c.say("Decrypt", "Binance Delists Monero, Wu Blockchain Reports")
+	if c.holds() != "" {
+		t.Fatal("one story held the bot after three hands")
+	}
+	// The exchange's own notice is another matter, also with the paper's words.
+	c.say("Binance", "Binance Will Delist Monero (XMR)")
+	if c.holds() != "" {
+		t.Fatal("the notice whose words the paper repeats is one report with it")
+	}
+	c.say("CoinGape", "Binance Delists Monero; What's The Reason?")
+	if h := c.holds(); h != bot.KindPause {
+		t.Fatal(h)
 	}
 }
 

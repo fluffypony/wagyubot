@@ -121,12 +121,7 @@ func TestTextOf(t *testing.T) {
 		{"Update: " + title, "Breaking news | " + title},
 		{title, "NEW: Binance will delist $XMR"},
 		{title, "BREAKING " + title + " #XMR"},
-		{title, "According to CoinDesk, " + title},
-		{title, "Breaking: per The Block: " + title},
-		{title, title + ", according to a report by CoinDesk"},
-		{title + ", source says", "Binance will delist XMR, source says (via CoinDesk)"},
 		{"Binance delists Monero", "BREAKING Binance delists Monero"},
-		{"Binance delists Monero", "Binance delists Monero, per CoinDesk"},
 	} {
 		if !stands(c.title, c.post) {
 			t.Errorf("%q in %q: %q in %q", c.title, c.post, textOf(c.title), textOf(c.post))
@@ -134,10 +129,49 @@ func TestTextOf(t *testing.T) {
 	}
 	for _, more := range []string{
 		title + " on February 20", title + " and three other tokens", "Exchange news: " + title + " next month",
-		title + ", KuCoin follows", "Monero falls 10% as " + title, title + " by February 20",
+		title + ", KuCoin follows", "Monero falls 10% as " + title, title + " by February 20", title + " via a vote",
 	} {
 		if stands(title, more) {
 			t.Errorf("%q is no copy: %q", more, textOf(more))
+		}
+	}
+}
+
+// A channel names the paper whose story it passes on in many ways. Some names are ordinary
+// words too.
+func TestCites(t *testing.T) {
+	const title = "Binance will delist Monero"
+	channel := sourceNamed("Wu Blockchain")
+	for _, name := range []string{"CoinDesk", "crypto.news", "ZachXBT", "The Block", "Decrypt"} {
+		for _, post := range []string{
+			"NAME: " + title, "BREAKING: NAME: " + title, title + ": NAME", title + " - NAME", title + ", NAME", title + " (NAME)", "[NAME] " + title,
+			"NAME reports: " + title, title + ", NAME reported", "NAME has learned that " + title, title + ", NAME's Jane Doe says",
+			"According to NAME, " + title, title + ", according to a report by NAME", title + ", per NAME, citing sources", title + " (via @NAME).",
+			title + ". Source: NAME", title + "\n\nNAME reported this on Tuesday.", title + "\n— NAME", title + ", a trader told NAME",
+		} {
+			if got := channel.cites(sentences(strings.ReplaceAll(post, "NAME", name))); got != name {
+				t.Errorf("%s of %s: %q", post, name, got)
+			}
+		}
+	}
+	for post, want := range map[string]string{
+		title + ". https://www.theblock.co/post/1": "The Block",
+		"WuBlockchain notes that " + title:         "", // itself
+		"Monero Miners Agree On The Block Size":    "",
+		"Researchers Decrypt Monero Transactions":  "",
+		"Kraken reports: Monero deposits closed":   "", // the party
+		"CoinDesk, citing The Block: " + title:     "CoinDesk",
+	} {
+		if got := channel.cites(sentences(post)); got != want {
+			t.Errorf("%s: %q, want %q", post, got, want)
+		}
+	}
+	// A paper's first lines name it as well as its headline. An exchange names nobody.
+	it := item{guid: "1", title: title, body: "The exchange will end trading on February 20, CoinDesk reported on Tuesday.", at: time.Now()}
+	for name, want := range map[string]string{"Decrypt": "CoinDesk", "CoinDesk": "", "Binance": ""} {
+		s := sourceNamed(name)
+		if n, _ := s.news(it, time.Now()); n.Cites != want {
+			t.Errorf("%s cites %q, want %q", name, n.Cites, want)
 		}
 	}
 }

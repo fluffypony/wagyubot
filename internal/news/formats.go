@@ -27,6 +27,7 @@ type source struct {
 	url       string
 	about     string   // whom its texts speak of when they do not say
 	hosts     []string // its publisher's
+	press     []paper  // for a source of the press: all publishers of the press
 	format    string
 	ext       string // what a sample of it is written as
 	most      int    // the largest answer that is read

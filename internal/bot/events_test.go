@@ -612,6 +612,60 @@ func TestCopiedText(t *testing.T) {
 	}
 }
 
+// A report that names another publisher tells that one's story, through any number of hands.
+func TestAuthorOf(t *testing.T) {
+	at := int64(0)
+	r := func(publisher string, tier int, cites, words string) store.Report {
+		at++
+		return store.Report{ID: fmt.Sprint(at), Publisher: publisher, Tier: tier, Cites: cites, Words: words, Time: at}
+	}
+	for name, c := range map[string]struct {
+		all  []store.Report
+		want string // of all
+	}{
+		"its own":                    {[]store.Report{r("One", Press, "", "a")}, "One"},
+		"in the same words":          {[]store.Report{r("One", Press, "", "a"), r("Two", Press, "", "a")}, "One"},
+		"of the party":               {[]store.Report{r("One", Press, "", "a"), r("Kraken", Official, "", "a")}, "Kraken"},
+		"through three hands":        {[]store.Report{r("Three", Press, "Two", "c"), r("Two", Press, "One", "b"), r("One", Press, "", "a")}, "One"},
+		"copied from who names one":  {[]store.Report{r("Two", Press, "One", "a"), r("Three", Press, "", "a"), r("One", Press, "", "b")}, "One"},
+		"of one that nobody read":    {[]store.Report{r("Two", Press, "One", "b"), r("Three", Press, "One", "c")}, "One"},
+		"in a circle":                {[]store.Report{r("Two", Press, "One", "b"), r("One", Press, "Three", "a"), r("Three", Press, "Two", "c"), r("Four", Press, "Three", "d")}, "One"},
+		"named by who had the words": {[]store.Report{r("Two", Press, "One", "a"), r("One", Press, "", "a")}, "Two"},
+	} {
+		for _, x := range c.all {
+			if got := authorOf(x, c.all); got != c.want {
+				t.Errorf("%s: %s has it from %s, want %s", name, x.Publisher, got, c.want)
+			}
+		}
+	}
+	// A rumour gives its words to nobody.
+	if got := authorOf(r("Two", Press, "", "a"), []store.Report{r("Forum", Rumour, "", "a")}); got != "Two" {
+		t.Error(got)
+	}
+}
+
+// Papers that name one source are one witness, whether or not the bot has read that one.
+func TestPapersThatNameOne(t *testing.T) {
+	t.Parallel()
+	d := newsDesk(t, "balanced")
+	cites := func(id, publisher, source string) store.News {
+		n := report(id, publisher, Press, Critical, "outage", 0, id)
+		n.Cites = source
+		return n
+	}
+	d.tell(cites("a", "One", "Third"), cites("b", "Two", "Third"), cites("c", "Third", ""))
+	if n := d.item("c"); d.held() != "" || n.Status != copied {
+		t.Fatalf("%+v", n)
+	}
+	if a := d.told(); len(a) != 1 || !strings.HasPrefix(a[0], "One reports") {
+		t.Fatalf("one story, told %q", a)
+	}
+	d.tell(cites("d", "Four", ""))
+	if k := d.held(); k != "news:pause" {
+		t.Fatal(k)
+	}
+}
+
 // later moves the exchange's clock, which the bot goes by.
 func (d *desk) later(by time.Duration) {
 	d.t.Helper()

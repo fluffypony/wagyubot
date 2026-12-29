@@ -70,7 +70,7 @@ const (
 	tooOld   = "Two publishers, but too old to act on."
 	rumoured = "A rumour: it changes nothing."
 	noTime   = "It gives no time, so it does not count."
-	copied   = "The same words as another publisher's, so one report. Waits for a second."
+	copied   = "One of these reports repeats another publisher's and does not count. Waits for a second."
 )
 
 // held says what a hold did, for an event that keeps the words after the hold.
@@ -164,7 +164,7 @@ func (b *Bot) count(now int64, n *store.News) error {
 	if err != nil {
 		return err
 	}
-	r := store.Report{ID: n.ID, Event: n.ID, What: key, Publisher: n.Publisher, Tier: n.Tier, Words: n.Words, Time: n.Time, Seen: now, Weight: n.Weight}
+	r := store.Report{ID: n.ID, Event: n.ID, What: key, Publisher: n.Publisher, Tier: n.Tier, Words: n.Words, Cites: n.Cites, Time: n.Time, Seen: now, Weight: n.Weight}
 	if n.Undated {
 		r.Time = 0
 	}
@@ -195,7 +195,6 @@ func (b *Bot) count(now int64, n *store.News) error {
 	// r belongs to an event that is confirmed, when it says nothing graver than that or is
 	// a rumour, or else to that of another report of its time which waits. At the first look
 	// the news of weeks arrive together.
-	written := func(x store.Report) int64 { return cmp.Or(x.Time, x.Seen) }
 	near := func(at int64) bool { return max(at, written(r))-min(at, written(r)) <= memory }
 	confirmed, open := "", ""
 	for _, p := range past {
@@ -209,20 +208,9 @@ func (b *Bot) count(now int64, n *store.News) error {
 	}
 	r.Event = cmp.Or(confirmed, open, r.ID)
 
-	// A publisher that carries another's text tells what that one told, so the two are one
-	// witness. The text is the party's own when it has it, and else whoever wrote it first is
-	// its author. A rumour takes nothing from anybody.
+	// Two reports of one author are one witness.
 	all := append(slices.Clip(past), r)
-	author := func(p store.Report) string {
-		f := p
-		found := false
-		for _, q := range all {
-			if q.Tier != Rumour && sameText(p.Words, q.Words) && (!found || q.Tier < f.Tier || q.Tier == f.Tier && written(q) < written(f)) {
-				f, found = q, true
-			}
-		}
-		return f.Publisher
-	}
+	author := func(p store.Report) string { return authorOf(p, all) }
 
 	// grade is how grave r and a report of another publisher make the event now, and ever
 	// how grave they would make it if they were not too old.
@@ -272,12 +260,12 @@ func (b *Bot) count(now int64, n *store.News) error {
 	}
 	// A grave report that no confirmation carries does nothing by itself, but a person
 	// should look. Each publisher gets this once, so that whoever writes one cannot keep
-	// the next one quiet. A paper that only repeats the words is no second time, but the
-	// party itself always is news.
+	// the next one quiet. A paper that only repeats another is no second time, but the party
+	// itself always is news.
 	covered := max(answered, event.Grade)
 	r.Told = r.Witness && r.Weight >= Serious && now-r.Time <= oldNews && r.Weight > covered && !(confirms && grade >= Serious) &&
 		!told(r.Weight, func(p store.Report) bool {
-			return now-p.Seen <= memory && (p.Publisher == r.Publisher || r.Tier != Official && sameText(p.Words, r.Words))
+			return now-p.Seen <= memory && (p.Publisher == r.Publisher || r.Tier != Official && author(p) == mine)
 		})
 	b.store.AddReport(r)
 
@@ -302,7 +290,7 @@ func (b *Bot) count(now int64, n *store.News) error {
 	default:
 		newest, far, same := r.Time, false, false
 		for _, p := range past {
-			same = same || p.Publisher != r.Publisher && p.Tier != Rumour && sameText(p.Words, r.Words)
+			same = same || p.Publisher != r.Publisher && p.Tier != Rumour && author(p) == mine
 			if p.Event == r.Event && p.Witness {
 				newest = max(newest, p.Time)
 				far = far || p.Publisher != r.Publisher && max(p.Time, r.Time)-min(p.Time, r.Time) > together && author(p) != mine
@@ -335,6 +323,38 @@ func (b *Bot) count(now int64, n *store.News) error {
 		b.note(store.Urgent, engine.News, "news", text, subject(*n))
 	}
 	return nil
+}
+
+// written is when a report was, as far as anybody knows.
+func written(r store.Report) int64 { return cmp.Or(r.Time, r.Seen) }
+
+// authorOf is the publisher whose story a report tells. One that carries another's text
+// has it from there: from the party itself, when that has it, and else from whoever wrote
+// it first. One that names another publisher as its source has it from that one, and so on.
+// A rumour takes nothing from anybody.
+func authorOf(r store.Report, all []store.Report) string {
+	var way []string
+	for {
+		f, found := r, false
+		for _, q := range all {
+			if q.Tier != Rumour && sameText(r.Words, q.Words) && (!found || q.Tier < f.Tier || q.Tier == f.Tier && written(q) < written(f)) {
+				f, found = q, true
+			}
+		}
+		// Publishers that name each other in a circle are one, whoever began.
+		if i := slices.Index(way, f.Publisher); i >= 0 {
+			return slices.Min(way[i:])
+		}
+		if f.Cites == "" {
+			return f.Publisher
+		}
+		way = append(way, f.Publisher)
+		i := slices.IndexFunc(all, func(q store.Report) bool { return q.Publisher == f.Cites })
+		if i < 0 {
+			return f.Cites
+		}
+		r = all[i]
+	}
 }
 
 // sameText says whether two reports carry one text: the whole sentences of the shorter one

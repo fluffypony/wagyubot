@@ -19,6 +19,8 @@ hosts = ["coingape.com"]
 
 Use `official` for the subject of the news itself, `press` for a publisher or known analyst who signs their content and `rumour` for anything else. The bot will display the content of rumours but they will never be considered one of the two publishers. For `official` publishers, also set `about` to the name of the subject of the news, adding it to the list in `internal/news/sources_test.go` if necessary. If multiple publishers are hosted on the same host (such as t.me), also include the path (such as `t.me/s/wublockchainenglish`). An `official` publisher must include the paths of their posts, such as `www.kucoin.com/announcement`, since other people may post in other locations on the site.
 
+The bot also looks for these names inside articles, because an article that names another publisher as its source isn't a second report. If the name is an ordinary word too, such as Decrypt, add `word = true`.
+
 Add `NAME.toml`, including a comment describing the source:
 
 ```toml

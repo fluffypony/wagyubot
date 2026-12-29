@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS prices (time INTEGER PRIMARY KEY, xmr REAL NOT NULL);
 	// here, so no old item counts as a report.
 	`
 CREATE TABLE reports (
-	id TEXT PRIMARY KEY, event TEXT NOT NULL, what TEXT NOT NULL, publisher TEXT NOT NULL, tier INTEGER NOT NULL, words TEXT NOT NULL,
+	id TEXT PRIMARY KEY, event TEXT NOT NULL, what TEXT NOT NULL, publisher TEXT NOT NULL, tier INTEGER NOT NULL, words TEXT NOT NULL, cites TEXT NOT NULL,
 	time INTEGER NOT NULL, seen INTEGER NOT NULL, weight INTEGER NOT NULL, witness INTEGER NOT NULL, told INTEGER NOT NULL) WITHOUT ROWID;
 CREATE INDEX reports_what ON reports (what, seen);
 CREATE TABLE events (
@@ -119,10 +119,12 @@ type News struct {
 	// Undated says that the source gives no time, or one that cannot be true. Such an item
 	// is shown and counts for no publisher. It is kept with the time 0: only Seen says when it came.
 	Undated bool `json:"-"`
-	// Venue is the exchange that an item names, and Words are the words of its title in
-	// their order. The bot needs them to count publishers, and keeps them with the report.
+	// Venue is the exchange that an item names, Words are the words of its title in their
+	// order, and Cites is the publisher whose story it says that it tells, or "". The bot
+	// needs them to count publishers, and keeps them with the report.
 	Venue string `json:"-"`
 	Words string `json:"-"`
+	Cites string `json:"-"`
 	// Publisher owns the source. An item that reports an event belongs to one, with its
 	// number, how grave two publishers make it, and what the bot did or waits for.
 	Publisher string `json:"publisher,omitempty"`
@@ -586,7 +588,8 @@ type Report struct {
 	Publisher string
 	Tier      int
 	Words     string
-	Time      int64 // 0 when it gives none that can be true
+	Cites     string // the publisher whose story it tells, or ""
+	Time      int64  // 0 when it gives none that can be true
 	Seen      int64
 	Weight    int
 	// Witness says that it counts for its publisher: it is no rumour and has a time.
@@ -599,21 +602,21 @@ type Report struct {
 	HeldAt int64
 }
 
-const reportCols = `id, event, what, publisher, tier, words, time, seen, weight, witness, told`
+const reportCols = `id, event, what, publisher, tier, words, cites, time, seen, weight, witness, told`
 
-const reportsWithEvent = `SELECT r.id, r.event, r.what, r.publisher, r.tier, r.words, r.time, r.seen, r.weight, r.witness, r.told,
+const reportsWithEvent = `SELECT r.id, r.event, r.what, r.publisher, r.tier, r.words, r.cites, r.time, r.seen, r.weight, r.witness, r.told,
 	coalesce(e.grade, 0), coalesce(e.held, 0), coalesce(e.at, 0) FROM reports r LEFT JOIN events e ON e.id = r.event`
 
 func scanReport(r *sql.Rows) (v Report, err error) {
-	err = r.Scan(&v.ID, &v.Event, &v.What, &v.Publisher, &v.Tier, &v.Words, &v.Time, &v.Seen, &v.Weight, &v.Witness, &v.Told,
+	err = r.Scan(&v.ID, &v.Event, &v.What, &v.Publisher, &v.Tier, &v.Words, &v.Cites, &v.Time, &v.Seen, &v.Weight, &v.Witness, &v.Told,
 		&v.Grade, &v.Held, &v.HeldAt)
 	return
 }
 
 // AddReport records a report. A known ID changes nothing.
 func (s *Store) AddReport(r Report) {
-	s.do(`INSERT OR IGNORE INTO reports (`+reportCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.ID, r.Event, r.What, r.Publisher, r.Tier, r.Words, r.Time, r.Seen, r.Weight, r.Witness, r.Told)
+	s.do(`INSERT OR IGNORE INTO reports (`+reportCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.ID, r.Event, r.What, r.Publisher, r.Tier, r.Words, r.Cites, r.Time, r.Seen, r.Weight, r.Witness, r.Told)
 }
 
 // Reports returns those of one kind of event that were written or seen since a time,
