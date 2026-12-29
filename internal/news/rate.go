@@ -13,7 +13,7 @@ import (
 
 var (
 	links      = regexp.MustCompile(`(?i)\b(?:https?://|www\.)\S+`)
-	clauseEnds = regexp.MustCompile(`[;|]|, |: | [-–—] `)
+	clauseEnds = regexp.MustCompile(`[;|—]|, |: | [-–] `)
 	// A clause starts here. "A bug that could drain wallets" states the bug: only
 	// what it could do is speculation.
 	afterwards = regexp.MustCompile(`(?i) (after|following|despite|amid|(?:(?:that|which) )?(?:could|might|may) (?:allow|let|lead|expose|drain|enable|affect|crash|hit|send|sink|hurt|trigger|push|cost)) `)

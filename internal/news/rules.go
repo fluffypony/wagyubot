@@ -80,11 +80,11 @@ var noise = []*regexp.Regexp{
 	// Price talk and analysis.
 	re(`\b(?:price (?:prediction|analysis|forecast|outlook|target)|technical analysis|forecasts?|predict(?:s|ion|ions)?)\b`),
 	// Explanations, opinion, advertising.
-	re(`\b(?:explain(?:ed|er|s)?|opinion|guide|how to|how (?:we|they|i)\b|what is|what are|what (?:you need )?to know|here's (?:why|how|what)|why|which|everything you|what .{0,60} means?\b|can still|holders can|where you can|deep dive|review(?:ed)?|sponsored|press release|giveaway|analysts? )`),
+	re(`\b(?:explain(?:ed|er|s)?|opinion|guide|how to|how (?:we|they|i)\b|what is|what are|why|which|can still|holders can|where you can|deep dive|review(?:ed)?|sponsored|press release|giveaway|analysts? )`),
 	// Lists.
 	re(`\b(?:top|best) \d+\b|^\d+ (?:best|top|things|reasons|ways|privacy|coins|cryptos)\b|\bbest\b`),
 	// Things that happened long ago, and stories about old events.
-	re(`\b(?:(?:days?|weeks?|months?|years?) (?:after|later|ago|since)|a year on|anniversary|since (?:the |its |binance|kraken|20\d\d)|(?:in|of|back in) 20(?:1\d|2[0-6])|last (?:year|month|week)|recap|round-?up|retrospective|history of|post-?mortem|victims?|lessons?|timeline)\b`),
+	re(`\b(?:(?:days?|weeks?|months?|years?) (?:after|later|ago|since)|a year on|anniversary|since (?:the |its |binance|kraken|20\d\d)|(?:in|of|back in) 20(?:1\d|2[0-6])|last (?:year|month|week)|recap|round-?up|retrospective|history of|post-?mortem|victims|lessons?|timeline)\b`),
 	// XMR1 is Wagyu's old token. It was drained in November 2026 and is gone.
 	re(`\bxmr1\b`),
 }
@@ -101,6 +101,8 @@ var hollow = []*regexp.Regexp{
 	// The trouble is over.
 	re(`\b(?:resum(?:e|es|ed|ing)|restor(?:e|es|ed|ing)|reopen(?:s|ed)?|resolved|recover(?:s|ed|y)?|lifts?|lifted|revers(?:es|ed)|back online)\b`),
 	// A pointer back to something that is known already.
+	// A pointer to an explanation: "Hyperliquid hacked: here's what we know so far".
+	re(`^ ?(?:and |now )?(?:here's (?:why|how|what)|what (?:it|this|that|we|you|happen\w*|to)\b|how (?:did|it|this|that)\b|everything you)|\bwhat .{0,60} means?\b|\b(?:what|things) (?:you need )?to know\b`),
 	re(`^ ?(?:after|following) (?:the|its|last|a|an) .*\b(?:hack|exploit|attack|breach|incident|theft|delisting|ban)\b`),
 	re(`^ ?(?:after|following) (?:\$[\d.]+ ?(?:m|mn|million)? )?(?:hxmr|wagyu) (?:hack|exploit)\b`),
 }
