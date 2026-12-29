@@ -57,6 +57,26 @@ export function pay(o, said, words) {
       h("figcaption", { class: "quiet" }, words.caption || words.qr)));
 }
 
+/** Hides what says where to send, once the dialog knows of news that it does not show
+ * yet: an address may have been withdrawn. After a moment only, so that nothing flickers
+ * when the answer comes as it should. */
+export function veil(body) {
+  let timer;
+  return {
+    drop() {
+      timer ||= setTimeout(() => body.classList.add("stale"), 300);
+    },
+    lift() {
+      clearTimeout(timer);
+      timer = undefined;
+      body.classList.remove("stale");
+    },
+  };
+}
+
+/** What stands in the place of an order that the veil hides. */
+export const stale = () => h("p", { class: "note stale-note" }, icon("info"), "This may be out of date. Send nothing until the bot shows the order again.");
+
 /** Enter in a field decides nothing: the warnings and the button may still be below the
  * fold. It takes the person to the button, once that is there. */
 export function enterMoves(form, button) {

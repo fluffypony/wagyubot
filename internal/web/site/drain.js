@@ -5,7 +5,7 @@ import { $, h, icon, text } from "./dom.js";
 import { get, post } from "./api.js";
 import { when } from "./format.js";
 import { wallets, lookForWallets } from "./wallets.js";
-import { short, link, failure, number, pay, refund, late, countdown, setEnds, unchanging, enterMoves } from "./order.js";
+import { short, link, failure, number, pay, refund, late, countdown, setEnds, unchanging, enterMoves, veil, stale } from "./order.js";
 
 const POLICY = "https://docs.wagyu.xyz/compliance-policy";
 const QUIET = 700; // ms without typing before the bot asks Wagyu for a quote
@@ -32,6 +32,8 @@ export function drain(state, monero) {
   let flow = null; // what the dialog was opened for; null while it is closed
   let view; // the newest answer of the bot
   let seen; // the change of the drain that it shows
+  let asking; // the change that an answer is being waited for
+  const cover = veil(body);
   let asked = 0; // counts the answers that are waited for, so that only the newest counts
   let ticking;
   let parts; // the regions of the open dialog
@@ -50,6 +52,7 @@ export function drain(state, monero) {
     const back = flow?.back;
     flow = null;
     clearInterval(ticking);
+    cover.lift();
     body.replaceChildren();
     back?.();
   });
@@ -67,6 +70,7 @@ export function drain(state, monero) {
     lookForWallets();
     flow = { ...how, another: !!how.address, refunds: {} }; // go-live asks for a new swap
     parts = null;
+    seen = asking = undefined;
     body.replaceChildren(h("p", { class: "quiet" }, "Looking\u2026"));
     heading(!state()?.drain || !!state().drain.kind, 1); // the answer may say otherwise
     dialog.showModal();
@@ -77,14 +81,19 @@ export function drain(state, monero) {
 
   async function refresh() {
     const n = ++asked;
+    const rev = state()?.drain?.rev;
+    asking = rev;
     try {
-      const rev = state()?.drain?.rev;
       const answer = await get("/api/drain");
       if (!flow || n !== asked) return;
+      // Only now: a request that fails is made again with the next state of the bot.
       seen = rev;
       show(answer);
+      if (state()?.drain?.rev === rev) cover.lift();
     } catch (e) {
       if (flow && n === asked && !parts) body.replaceChildren(failure(e.message));
+    } finally {
+      if (n === asked) asking = undefined;
     }
   }
 
@@ -116,6 +125,7 @@ export function drain(state, monero) {
   // The regions stay while the dialog is open, so that what somebody types stays too.
   function build() {
     parts = {
+      stale: stale(),
       down: h("p", { class: "note", hidden: true }, icon("info"), "Wagyu does not answer right now. The bot asks again, and trading goes on."),
       newest: h("div"),
       another: h("div", { class: "buttons start", hidden: true }, h("button", {
@@ -484,8 +494,8 @@ export function drain(state, monero) {
       $("add-money").hidden = s.mode !== "live";
       $("your-swaps").hidden = !d;
       if (flow && d && d.rev !== seen) {
-        seen = d.rev;
-        refresh();
+        cover.drop();
+        if (d.rev !== asking) refresh();
       }
     },
   };

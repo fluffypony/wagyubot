@@ -5,7 +5,7 @@ import { $, h, icon, text, changed } from "./dom.js";
 import { get, post } from "./api.js";
 import { clock, when, money } from "./format.js";
 import { wallets, lookForWallets } from "./wallets.js";
-import { short, link, failure, copy, number, pay, refund, late, countdown, setEnds, unchanging, enterMoves } from "./order.js";
+import { short, link, failure, copy, number, pay, refund, late, countdown, setEnds, unchanging, enterMoves, veil, stale } from "./order.js";
 
 const BRIDGE = "https://wagyu.xyz/bridge";
 const QUIET = 700; // ms without typing before the bot asks Wagyu for a quote
@@ -59,7 +59,9 @@ export function monero(state, swaps) {
   const body = $("monero-body");
   let flow = null; // what the dialog was opened for; null while it is closed
   let view;
-  let seen;
+  let seen; // the change of the drain that it shows
+  let asking; // the change that an answer is being waited for
+  const cover = veil(body);
   let asked = 0;
   let ticking;
   let parts;
@@ -68,6 +70,7 @@ export function monero(state, swaps) {
   dialog.addEventListener("close", () => {
     flow = null;
     clearInterval(ticking);
+    cover.lift();
     body.replaceChildren();
   });
   $("take-monero").addEventListener("click", () => open("withdraw"));
@@ -93,6 +96,7 @@ export function monero(state, swaps) {
     lookForWallets();
     flow = { kind, refunds: {} };
     parts = null;
+    seen = asking = undefined;
     text($("monero-title"), kind === "deposit" ? "Send Monero for the call" : "Take Monero out");
     body.replaceChildren(h("p", { class: "quiet" }, "Looking\u2026"));
     dialog.showModal();
@@ -103,14 +107,19 @@ export function monero(state, swaps) {
 
   async function refresh() {
     const n = ++asked;
+    const rev = state()?.drain?.rev;
+    asking = rev;
     try {
-      const rev = state()?.drain?.rev;
       const answer = await get("/api/drain");
       if (!flow || n !== asked) return;
+      // Only now: a request that fails is made again with the next state of the bot.
       seen = rev;
       show(answer);
+      if (state()?.drain?.rev === rev) cover.lift();
     } catch (e) {
       if (flow && n === asked && !parts) body.replaceChildren(failure(e.message));
+    } finally {
+      if (n === asked) asking = undefined;
     }
   }
 
@@ -133,6 +142,7 @@ export function monero(state, swaps) {
   // The regions stay while the dialog is open, so that what somebody types stays too.
   function build() {
     parts = {
+      stale: stale(),
       down: h("p", { class: "note", hidden: true }, icon("info"), "Wagyu does not answer right now. The bot asks again, and trading goes on."),
       newest: h("div"),
       start: h("div"),
@@ -449,9 +459,9 @@ export function monero(state, swaps) {
       $("take-monero").hidden = s.mode !== "live";
       const d = s.drain;
       if (flow && d && d.rev !== seen) {
-        seen = d.rev;
-        refresh();
-      } else if (flow && parts && view && flow.kind === "deposit" && (view.call || 0).toFixed(2) !== (s.calls?.now?.xmr || 0).toFixed(2)) {
+        cover.drop();
+        if (d.rev !== asking) refresh();
+      } else if (flow && asking === undefined && parts && view && flow.kind === "deposit" && (view.call || 0).toFixed(2) !== (s.calls?.now?.xmr || 0).toFixed(2)) {
         refresh(); // a call has begun, changed or ended
       }
     },
