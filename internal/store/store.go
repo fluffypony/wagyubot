@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS news (
 CREATE INDEX IF NOT EXISTS news_seen ON news (seen);
 CREATE TABLE IF NOT EXISTS prices (time INTEGER PRIMARY KEY, xmr REAL NOT NULL);
 `,
+	// The records of orders at Wagyu.
+	`CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY, data TEXT NOT NULL)`,
 }
 
 // Fill is one execution of the user's account.
@@ -491,6 +493,59 @@ const newsCols = `id, time, seen, source, tier, title, url, kind, weight, did, v
 func scanNews(r *sql.Rows) (n News, err error) {
 	err = r.Scan(&n.ID, &n.Time, &n.Seen, &n.Source, &n.Tier, &n.Title, &n.URL, &n.Kind, &n.Weight, &n.Did, &n.Verdict, &n.Note)
 	return
+}
+
+// Record is one order as whoever made it wrote it down.
+type Record struct {
+	ID   int64
+	Data []byte
+}
+
+// SaveOrder writes the record of an order and waits until the disk has it. Money follows
+// what such a record says, so unlike the rest it is written at once, it is not tried again,
+// and the caller hears of a failure. The number 0 makes a new record; the answer is the
+// record's number.
+//
+// A record can hold the secret that owns an order. It is in this file only, which only its
+// owner reads.
+func (s *Store) SaveOrder(ctx context.Context, id int64, v any) (int64, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return id, err
+	}
+	c, err := s.db.Conn(ctx)
+	if err != nil {
+		return id, err
+	}
+	defer c.Close()
+	// The file is opened so that a power cut can lose the last moments. Not these.
+	if _, err := c.ExecContext(ctx, `PRAGMA synchronous = FULL`); err != nil {
+		return id, err
+	}
+	defer func() { _, _ = c.ExecContext(context.Background(), `PRAGMA synchronous = NORMAL`) }()
+	if id == 0 {
+		r, err := c.ExecContext(ctx, `INSERT INTO orders (data) VALUES (?)`, string(b))
+		if err != nil {
+			return 0, err
+		}
+		return r.LastInsertId()
+	}
+	r, err := c.ExecContext(ctx, `UPDATE orders SET data = ? WHERE id = ?`, string(b), id)
+	if err != nil {
+		return id, err
+	}
+	if n, err := r.RowsAffected(); err != nil || n != 1 {
+		return id, errors.Join(err, fmt.Errorf("there is no record %d", id))
+	}
+	return id, nil
+}
+
+// Orders returns the records of all orders, the first made first.
+func (s *Store) Orders(ctx context.Context) ([]Record, error) {
+	return query(ctx, s, func(r *sql.Rows) (o Record, err error) {
+		err = r.Scan(&o.ID, &o.Data)
+		return
+	}, `SELECT id, data FROM orders ORDER BY id`)
 }
 
 // query reads rows, including those that were handed over a moment ago.

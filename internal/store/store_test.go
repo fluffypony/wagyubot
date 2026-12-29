@@ -219,6 +219,78 @@ func TestAFileOfVersion0100(t *testing.T) {
 	}
 }
 
+// The record of an order is in the file when the call returns, and a file that takes nothing
+// is said at once: nobody may be shown where to send money without it.
+func TestRecordsOfOrders(t *testing.T) {
+	ctx, path := context.Background(), filepath.Join(t.TempDir(), "a.db")
+	s := open(t, path)
+	other, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	other.SetMaxOpenConns(1)
+	read := func() (l []string) {
+		rows, err := other.Query(`SELECT id || ' ' || data FROM orders ORDER BY id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var v string
+			if err := rows.Scan(&v); err != nil {
+				t.Fatal(err)
+			}
+			l = append(l, v)
+		}
+		return l
+	}
+	one, err := s.SaveOrder(ctx, 0, map[string]string{"state": "asking"})
+	if err != nil || one != 1 {
+		t.Fatal(one, err)
+	}
+	if two, err := s.SaveOrder(ctx, 0, "second"); err != nil || two != 2 {
+		t.Fatal(two, err)
+	}
+	if _, err := s.SaveOrder(ctx, one, map[string]string{"state": "open"}); err != nil {
+		t.Fatal(err)
+	}
+	// Read by another connection at once, without Flush.
+	if l := read(); !slices.Equal(l, []string{`1 {"state":"open"}`, `2 "second"`}) {
+		t.Fatal(l)
+	}
+	if _, err := s.SaveOrder(ctx, 7, "none"); err == nil {
+		t.Fatal("a record that is not there was changed")
+	}
+
+	if _, err := other.Exec("BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveOrder(ctx, 0, "third"); err == nil {
+		t.Fatal("nobody hears that the file does not take it")
+	}
+	if _, err := s.SaveOrder(ctx, one, "changed"); err == nil {
+		t.Fatal("nobody hears that the file does not take it")
+	}
+	if _, err := other.Exec("ROLLBACK"); err != nil {
+		t.Fatal(err)
+	}
+	// What failed is not tried again behind the caller's back.
+	s.Put("x", 1)
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, path)
+	defer s.Close()
+	l, err := s.Orders(ctx)
+	if err != nil || len(l) != 2 || l[0].ID != 1 || string(l[0].Data) != `{"state":"open"}` || l[1].ID != 2 {
+		t.Fatalf("%+v %v", l, err)
+	}
+}
+
 // A step that fails leaves the file as it was.
 func TestAStepIsWholeOrNot(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.db")
