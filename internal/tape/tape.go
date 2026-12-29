@@ -40,6 +40,18 @@ type Tape struct {
 	Funding map[int64]float64 // what a long paid at a full hour, by its Unix s
 }
 
+// start is what every rung of a ladder has earned before a replay, in bps of the budget a
+// day. The program's own start values come from December 2026, and a replay of the days
+// before must not know them.
+const start = 50
+
+// Level gives every rung the same start.
+func Level(l *engine.Ladder) {
+	for i := range l.Rungs {
+		l.Rungs[i].Sum = start * l.Rungs[i].Weight
+	}
+}
+
 // Premium is how far HXMR traded from the perp: usually and lately, in bps, and when
 // that was last learned.
 type Premium struct {

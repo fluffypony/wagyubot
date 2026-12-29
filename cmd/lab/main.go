@@ -67,6 +67,9 @@ func main() {
 			e.Losses = controls.Losses()
 		}
 		e.Ladder = engine.NewLadder(base, func(i int, p strategy.Params) *engine.Trader { return open("rung", p) })
+		if *dir != "" {
+			tape.Level(e.Ladder)
+		}
 	}
 	peaks, falls := make([]float64, len(e.Traders)), make([]fall, len(e.Traders))
 	alarms := map[string]bool{}

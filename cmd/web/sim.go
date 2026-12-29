@@ -55,8 +55,9 @@ const (
 	full                // it holds as much HXMR as it may
 )
 
-// newBot starts an account. On a drawn book there is no next order to stand in front of,
-// so the replay runs without that, as the published results do.
+// newBot starts an account. A replay has a drawn book, where there is no next order to
+// stand in front of, so it runs without that, as the published results do. It must not
+// know either which distance paid later.
 func newBot(budget float64, level string, drawn bool) *bot {
 	controls := engine.Controls{Budget: budget, Risk: level, News: "off"}
 	base := controls.Params()
@@ -78,6 +79,9 @@ func newBot(budget float64, level string, drawn bool) *bot {
 	e.Main.Follows, e.Main.Bound = true, true
 	e.Losses = controls.Losses()
 	e.Ladder = engine.NewLadder(base, func(_ int, p strategy.Params) *engine.Trader { return open("rung", p) })
+	if drawn {
+		tape.Level(e.Ladder)
+	}
 	return b
 }
 

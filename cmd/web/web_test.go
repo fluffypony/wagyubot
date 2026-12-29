@@ -24,7 +24,7 @@ var pinned = map[string]struct {
 	fills        int
 }{
 	"calm":   {13.70, 75.80, 34},
-	"steady": {22.00, 121.32, 40},
+	"steady": {22.97, 121.32, 40},
 	"bold":   {33.80, 181.99, 42},
 }
 
