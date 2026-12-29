@@ -166,6 +166,9 @@ func overview(b *strings.Builder, st *bot.State) {
 		g := l.Rungs[l.At]
 		line(b, "Distance ladder: uses %.0f bps from the fair price (step %d of %d), about %.1f bps of the budget a day, from %d paper trades.", g.Away, l.At+1, len(l.Rungs), g.Pays, g.Fills)
 	}
+	if st.Real != "" {
+		line(b, "%s", st.Real)
+	}
 	line(b, "Your holds: %d of %d minutes used in the last 24 hours.", st.Agent.Held, st.Agent.HeldMax)
 	for _, f := range st.Forecasts.Now {
 		line(b, "%s", f)
@@ -251,6 +254,9 @@ func ladder(b *strings.Builder, st *bot.State) {
 	}
 	if st.Ladder.Rest {
 		line(b, "None of them pays enough now, so the bot rests. It checks every hour, and starts again when one makes 4 bps a day.")
+	}
+	if st.Real != "" {
+		line(b, "%s", st.Real)
 	}
 }
 

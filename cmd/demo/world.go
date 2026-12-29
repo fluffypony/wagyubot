@@ -432,6 +432,9 @@ func (w *world) state(now time.Time) *bot.State {
 
 	w.quotes(s, fair, budget)
 	s.Ladder = w.ladder()
+	if w.scene == "badday" { // live long enough to tell
+		s.Real = "Real orders got 61% of the fills that the simulation expected (37 orders)."
+	}
 	s.Helpers = bot.Helpers{Since: w.since, With: profit, Alone: profit - w.worth, Worth: w.worth}
 	s.Forecasts = w.forecasts(ms)
 	s.Silent = []bot.Silent{}

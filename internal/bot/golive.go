@@ -19,6 +19,7 @@ import (
 	"github.com/fluffypony/wagyubot/internal/feed"
 	"github.com/fluffypony/wagyubot/internal/hl"
 	"github.com/fluffypony/wagyubot/internal/live"
+	"github.com/fluffypony/wagyubot/internal/paper"
 	"github.com/fluffypony/wagyubot/internal/store"
 	"github.com/fluffypony/wagyubot/internal/strategy"
 )
@@ -369,7 +370,7 @@ func (b *Bot) GoLive(ctx context.Context, budget float64) error {
 		now := b.now()
 		m := &b.mem
 		m.Mode, m.Account, m.Since, m.LiveAt, m.KeyEnds, m.KeyTold = Live, k.Account, now, now, k.Ends, 0
-		m.LiveBooks, m.LiveUpTo = engine.Saved{}, live.Memory{Since: now, Paid: now}
+		m.LiveBooks, m.LiveUpTo, m.Real = engine.Saved{}, live.Memory{Since: now, Paid: now}, paper.Tally{}
 		ctl := m.Controls
 		ctl.Budget = budget
 		b.apply(ctl)
@@ -528,9 +529,11 @@ func (b *Bot) plug() {
 	n := b.wires
 	b.wire = live.NewWire(ctx, b.client, key, b.mem.Account, b.grids(), mark, func(r feed.Raw) { r.Wire = n; b.Put(r) })
 	b.acc = live.New(b.wire, b.mem.LiveUpTo)
+	b.shadow = paper.NewShadow(b.mem.Real)
+	b.shadow.Delays(b.delays())
 	p := b.mem.Controls.Params()
 	p.Edge, p.Budget = b.e.Ladder.Edge(), b.uses(p.Budget, b.now())
-	t := engine.NewTrader(Live, idLive, p, b.acc, b.grids())
+	t := engine.NewTrader(Live, idLive, p, engine.Compared{Venue: b.acc, Shadow: b.shadow}, b.grids())
 	if b.mem.LiveBooks.Score.USD != 0 {
 		t.Load(b.mem.LiveBooks)
 	}
@@ -563,7 +566,7 @@ func (b *Bot) pull() error {
 	defer stop()
 	err := wire.Clear(ctx)
 	b.unplug()
-	b.acc, b.wire, b.unplug = nil, nil, nil
+	b.acc, b.shadow, b.wire, b.unplug = nil, nil, nil, nil
 	b.e.Traders = b.papers()
 	return err
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/fluffypony/wagyubot/internal/fakehl"
 	"github.com/fluffypony/wagyubot/internal/feed"
 	"github.com/fluffypony/wagyubot/internal/hl"
+	"github.com/fluffypony/wagyubot/internal/paper"
 	"github.com/fluffypony/wagyubot/internal/risk"
 	"github.com/fluffypony/wagyubot/internal/store"
 	"github.com/fluffypony/wagyubot/internal/strategy"
@@ -1515,5 +1516,48 @@ func TestPlain(t *testing.T) {
 		if got := Plain(in, 10); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
 		}
+	}
+}
+
+// Real orders are compared with paper copies of them. The bot says what came of it when
+// it has seen enough, and a restart forgets none of it.
+func TestRealAgainstPaper(t *testing.T) {
+	x, dir := exchange(t), t.TempDir()
+	x.AddUser(wallet, "0xnobody", 800)
+	r := run(t, x, dir)
+	r.live(600)
+	// A stranger takes our orders, one after the other. The copies see the same trades.
+	var got paper.Tally
+	r.until("fills, for real and on paper", func(*State) bool {
+		x.Hit(wallet, core.Buy)
+		x.Hit(wallet, core.Sell)
+		r.must(r.b.do(ctx, func() error { got = r.b.shadow.Tally; return nil }))
+		return got.Real > 0 && got.Sim > 0
+	})
+
+	// Numbers of our own, asked for in the loop, where no fill can come in between.
+	var early, said string
+	r.must(r.b.change(ctx, func() error {
+		r.b.shadow.Tally = paper.Tally{Real: 610, Sim: 1000, Orders: 19, At: r.b.now()}
+		early = r.b.real()
+		r.b.shadow.Tally.Orders = 37
+		said = r.b.real()
+		r.b.save()
+		return nil
+	}))
+	if early != "" || said != "Real orders got 61% of the fills that the simulation expected (37 orders)." {
+		t.Fatalf("%q, then %q", early, said)
+	}
+	r.stop()
+
+	r = run(t, x, dir)
+	// The new run trades on, so the numbers move a little.
+	s := r.until("the same comparison", func(s *State) bool { return s.Mode == Live && s.Real != "" })
+	if !strings.HasPrefix(s.Real, "Real orders got 6") || !strings.HasSuffix(s.Real, "orders).") {
+		t.Fatalf("%q", s.Real)
+	}
+	r.must(r.b.do(ctx, func() error { got = r.b.shadow.Tally; return nil }))
+	if got.Sim < 990 || got.Orders < 36.9 {
+		t.Fatalf("the restart forgot: %+v", got)
 	}
 }

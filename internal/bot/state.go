@@ -31,8 +31,11 @@ type State struct {
 	Orders   []Quote         `json:"orders"`
 	Limits   []Limit         `json:"limits"` // everything that holds the bot back now, strictest first
 	Ladder   Ladder          `json:"ladder"`
-	Helpers  Helpers         `json:"helpers"`
-	Agent    AgentUse        `json:"agent"`
+	// Real says how the real orders fill next to the simulated ones. It is "" until a
+	// live account has traded enough to tell.
+	Real    string   `json:"real,omitempty"`
+	Helpers Helpers  `json:"helpers"`
+	Agent   AgentUse `json:"agent"`
 	// Forecasts are what the rule and the agent expect of Monero, and what came of it.
 	Forecasts Forecasts `json:"forecasts"`
 	// Silent are the news sources that do not answer.
@@ -307,6 +310,7 @@ func (b *Bot) build(now int64) *State {
 
 	s.Limits = b.limits()
 	s.Ladder = b.ladder()
+	s.Real = b.real()
 	if price > 0 {
 		s.Helpers = Helpers{Since: b.mem.Born, With: b.paper.Score.Profit(b.paper.Equity(m)), Alone: b.alone.Score.Profit(b.alone.Equity(m))}
 		s.Helpers.Worth = s.Helpers.With - s.Helpers.Alone
@@ -359,6 +363,22 @@ func (b *Bot) ladder() Ladder {
 		out.Rungs = append(out.Rungs, Rung{Edge: r.Edge, Away: strategy.Away(m, fees, r.Edge), Pays: r.Pay(), Fills: l.Traders[i].Ledger.Fills})
 	}
 	return out
+}
+
+// real is the sentence about the live orders, or "".
+func (b *Bot) real() string {
+	if b.mem.Mode != Live {
+		return ""
+	}
+	t := b.mem.Real
+	if b.shadow != nil {
+		t = b.shadow.Tally
+	}
+	share, orders, ok := t.Share()
+	if !ok {
+		return ""
+	}
+	return fmt.Sprintf("Real orders got %.0f%% of the fills that the simulation expected (%d orders).", 100*share, orders)
 }
 
 // describe finds the phase and one sentence for it.

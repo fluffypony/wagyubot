@@ -846,3 +846,17 @@ func TestSetLeavesOtherSettingsAlone(t *testing.T) {
 		t.Fatalf("%+v", s.Controls)
 	}
 }
+
+func TestStatusTellsHowRealOrdersFill(t *testing.T) {
+	const line = "Real orders got 61% of the fills that the simulation expected (37 orders)."
+	var out bytes.Buffer
+	c := &cli{out: &out, width: 200}
+	s := &bot.State{Phase: bot.Trading, Mode: bot.Live, Time: time.Now().UnixMilli()}
+	if c.printState(s); strings.Contains(out.String(), "Real fills") {
+		t.Fatal(out.String())
+	}
+	s.Real = line
+	if c.printState(s); !strings.Contains(out.String(), "Real fills    "+line) {
+		t.Fatal(out.String())
+	}
+}

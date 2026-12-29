@@ -107,6 +107,8 @@ type memory struct {
 	LiveAt    int64        `json:"liveAt"`  // when it began to trade
 	LiveUpTo  live.Memory  `json:"liveUpTo"`
 	LiveBooks engine.Saved `json:"liveBooks"`
+	// Real is what the live orders filled, and what the simulation expected of them.
+	Real paper.Tally `json:"real"`
 }
 
 type twin struct {
@@ -137,6 +139,7 @@ type Bot struct {
 	paper  *engine.Trader // the paper account; it is the main one in paper mode
 	alone  *engine.Trader // its twin without agent and news
 	acc    *live.Account  // the live account, or nil
+	shadow *paper.Shadow  // the paper copies of its orders
 	wire   *live.Wire
 	wires  int                // how many there were; a message says which one it came from
 	broken error              // why the memory cannot be stored at all
@@ -570,12 +573,14 @@ func (b *Bot) everyMinute(now int64) {
 	if fees != (core.Fees{}) {
 		b.mem.Fees = fees
 	}
-	seen := int64(math.Min(math.Max(b.lag, 100), 2000))
+	latency, seen := b.delays()
 	for _, t := range b.e.Traders {
 		if v, ok := t.Venue.(*paper.Account); ok {
-			// An order travels as long as a book does, and then waits for a block.
-			v.Fees, v.Seen, v.Latency = b.mem.Fees, seen, seen+100
+			v.Fees, v.Seen, v.Latency = b.mem.Fees, seen, latency
 		}
+	}
+	if b.shadow != nil {
+		b.shadow.Delays(latency, seen)
 	}
 	b.record(now)
 	b.compare(now)
@@ -600,6 +605,14 @@ func (b *Bot) everyMinute(now int64) {
 		b.store.Thin(now)
 	}
 	b.save()
+}
+
+// delays are what paper orders must live with: how long an order travels, and how
+// late we learn of a trade, ms. An order travels as long as a book does, and then
+// waits for a block.
+func (b *Bot) delays() (latency, seen int64) {
+	seen = int64(math.Min(math.Max(b.lag, 100), 2000))
+	return seen + 100, seen
 }
 
 // record adds this minute to the history. The paper account goes on beside a live one,
@@ -688,7 +701,7 @@ func (b *Bot) save() {
 		}
 	}
 	if b.acc != nil { // also without a working key: a person may just have reset the losses
-		m.LiveBooks, m.LiveUpTo = b.e.Main.Save(), b.acc.Memory()
+		m.LiveBooks, m.LiveUpTo, m.Real = b.e.Main.Save(), b.acc.Memory(), b.shadow.Tally
 	}
 	b.broken = b.store.Put("bot", m)
 }

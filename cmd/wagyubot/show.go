@@ -109,6 +109,11 @@ func (c *cli) printState(s *bot.State) {
 		label = ""
 	}
 
+	if s.Real != "" {
+		c.line()
+		c.row("Real fills", s.Real)
+	}
+
 	if len(s.Limits) > 0 {
 		c.line()
 	}

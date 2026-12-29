@@ -401,3 +401,19 @@ func TestFit(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusTellsHowRealOrdersFill(t *testing.T) {
+	const line = "Real orders got 61% of the fills that the simulation expected (37 orders)."
+	s := &bot.State{Phase: bot.Trading, Mode: bot.Live, Real: line}
+	for _, about := range []string{"", "ladder"} {
+		text, err := (&server{}).status(ctx, call{s: s}, statusIn{About: about})
+		if err != nil || !strings.Contains(text, line) {
+			t.Errorf("%q: %v\n%s", about, err, text)
+		}
+		s.Real = ""
+		if text, _ = (&server{}).status(ctx, call{s: s}, statusIn{About: about}); strings.Contains(text, "Real orders") {
+			t.Errorf("%q says it without anything to say:\n%s", about, text)
+		}
+		s.Real = line
+	}
+}

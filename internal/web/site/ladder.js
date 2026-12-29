@@ -8,11 +8,14 @@ export function ladder() {
   const note = h("p", { class: "quiet" });
   const columns = h("ol", { class: "ladder" });
   const { view, body } = tableView("Show as a table");
-  host.append(columns, note, view);
+  const real = h("p", {});
+  host.append(real, columns, note, view);
 
   return (state) => {
     const l = state.ladder;
     const rungs = l.rungs || [];
+    real.textContent = state.real || "";
+    real.hidden = !state.real;
     if (!changed("ladder", [rungs.map((r) => [r.pays.toFixed(0), r.away.toFixed(0), r.fills]), l.at, l.rest])) return;
     const high = Math.max(0, ...rungs.map((r) => r.pays));
     const low = Math.min(0, ...rungs.map((r) => r.pays));
