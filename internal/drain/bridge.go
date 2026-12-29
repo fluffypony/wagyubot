@@ -170,9 +170,12 @@ type withdrawal struct {
 	id     int64
 	stop   chan struct{} // closed when the person cancels
 	signed chan hl.Signature
-	action *hl.SpotSend // what the wallet was given to sign
-	until  int64        // when the wallet has had its time
-	over   bool         // cancelled or signed: nothing more is taken
+	// What each page was given to sign, by the chain that its wallet was on, and then
+	// the one that was signed.
+	asked  map[uint64]hl.SpotSend
+	action hl.SpotSend
+	until  int64 // when the wallet has had its time
+	over   bool  // cancelled or signed: nothing more is taken
 }
 
 // Out starts a withdrawal. It returns at once; the view says how far it is.
@@ -199,7 +202,7 @@ func (s *Service) Out(ctx context.Context, q OutRequest) (View, error) {
 	if err := s.add(ctx, &r); err != nil {
 		return View{}, err
 	}
-	op := &withdrawal{id: r.ID, stop: make(chan struct{}), signed: make(chan hl.Signature, 1)}
+	op := &withdrawal{id: r.ID, stop: make(chan struct{}), signed: make(chan hl.Signature, 1), asked: map[uint64]hl.SpotSend{}}
 	s.mu.Lock()
 	if s.ctx.Err() == nil { // else the record says that nothing was signed, at the next start
 		s.op = op
@@ -328,7 +331,7 @@ func (s *Service) withdraw(op *withdrawal, r record) {
 		}
 	}
 	s.mu.Lock()
-	action := *op.action
+	action := op.action
 	s.mu.Unlock()
 	r.Signed = &hl.SignedSpotSend{Action: action, Nonce: action.Time, Signature: sig}
 	// The signed transfer is on the disk before Hyperliquid hears of it.
@@ -535,7 +538,7 @@ func (s *Service) Message(id int64, chainID uint64) (any, error) {
 		return nil, errOver
 	}
 	a := hl.NewSpotSend(chainID, r.Address, hxmrSymbol+":"+core.HXMRToken, wholes(r.Swap.Amount, wagyu.XMRDecimals), r.Time)
-	s.op.action = &a
+	s.op.asked[chainID] = a
 	return a.TypedData(chainID), nil
 }
 
@@ -552,15 +555,17 @@ func (s *Service) Sign(id int64, signature string) (View, error) {
 	err = func() error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if !ok || s.op == nil || s.op.id != id || s.op.action == nil || s.op.over || s.o.Now() >= s.op.until {
+		if !ok || s.op == nil || s.op.id != id || len(s.op.asked) == 0 || s.op.over || s.o.Now() >= s.op.until {
 			return errOver
 		}
-		if who, err := s.op.action.Signer(sig); err != nil || !strings.EqualFold(who, r.Swap.To) {
-			return fmt.Errorf("that signature is not from the wallet of %s; choose that account in the wallet", short(r.Swap.To))
+		for _, a := range s.op.asked {
+			if who, err := a.Signer(sig); err == nil && strings.EqualFold(who, r.Swap.To) {
+				s.op.over, s.op.action = true, a
+				s.op.signed <- sig
+				return nil
+			}
 		}
-		s.op.over = true
-		s.op.signed <- sig
-		return nil
+		return fmt.Errorf("that signature is not from the wallet of %s; choose that account in the wallet", short(r.Swap.To))
 	}()
 	if err != nil {
 		return View{}, err

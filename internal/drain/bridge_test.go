@@ -178,7 +178,7 @@ func (r *rig) wallet(id int64, k *hl.Key, change func(*hl.SpotSend)) string {
 	_, err := r.s.Message(id, 42161)
 	r.must(err)
 	r.s.mu.Lock()
-	a := *r.s.op.action
+	a := r.s.op.asked[42161]
 	r.s.mu.Unlock()
 	if change != nil {
 		change(&a)
