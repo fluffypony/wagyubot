@@ -474,6 +474,10 @@ func (s *Service) readBack(ctx context.Context, op *withdrawal, r record) (o *wa
 			return nil, cancelled, "You cancelled it."
 		case <-time.After(step * 5):
 		}
+		// A sale does not wait for Wagyu.
+		if why := s.o.MustSell(ctx); why != "" {
+			return nil, cancelled, why
+		}
 	}
 }
 

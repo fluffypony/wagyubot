@@ -350,6 +350,24 @@ func TestOutEndsBeforeTheSignature(t *testing.T) {
 	}
 }
 
+// A sale does not wait for Wagyu to name the address.
+func TestASaleWhileWagyuNamesNoAddress(t *testing.T) {
+	r := newRig(t)
+	r.fund(0.5, 100)
+	r.w.Change(func(o *wagyu.Order) { o.SendTo = "" })
+	_, err := r.out(out)
+	r.must(err)
+	r.until("a read", func() bool { return r.w.Count(fakewagyu.Read) > 0 })
+	r.mu.Lock()
+	r.sell = "The bot has to sell its HXMR now, so it stopped this."
+	r.mu.Unlock()
+	start := time.Now()
+	r.over()
+	if s := r.state(cancelled); !strings.Contains(text(s), "has to sell") || time.Since(start) > sendAddressWithin/2 {
+		t.Fatal(time.Since(start), text(s))
+	}
+}
+
 // An address that Wagyu has no name for at first comes a moment later.
 func TestAddressComesLater(t *testing.T) {
 	r := newRig(t)
