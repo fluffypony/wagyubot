@@ -42,7 +42,22 @@ func main() {
 	way := flag.Duration("way", time.Duration(engine.Calling.Way)*time.Millisecond, "that the Monero is then on its way")
 	cost := flag.Float64("cost", 0, "bps over the perp that the person's Monero costs, taken off the net earnings")
 	golive := flag.String("golive", "", "with -calls: add a user who gets calls from this day on, once the twin has proven them")
+	funding := flag.Bool("funding", false, "only fetch funding.csv of -tape, from -from to before -to")
 	flag.Parse()
+	if *funding {
+		a, err := time.Parse(time.DateOnly, *from)
+		if err != nil {
+			log.Fatal(err)
+		}
+		b, err := time.Parse(time.DateOnly, *to)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := fetchFunding(*dir, a, b); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	controls := engine.Controls{Budget: *budget, Risk: *level, News: "off"}
 	base := controls.Params()
 	for kv := range strings.SplitSeq(*set, ",") {
