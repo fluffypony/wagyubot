@@ -135,7 +135,8 @@ const OneSided = "an order book has only one side"
 // Problem says why the data cannot be used, or "".
 func (m *Market) Problem() string {
 	switch {
-	case m.spotAt == 0 || m.perpAt == 0:
+	// Without a price nothing can be judged, also when the first perp book has one side.
+	case m.spotAt == 0 || m.perpAt == 0 || m.price == 0:
 		return "waiting for market data"
 	case !m.fresh():
 		return "market data is stale"

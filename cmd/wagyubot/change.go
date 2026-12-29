@@ -225,6 +225,8 @@ func (c *cli) stopCmd(f *flag.FlagSet) func(context.Context, []string) error {
 			return err
 		}
 		switch {
+		case *sell && s.Phase == bot.Paused:
+			c.say("Stopped. %s To follow it, run: wagyubot status", bot.Plain(s.Headline, 600))
 		case *sell:
 			c.say("Stopped. The bot now sells its HXMR and closes the hedge. To follow it, run: wagyubot status")
 		case s.Phase == bot.Leaving:

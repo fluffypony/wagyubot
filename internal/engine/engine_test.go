@@ -10,6 +10,7 @@ import (
 	"github.com/fluffypony/wagyubot/internal/hl"
 	"github.com/fluffypony/wagyubot/internal/market"
 	"github.com/fluffypony/wagyubot/internal/paper"
+	"github.com/fluffypony/wagyubot/internal/risk"
 	"github.com/fluffypony/wagyubot/internal/strategy"
 )
 
@@ -497,6 +498,11 @@ func TestOneSidedBook(t *testing.T) {
 		{"HXMR has no asks: the sale goes to its bids", "", core.HXMR, core.Balance{USDC: 1000, HXMR: 1, Perp: -1}, strategy.Flee, 0, 0},
 		{"perp has no bids: the sale goes and the short closes", core.XMR, "", core.Balance{USDC: 1000, HXMR: 1, Perp: -1}, strategy.Flee, 0, 0},
 		{"HXMR has no bids: nobody to sell to", core.HXMR, "", core.Balance{USDC: 1000, HXMR: 1, Perp: -1}, strategy.Flee, 1, -1},
+		// A sale without asks in the perp leaves the short bare. That is worse than
+		// waiting, unless the HXMR may become worthless.
+		{"perp has no asks: an orderly sale waits", "", core.XMR, core.Balance{USDC: 1000, HXMR: 1, Perp: -1}, strategy.Orderly, 1, -1},
+		{"perp has no asks: an urgent sale goes", "", core.XMR, core.Balance{USDC: 1000, HXMR: 1, Perp: -1}, strategy.Urgent, 0, -1},
+		{"perp has no asks: a flight goes", "", core.XMR, core.Balance{USDC: 1000, HXMR: 1, Perp: -1}, strategy.Flee, 0, -1},
 	} {
 		tr := account("main", 1, Steady)
 		tr.Bound = true
@@ -541,6 +547,51 @@ func TestOneSidedBook(t *testing.T) {
 		if b := tr.Venue.Balance(); math.Abs(b.HXMR-c.hxmr) > 1e-9 || math.Abs(b.Perp-c.perp) > 1e-9 {
 			t.Errorf("%s: %.5f HXMR and %.3f XMR in the perp are left, want %v and %v", c.name, b.HXMR, b.Perp, c.hxmr, c.perp)
 		}
+	}
+}
+
+// The first perp book after a start may have one side. Without a price the bot must
+// not take the hedge for something to close.
+func TestOneSidedBookAtTheStart(t *testing.T) {
+	tr := account("main", 1, Steady)
+	w := newWorld(6, tr)
+	tr.Venue.(*paper.Account).Bal = core.Balance{USDC: 1000, HXMR: 1, Perp: -1, PerpEntry: w.perp}
+	perp := w.book(w.perp, 3)
+	perp.Asks = nil
+	for range 5 {
+		w.now += 1000
+		w.e.Apply(w.now, []core.Event{core.BookEvent{Coin: core.HXMR, Book: w.book(w.perp, 3)}, core.BookEvent{Coin: core.XMR, Book: perp}})
+		w.e.Apply(w.now+300, []core.Event{core.TickEvent{}})
+	}
+	if p := w.e.Market.Problem(); p != "waiting for market data" || len(tr.Venue.Open()) != 0 || tr.Venue.Balance().Perp != -1 {
+		t.Fatalf("%q, %+v, %+v", p, tr.Venue.Open(), tr.Venue.Balance())
+	}
+}
+
+// Without bids or asks for HXMR the losses cannot be judged, but the hedge can.
+func TestOneSidedBookAndTheMoneyRules(t *testing.T) {
+	tr := account("main", 1, Steady)
+	tr.Bound = true
+	w := newWorld(6, tr)
+	w.e.Main, w.e.Losses = tr, risk.Losses{Day: 0.05, Total: 0.1}
+	w.run(1200, nil)
+	w.e.Purse.Account(w.now, risk.Money{Budget: 1000, Day: 100, Room: 1}, w.e.Losses) // lost already
+	// Little money stands behind the short.
+	tr.Venue.(*paper.Account).Bal = core.Balance{USDC: 80, HXMR: 1, Perp: -1, PerpEntry: w.perp}
+	spot := w.book(w.perp, 3)
+	spot.Asks = nil
+	for range 5 {
+		w.now += 1000
+		w.e.Apply(w.now, []core.Event{core.BookEvent{Coin: core.HXMR, Book: spot}, core.BookEvent{Coin: core.XMR, Book: w.book(w.perp, 3)}})
+		w.e.Apply(w.now+300, []core.Event{core.TickEvent{}})
+	}
+	var got []string
+	for _, a := range w.e.Purse.Alarms() {
+		got = append(got, a.Key)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"day", "liquidation", "margin"}) || tr.Limits.Exit != strategy.Orderly {
+		t.Fatal(got, tr.Limits)
 	}
 }
 

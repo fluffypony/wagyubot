@@ -9,6 +9,7 @@ import (
 
 	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/engine"
+	"github.com/fluffypony/wagyubot/internal/market"
 	"github.com/fluffypony/wagyubot/internal/risk"
 	"github.com/fluffypony/wagyubot/internal/strategy"
 )
@@ -370,10 +371,21 @@ func (b *Bot) describe(s *State) (Phase, string) {
 	old := s.Unsure || s.Mode == Live && len(s.Orders) > 0 // may rest although the bot cannot trade
 	stopped := slices.ContainsFunc(s.Limits, func(l Limit) bool { return l.From == engine.You && (l.Kind == KindPause || l.Kind == KindSell) })
 	leaving := len(s.Limits) > 0 && s.Limits[0].Kind == KindSell && s.Money.HXMRUSD > core.MinOrderUSD
+	if p == market.OneSided && !s.Unsure { // no quotes, but hedges and sales go on where somebody trades
+		t := b.e.Main
+		switch {
+		case leaving && strategy.Sell(b.e.Market, t.Venue.Balance(), b.grids(), t.Limits.Exit, 0) != nil:
+			return Leaving, "Selling the HXMR. " + s.Limits[0].Text
+		case leaving:
+			return Paused, "The sale of the HXMR waits: " + p + ". It goes on as soon as it can."
+		case !stopped:
+			return Paused, "No quotes: " + p + ". They come back by themselves. The hedge goes on where it can."
+		}
+	}
 	switch {
 	case p != "" && !b.learned:
 		return Starting, "Getting ready: " + p + "."
-	case p == "" && !s.Unsure: // it can trade
+	case (p == "" || p == market.OneSided) && !s.Unsure: // it can trade
 	case old && stopped:
 		return Blind, "You stopped the bot, but Hyperliquid has not confirmed yet that its orders are down. It keeps trying."
 	case p == "":

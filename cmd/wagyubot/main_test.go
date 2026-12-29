@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/fluffypony/wagyubot/internal/bot"
+	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/engine"
 	"github.com/fluffypony/wagyubot/internal/fakehl"
 	"github.com/fluffypony/wagyubot/internal/feed"
@@ -416,6 +417,24 @@ func TestAStopWhileAnAlarmSells(t *testing.T) {
 	}
 	out := strings.Join(strings.Fields(w.must(done, "status")), " ")
 	if !strings.Contains(out, "Selling the HXMR.") || !strings.Contains(out, "unless an alarm makes it sell them") {
+		t.Fatal(out)
+	}
+}
+
+// Nobody offers the perp, so the short cannot be closed and the sale waits. The program must
+// not say that the bot sells.
+func TestASaleThatWaits(t *testing.T) {
+	w := newWorld(t)
+	t.Cleanup(func() { w.command(false, "", "service", "stop") })
+	w.x.SetStill(true)
+	w.x.See(wallet, func(a *fakehl.Account) { a.HXMR = 0.8 })
+	w.start()
+	w.until("paper orders", trading)
+	w.goLive()
+	w.until("the hedge", func(s *bot.State) bool { return s.Mode == bot.Live && s.Money.Perp < -0.7 })
+	w.x.SetGone(core.XMR, core.Sell)
+	w.until("no quotes", func(s *bot.State) bool { return s.Phase == bot.Paused && len(s.Orders) == 0 })
+	if out := w.must(done, "stop", "--sell", "--yes"); !strings.Contains(out, "The sale of the HXMR waits: an order book has only one side.") {
 		t.Fatal(out)
 	}
 }

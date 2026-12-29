@@ -700,6 +700,45 @@ func TestAStopNobodyConfirms(t *testing.T) {
 	})
 }
 
+// Nobody but the bot offers HXMR. It cannot quote, and it can still sell, with an offer
+// that rests at the exchange. It must not call that a stop that nobody confirms.
+func TestASaleOnAOneSidedBook(t *testing.T) {
+	x := exchange(t)
+	x.SetStill(true)
+	x.AddUser(wallet, "0xnobody", 1000)
+	r := run(t, x, t.TempDir())
+	r.live(1000)
+	x.Hit(wallet, core.Buy)
+	r.until("a hedged holding", func(s *State) bool { return s.Money.HXMR > 0.05 && math.Abs(s.Money.HXMR+s.Money.Perp) < 0.03 })
+
+	x.SetGone(core.HXMR, core.Sell)
+	s := r.until("no quotes", func(s *State) bool { return s.Phase == Paused && len(s.Orders) == 0 })
+	if !strings.HasPrefix(s.Headline, "No quotes: an order book has only one side.") || s.loose() {
+		t.Fatalf("%q", s.Headline)
+	}
+	r.must(r.b.Stop(ctx, true))
+	s = r.until("a sale", func(s *State) bool { return !s.Unsure && s.Phase == Leaving && len(s.Orders) == 1 && s.Orders[0].Exit })
+	if !strings.HasPrefix(s.Headline, "Selling the HXMR.") || s.loose() || r.resting() != 1 {
+		t.Fatalf("%q, %d orders", s.Headline, r.resting())
+	}
+	r.must(r.b.Stop(ctx, false))
+	r.until("a plain stop", func(s *State) bool {
+		return s.Phase == Stopped && len(s.Orders) == 0 && strings.HasPrefix(s.Headline, "Stopped by you.")
+	})
+
+	// Without offers of the perp the short cannot be closed, so the sale waits for them.
+	x.SetGone(core.HXMR, 0)
+	x.SetGone(core.XMR, core.Sell)
+	r.until("another one-sided book", func(s *State) bool { return s.Market.Bid > 0 && s.Market.Ask > 0 })
+	r.must(r.b.Stop(ctx, true))
+	s = r.until("a sale that waits", func(s *State) bool { return s.Phase == Paused && len(s.Orders) == 0 })
+	if !strings.HasPrefix(s.Headline, "The sale of the HXMR waits:") || s.Money.HXMR < 0.05 || s.loose() {
+		t.Fatalf("%q, %v HXMR", s.Headline, s.Money.HXMR)
+	}
+	x.SetGone(core.XMR, 0)
+	r.until("the sale", func(s *State) bool { return s.Phase == Leaving && len(s.Orders) == 1 })
+}
+
 // The key dies while orders rest at the exchange. The bot must say so, whatever the
 // person does then, and let them go.
 func TestADeadKeyWithOrders(t *testing.T) {

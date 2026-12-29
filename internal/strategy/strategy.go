@@ -209,6 +209,11 @@ func Sell(m *market.Market, bal core.Balance, g Grids, exit Exit, age int64) *co
 	if sz*bid < core.MinOrderUSD {
 		return nil
 	}
+	// Without asks in the perp book the short cannot be closed, and a sale would leave it bare.
+	// An orderly sale waits for that, but HXMR that may be worthless is the larger risk, so the others go on.
+	if exit < Urgent && bal.Perp < 0 && len(m.Perp.Asks) == 0 {
+		return nil
+	}
 	o := &core.Order{Slot: "x", Coin: core.HXMR, Side: core.Sell, Sz: sz, Tif: core.Taker}
 	switch exit {
 	case Flee:

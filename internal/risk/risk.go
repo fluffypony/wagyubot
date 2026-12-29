@@ -405,12 +405,19 @@ func (g *Guard) Account(now int64, a Money, lim Losses) {
 		delete(g.alarms, "drawdown")
 	}
 
-	g.set(now, "margin", a.Room < 0.35, 0, 60_000,
-		fmt.Sprintf("If Monero moves another %.0f%%, the exchange closes the hedge. The bot buys no more HXMR.", 100*a.Room), noBids)
-	if a.Room < 0.2 {
-		g.Latch(now, "liquidation", fmt.Sprintf("If Monero moves another %.0f%%, the exchange closes the hedge. The bot sells its HXMR and closes the hedge itself.", 100*a.Room), strategy.Limits{Exit: strategy.Orderly})
+	g.Position(now, a.Room, a.Bare)
+}
+
+// Position applies the rules about the hedge, which need no price of HXMR. Room and
+// bare are those of Money.
+func (g *Guard) Position(now int64, room, bare float64) {
+	noBids := strategy.Limits{NoBids: true}
+	g.set(now, "margin", room < 0.35, 0, 60_000,
+		fmt.Sprintf("If Monero moves another %.0f%%, the exchange closes the hedge. The bot buys no more HXMR.", 100*room), noBids)
+	if room < 0.2 {
+		g.Latch(now, "liquidation", fmt.Sprintf("If Monero moves another %.0f%%, the exchange closes the hedge. The bot sells its HXMR and closes the hedge itself.", 100*room), strategy.Limits{Exit: strategy.Orderly})
 	}
 
-	g.set(now, "hedge", a.Bare > 2, 30_000, 10_000,
+	g.set(now, "hedge", bare > 2, 30_000, 10_000,
 		"The bot cannot get its hedge done, so it carries a Monero price risk. It buys no more HXMR.", noBids)
 }

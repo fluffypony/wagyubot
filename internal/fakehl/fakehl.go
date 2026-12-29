@@ -72,6 +72,7 @@ type Exchange struct {
 	nonces map[string][]uint64
 	ahead  time.Duration
 	still  bool
+	gone   map[string]core.Side // the side of a book in which nobody else rests
 	last   int64
 	id     int64
 	subs   map[*client]bool
@@ -98,7 +99,7 @@ func New(seed uint64) *Exchange {
 		Perp:  hl.Market{Coin: core.XMR, Asset: 224, SzDecimals: 3, MaxLev: 5, Name: "XMR perp"},
 		r:     rand.New(rand.NewPCG(seed, 1)),
 		users: map[string]*Account{}, mid: map[string]float64{core.HXMR: 350, core.XMR: 350}, half: map[string]float64{core.HXMR: 0.0006, core.XMR: 0.0001},
-		nonces: map[string][]uint64{}, subs: map[*client]bool{}, Actions: map[string]int{}, id: 1000,
+		nonces: map[string][]uint64{}, gone: map[string]core.Side{}, subs: map[*client]bool{}, Actions: map[string]int{}, id: 1000,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /info", e.info)
@@ -136,6 +137,13 @@ func (e *Exchange) SetStill(yes bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.still = yes
+}
+
+// SetGone takes everybody else out of one side of a book, or brings them back with 0.
+func (e *Exchange) SetGone(coin string, s core.Side) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.gone[coin] = s
 }
 
 // AddUser opens an account with an approved API wallet.
@@ -210,6 +218,9 @@ func (e *Exchange) levels(coin string, s core.Side) []core.Level {
 		m = e.Perp
 	}
 	var out []core.Level
+	if e.gone[coin] == s {
+		return out
+	}
 	for i := range 8 {
 		d := e.half[coin] * math.Pow(1.6, float64(i))
 		out = append(out, core.Level{Px: m.RoundPx(e.mid[coin]*(1-s.F()*d), s == core.Buy), Sz: 2 + float64(i)})
@@ -765,7 +776,7 @@ func (e *Exchange) place(addr string, a *Account, w orderWire) any {
 		}
 	}
 	other := e.levels(m.Coin, -o.Side)
-	crosses := o.Side.F()*(o.Px-other[0].Px) >= 0
+	crosses := len(other) > 0 && o.Side.F()*(o.Px-other[0].Px) >= 0
 	if w.T.Limit.Tif == "Alo" {
 		if crosses {
 			return bad("Post only order would have immediately matched, bbo was %s@%s.", num(e.levels(m.Coin, core.Buy)[0].Px), num(e.levels(m.Coin, core.Sell)[0].Px))

@@ -139,15 +139,24 @@ func (e *Engine) follow() {
 // money applies the loss and margin rules to the user's account.
 func (e *Engine) money(now int64) {
 	t := e.Main
-	if t == nil || e.Losses == (risk.Losses{}) || !t.Venue.Ready() || e.Market.Problem() != "" {
+	if t == nil || e.Losses == (risk.Losses{}) || !t.Venue.Ready() {
+		return
+	}
+	// A one-sided HXMR book gives no worth of the HXMR, so no losses. The hedge can
+	// still be judged while the perp has its price.
+	p := e.Market.Problem()
+	if p != "" && (p != market.OneSided || !e.Market.Perp.Ok()) {
 		return
 	}
 	price, bal := e.Market.Price(), t.Venue.Balance()
+	room := Room(bal, price)
+	bare := math.Abs(bal.Delta()) * price / math.Max(t.Params.Band*t.Params.Budget, core.MinOrderUSD)
+	if p != "" {
+		e.Purse.Position(now, room, bare)
+		return
+	}
 	day, total := t.Score.Update(now, t.Score.Profit(t.Equity(e.Market)))
-	e.Purse.Account(now, risk.Money{
-		Budget: t.Params.Budget, Day: day, Total: total, Room: Room(bal, price),
-		Bare: math.Abs(bal.Delta()) * price / math.Max(t.Params.Band*t.Params.Budget, core.MinOrderUSD),
-	}, e.Losses)
+	e.Purse.Account(now, risk.Money{Budget: t.Params.Budget, Day: day, Total: total, Room: room, Bare: bare}, e.Losses)
 }
 
 // Room is how far, as a fraction, the Monero price can move against the perp
