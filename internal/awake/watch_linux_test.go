@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strings"
@@ -41,7 +42,8 @@ func released(lock *os.File, within time.Duration) bool {
 	return err == io.EOF
 }
 
-func bus(t *testing.T) {
+// bus starts a bus of the test's own and returns what ends it.
+func bus(t *testing.T) (end func()) {
 	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--print-address")
 	out, err := daemon.StdoutPipe()
 	if err != nil {
@@ -50,16 +52,18 @@ func bus(t *testing.T) {
 	if err := daemon.Start(); err != nil {
 		t.Skip("there is no dbus-daemon:", err)
 	}
-	t.Cleanup(func() { _ = daemon.Process.Kill(); _ = daemon.Wait() })
+	end = func() { _ = daemon.Process.Kill(); _ = daemon.Wait() }
+	t.Cleanup(end)
 	address, err := bufio.NewReader(out).ReadString('\n')
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", strings.TrimSpace(address))
+	return end
 }
 
 func TestWatch(t *testing.T) {
-	bus(t)
+	end := bus(t)
 	said := make(chan string, 10)
 	if _, err := Watch(func(context.Context) {}, func() {}); err == nil {
 		t.Fatal("there is no logind, but no error")
@@ -133,8 +137,34 @@ func TestWatch(t *testing.T) {
 			t.Fatal("no new lock after waking")
 		}
 	}
+	log := make(lines, 10)
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(log, nil)))
 	stop()
 	if !released(lock, 2*time.Second) {
 		t.Fatal("the lock stays after the end")
 	}
+
+	// When the bus is gone nobody tells the bot anything any more. The log says so, but
+	// not when the bot has ended it.
+	if _, err := Watch(func(context.Context) {}, func() {}); err != nil {
+		t.Fatal(err)
+	}
+	if len(log) != 0 {
+		t.Fatal("a warning about its own end:", <-log)
+	}
+	end()
+	select {
+	case l := <-log:
+		if !strings.Contains(l, "no longer hears") {
+			t.Fatal(l)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no word about the lost bus")
+	}
 }
+
+// lines is a log that a test can wait for.
+type lines chan string
+
+func (l lines) Write(p []byte) (int, error) { l <- string(p); return len(p), nil }

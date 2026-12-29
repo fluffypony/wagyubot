@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -48,6 +49,7 @@ func watch(before func(context.Context), after func()) (func(), error) {
 	}
 	signals := make(chan *dbus.Signal, 8)
 	conn.Signal(signals)
+	var stopped atomic.Bool
 	go func() {
 		defer func() { _ = held.Close() }()
 		for s := range signals { // closed with the connection
@@ -70,8 +72,11 @@ func watch(before func(context.Context), after func()) (func(), error) {
 				after()
 			}
 		}
+		if !stopped.Load() {
+			slog.Warn("the connection to the system is gone, so the bot no longer hears when the computer will sleep")
+		}
 	}()
-	return func() { _ = conn.Close() }, nil
+	return func() { stopped.Store(true); _ = conn.Close() }, nil
 }
 
 func full() bool { return true }
