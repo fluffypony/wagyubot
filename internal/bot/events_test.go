@@ -631,6 +631,7 @@ func TestAuthorOf(t *testing.T) {
 		"of one that nobody read":    {[]store.Report{r("Two", Press, "One", "b"), r("Three", Press, "One", "c")}, "One"},
 		"in a circle":                {[]store.Report{r("Two", Press, "One", "b"), r("One", Press, "Three", "a"), r("Three", Press, "Two", "c"), r("Four", Press, "Three", "d")}, "One"},
 		"named by who had the words": {[]store.Report{r("Two", Press, "One", "a"), r("One", Press, "", "a")}, "Two"},
+		"back and forth":             {[]store.Report{r("Two", Press, "", "a"), r("One", Press, "Two", "b"), r("Two", Press, "One", "c"), r("One", Press, "Two", "d")}, "Two"},
 	} {
 		for _, x := range c.all {
 			if got := authorOf(x, c.all); got != c.want {

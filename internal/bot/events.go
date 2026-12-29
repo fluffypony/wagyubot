@@ -334,7 +334,7 @@ func written(r store.Report) int64 { return cmp.Or(r.Time, r.Seen) }
 // that one before its own, or else from the first one after, and so on. A rumour takes
 // nothing from anybody.
 func authorOf(r store.Report, all []store.Report) string {
-	var way []string
+	var way []store.Report
 	for {
 		f, found := r, false
 		for _, q := range all {
@@ -342,14 +342,14 @@ func authorOf(r store.Report, all []store.Report) string {
 				f, found = q, true
 			}
 		}
-		// Publishers that name each other in a circle are one, whoever began.
-		if i := slices.Index(way, f.Publisher); i >= 0 {
-			return slices.Min(way[i:])
+		// Reports that name each other in a circle are one story, whoever began.
+		if i := slices.Index(way, f); i >= 0 {
+			return slices.MinFunc(way[i:], func(a, b store.Report) int { return cmp.Compare(a.Publisher, b.Publisher) }).Publisher
 		}
 		if f.Cites == "" {
 			return f.Publisher
 		}
-		way = append(way, f.Publisher)
+		way = append(way, f)
 		var before, after *store.Report
 		for i := range all {
 			switch q := &all[i]; {
