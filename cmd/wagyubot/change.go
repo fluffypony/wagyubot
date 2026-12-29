@@ -83,9 +83,9 @@ func (c *cli) means(x engine.Controls, held float64) {
 
 var newsMeans = map[string]string{
 	"off":      "It reads no news.",
-	"guard":    "Only critical news from official sources and the press holds it back.",
-	"balanced": "Serious news holds it back too, and critical rumours make it careful.",
-	"fast":     "Also minor news makes it careful, and critical news from the press takes the orders down.",
+	"guard":    "Critical news takes its orders down, once two publishers report it.",
+	"balanced": "Serious news stops buying too, once two publishers report it.",
+	"fast":     "News worth knowing makes it trade carefully too, once two publishers report it.",
 }
 
 var callsMean = map[string]string{

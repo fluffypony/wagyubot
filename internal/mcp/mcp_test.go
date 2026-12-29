@@ -300,7 +300,8 @@ func TestNews(t *testing.T) {
 	r.news()
 
 	list := r.ok("news", nil, "4 rated, 1 more rated as noise", "id r1", ": rumour, monero.town (chain_attack), weight 3 critical",
-		"text withheld", `title: "Binance will delist XMR"`, "link: https://www.binance.com/x", "the bot: Buys no HXMR for 60 minutes.",
+		"text withheld", `title: "Binance will delist XMR"`, "link: https://www.binance.com/x",
+		"Event reported by Binance, Decrypt: Confirmed. Buys no HXMR for 60 minutes.\n  Published ", "Event reported by monero.town: A rumour: it changes nothing.",
 		"Published 6 Feb 2024 09:30, first seen "+time.Now().Format("2 Jan 2006"))
 	secret(t, "news", list)
 	secret(t, "status", r.ok("status", nil, "Decrypt: Binance removes Monero [news o2]"))

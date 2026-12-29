@@ -412,6 +412,8 @@ circle.mark.on { stroke: var(--ink); stroke-width: 2.5; }
 .records.journal td:last-child { width: 100%; white-space: pre-line; overflow-wrap: anywhere; }
 .records.trades td:nth-child(n+3), .records.trades th:nth-child(n+3) { text-align: right; }
 .records.news td:first-child { width: 48%; color: inherit; white-space: normal; overflow-wrap: anywhere; }
+/* Another publisher's report of the same event, under the first, past its dot. */
+.records.news .also { display: block; margin-top: 8px; padding-left: 21px; color: var(--ink-2); font-size: 0.8125rem; font-weight: 400; }
 .tag { display: inline-block; margin-right: 8px; padding: 0 8px; border-radius: 6px; background: var(--sunken); color: var(--ink-2); font-size: 0.75rem; font-weight: 650; white-space: nowrap; }
 .records .side + .tag, .records td .tag:last-child { margin-right: 0; }
 .side + .tag { margin-left: 8px; }
@@ -565,6 +567,7 @@ dialog .buttons.start { justify-content: flex-start; margin: 12px 0; }
   .records.news td:first-child::before { content: none; }
   .records.news .sub { display: block; margin: 0; font-weight: 400; }
   .records.news td:has(> span:empty) { display: none; }
+  .records.news td:not(:first-child) > span { margin-left: auto; }
   .records .sub { display: inline; margin-left: 6px; }
 }
 

@@ -13,10 +13,11 @@ export const RISK = {
 
 export const RISK_NAMES = { calm: "Calm", steady: "Steady", bold: "Bold" };
 
-// One sentence for each row of the reactions table in the bot.
+// One sentence for each row of the reactions table in the bot. Two publishers have to
+// report the news before any of it happens; index.html says so.
 export const NEWS = {
   off: ["Off", "Reads no news. The rules on prices and on Wagyu's accounts still work."],
-  guard: ["Guard", "Critical official news takes the orders down for an hour. Critical press news stops buying for an hour."],
-  balanced: ["Balanced", "Also stops buying or trades carefully on serious news, and on critical rumours."],
-  fast: ["Fast", "Reacts to smaller news and serious rumours too. Critical press news takes the orders down."],
+  guard: ["Guard", "Critical news takes the orders down for an hour."],
+  balanced: ["Balanced", "Serious news also stops buying for an hour."],
+  fast: ["Fast", "News worth knowing also makes it trade carefully for half an hour."],
 };

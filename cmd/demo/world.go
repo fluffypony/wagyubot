@@ -201,22 +201,24 @@ func newWorld(scene string, now time.Time, every time.Duration) *world {
 		w.held = 25
 		w.note(ms-25*minute, store.Notice, "agent", "hold", "Buys no HXMR for 120 minutes: "+why)
 	case "newshold":
-		w.hold("news", bot.KindPause, ms-12*minute, ms+48*minute, "Binance: Binance will delist XMR on 2027-01-15", "binance-1")
-		w.news = append([]store.News{{ID: "binance-1", Time: ms - 13*minute, Seen: ms - 12*minute, Source: "Binance", Tier: 1,
-			Title: "Binance will delist XMR on 2027-01-15", URL: "https://www.binance.com/en/support/announcement", Kind: "delisting", Weight: 3,
-			Did: "Takes its orders down for 60 minutes."}}, w.news...)
-		w.note(ms-12*minute, store.Notice, "news", "news", "Binance: Binance will delist XMR on 2027-01-15. Takes its orders down for 60 minutes.")
-		w.expects.Now = append(w.expects.Now, bot.Forecast{Who: bot.Rule, Side: -1, Why: "Binance: Binance will delist XMR on 2027-01-15", News: "binance-1",
+		title := "Binance will delist XMR on 2027-01-15"
+		w.confirmed(bot.KindPause, ms-4*minute, ms+56*minute,
+			store.News{ID: "binance-1", Time: ms - 13*minute, Source: "Binance", Tier: 1, Title: title,
+				URL: "https://www.binance.com/en/support/announcement", Kind: "delisting", Weight: 3},
+			store.News{ID: "coindesk-1", Time: ms - 5*minute, Source: "CoinDesk", Tier: 2, Title: "Binance to drop Monero on 15 January",
+				URL: "https://www.coindesk.com/", Kind: "delisting", Weight: 3})
+		w.expects.Now = append(w.expects.Now, bot.Forecast{Who: bot.Rule, Side: -1, Why: "Binance: " + title, News: "binance-1",
 			Opens: ms + 17*minute, Ends: ms + day + 17*minute})
 	case "newsfall":
 		at := ms - noticed[scene]*minute
 		title := "KuCoin Will Delist Monero (XMR) on 2026-11-30"
-		w.news = append([]store.News{{ID: "kucoin-1", Time: at, Seen: at + minute, Source: "KuCoin", Tier: 1, Title: title,
-			URL: "https://www.kucoin.com/announcement/en-kucoin-will-delist-xmr-on-2026-11-30", Kind: "delisting", Weight: 3,
-			Did: "Takes its orders down for 60 minutes.", Verdict: bot.Real, Note: "KuCoin says it on its own site."}}, w.news...)
-		slices.SortFunc(w.news, func(a, b store.News) int { return int(b.Time - a.Time) })
-		w.note(at+minute, store.Notice, "news", "news", "KuCoin: "+title+". Takes its orders down for 60 minutes.")
-		w.note(at+minute, store.Notice, "news", "news", "Forecast: Monero falls after such a notice. It counts from "+time.UnixMilli(at+30*minute).Format("15:04")+" on, for 24 hours. KuCoin: "+title)
+		w.confirmed(bot.KindPause, at+10*minute, at+70*minute,
+			store.News{ID: "kucoin-1", Time: at, Source: "KuCoin", Tier: 1, Title: title,
+				URL: "https://www.kucoin.com/announcement/en-kucoin-will-delist-xmr-on-2026-11-30", Kind: "delisting", Weight: 3,
+				Verdict: bot.Real, Note: "KuCoin says it on its own site."},
+			store.News{ID: "coingape-1", Time: at + 9*minute, Source: "CoinGape", Tier: 2, Title: "KuCoin to delist Monero on 30 November",
+				URL: "https://coingape.com/", Kind: "delisting", Weight: 3})
+		w.note(at+10*minute, store.Notice, "news", "news", "Forecast: Monero falls after such a notice. It counts from "+time.UnixMilli(at+30*minute).Format("15:04")+" on, for 24 hours. KuCoin: "+title)
 		w.expects.Now = append(w.expects.Now, bot.Forecast{Who: bot.Rule, Side: -1, Why: "KuCoin: " + title, News: "kucoin-1",
 			Opens: at + 30*minute, Ends: at + 30*minute + day, From: w.price(at + 30*minute)})
 	case "live":
@@ -314,21 +316,52 @@ func (w *world) profitTail(ms int64, by float64) {
 	}
 }
 
+// confirmed adds an event that two publishers report: the second one sets the hold off.
+func (w *world) confirmed(kind string, since, until int64, first, second store.News) {
+	does := map[string]string{bot.KindPause: "Takes its orders down for 60 minutes.", bot.KindNoBuying: "Buys no HXMR for 60 minutes."}[kind]
+	for _, n := range []*store.News{&first, &second} {
+		n.Seen, n.Publisher, n.Event, n.Grade, n.Status = n.Time+40_000, n.Source, first.ID, first.Weight, "Confirmed. "+does
+	}
+	second.Did = does
+	w.news = append([]store.News{second, first}, w.news...)
+	slices.SortStableFunc(w.news, func(a, b store.News) int { return int(b.Time - a.Time) })
+	why := first.Source + " and " + second.Source + " report it. " + second.Source + ": " + second.Title
+	if until > time.Now().UnixMilli() {
+		w.hold("news", kind, since, until, why, second.ID)
+	}
+	w.note(first.Seen, store.Urgent, "news", "news", "One publisher reports it, and the bot waits for a second one before it acts. "+first.Source+": "+first.Title)
+	w.note(since, store.Notice, "news", "news", why+". "+does)
+}
+
 func (w *world) stories(ms, age int64) {
-	add := func(ago int64, source string, tier int, title, url, kind string, weight int, did, verdict, note string) {
+	// status is what came of an item that reports an event.
+	add := func(ago int64, source string, tier int, title, url, kind string, weight int, status, verdict, note string) {
 		if ago > age && age > hour {
 			return
 		}
-		w.news = append(w.news, store.News{ID: fmt.Sprintf("n%d", len(w.news)+1), Time: ms - ago, Seen: ms - ago + 40_000, Source: source, Tier: tier,
-			Title: title, URL: url, Kind: kind, Weight: weight, Did: did, Verdict: verdict, Note: note})
+		n := store.News{ID: fmt.Sprintf("n%d", len(w.news)+1), Time: ms - ago, Seen: ms - ago + 40_000, Source: source, Tier: tier,
+			Title: title, URL: url, Kind: kind, Weight: weight, Verdict: verdict, Note: note}
+		if status != "" {
+			n.Publisher, n.Event, n.Status = source, n.ID, status
+		}
+		w.news = append(w.news, n)
 	}
+	const lapsed = "No second publisher within six hours."
 	add(34*minute, "monero.town", 3, "Is anyone else seeing slow confirmations tonight?", "https://monero.town/post/1", "", 0, "", "", "")
 	add(3*hour, "CoinDesk", 2, "Monero climbs as traders weigh exchange rules in Europe", "https://www.coindesk.com/", "", 0, "", "", "")
-	add(7*hour, "Monero", 1, "Monero v0.18.5.0 'Fluorine Fermi' released", "https://github.com/monero-project/monero/releases", "release", 1, "", "", "")
+	add(7*hour, "Monero", 1, "Monero v0.18.5.0 'Fluorine Fermi' released", "https://github.com/monero-project/monero/releases", "release", 1, lapsed, "", "")
 	add(26*hour, "Kraken", 1, "Kraken pauses XMR deposits for a wallet upgrade", "https://status.kraken.com/", "deposits_closed", 2,
-		"Buys no HXMR for 120 minutes.", bot.Harmless, "Routine, and announced the week before.")
-	add(52*hour, "The Block", 2, "Hyperliquid validators vote on a change to funding rates", "https://www.theblock.co/", "hyperliquid_trouble", 1, "", "", "")
-	add(90*hour, "Google News", 3, "Monero 'exploit' claim spreads without a source", "https://news.google.com/", "chain_bug", 2, "", bot.Unsure, "No primary source found.")
+		lapsed, bot.Harmless, "Routine, and announced the week before.")
+	add(52*hour, "The Block", 2, "Hyperliquid validators vote on a change to funding rates", "https://www.theblock.co/", "hyperliquid_trouble", 1, lapsed, "", "")
+	add(90*hour, "Google News", 3, "Monero 'exploit' claim spreads without a source", "https://news.google.com/", "chain_bug", 2,
+		"A rumour: it changes nothing.", bot.Unsure, "No primary source found.")
+	// A grave report that waits: the user hears of it and the bot does nothing yet.
+	report := "Hyperliquid users say that withdrawals are stuck"
+	add(40*minute, "Decrypt", 2, report, "https://decrypt.co/", "hyperliquid_trouble", 2, "Waits for a second publisher.", "", "")
+	if age > 40*minute {
+		w.note(ms-39*minute, store.Urgent, "news", "news", "One publisher reports it, and the bot waits for a second one before it acts. Decrypt: "+report)
+	}
+	slices.SortStableFunc(w.news, func(a, b store.News) int { return int(b.Time - a.Time) })
 }
 
 func (w *world) note(at int64, level store.Level, who, kind, text string) {

@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -248,14 +249,15 @@ func (b *Bot) confirmed(now int64, n *store.News, event *store.Event, h heard, k
 	case b.mem.NewsTime.used(now) >= maxHeld:
 		event.Status = fmt.Sprintf("Confirmed. News have held the bot back for %d of the last 24 hours, so it changes nothing more.", maxHeld/60)
 	default:
-		b.hold(engine.News, kind, now+minutes*minute, subject(*n), n.ID)
+		why := fmt.Sprintf("%s and %s report it. %s", partner, n.Publisher, subject(*n))
+		b.hold(engine.News, kind, now+minutes*minute, why, n.ID)
 		n.Did = fmt.Sprintf("%s for %d minutes.", doing[kind], minutes)
 		event.Status = "Confirmed. " + n.Did
 		level := store.Notice
 		if !h.Told && grade >= Serious {
 			level = store.Urgent
 		}
-		b.note(level, engine.News, "news", fmt.Sprintf("%s and %s report it. %s. %s", partner, n.Publisher, subject(*n), n.Did))
+		b.note(level, engine.News, "news", why+". "+n.Did)
 		b.mem.Events[key] = heard{Event: event.ID, At: now, Grade: grade, Told: true}
 	}
 }
@@ -295,4 +297,38 @@ func (b *Bot) disown(id string) error {
 	event.Status, event.Until = "You judged it harmless.", 0
 	b.store.SetEvent(event)
 	return nil
+}
+
+// ByEvent puts the reports of one event together, at the place of the first of them in l.
+// In each group the one that speaks for the event comes first: an official report before
+// the press before a rumour, and of those the earliest. An item that reports no event is
+// a group of its own.
+func ByEvent(l []store.News) [][]store.News {
+	var out [][]store.News
+	at := map[string]int{}
+	for _, n := range l {
+		if i, ok := at[n.Event]; ok {
+			out[i] = append(out[i], n)
+			continue
+		}
+		if n.Event != "" {
+			at[n.Event] = len(out)
+		}
+		out = append(out, []store.News{n})
+	}
+	for _, g := range out {
+		slices.SortStableFunc(g, func(a, b store.News) int { return cmp.Or(cmp.Compare(a.Tier, b.Tier), cmp.Compare(a.Time, b.Time)) })
+	}
+	return out
+}
+
+// Publishers names who reports an event, in the order of the group.
+func Publishers(g []store.News) string {
+	var names []string
+	for _, n := range g {
+		if name := cmp.Or(n.Publisher, n.Source); !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return strings.Join(names, ", ")
 }

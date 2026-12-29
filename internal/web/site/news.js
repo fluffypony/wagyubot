@@ -16,6 +16,26 @@ const moves = (n, now) => [[n.hour, HOUR, "in 1 h"], [n.day, 24 * HOUR, "in 24 h
 
 const mark = (weight) => h("span", { class: "mark-box" }, h("span", { class: `mark w${weight}` }));
 
+// The reports of one event are told together. An official one speaks for it before the
+// press and a rumour, and of those the earliest. It is as grave as two publishers make
+// it, or as it says itself.
+function events(items) {
+  const groups = new Map();
+  for (const n of items) {
+    const key = n.event || n.id;
+    groups.set(key, [...(groups.get(key) || []), n]);
+  }
+  return [...groups.values()].map((reports) => {
+    reports.sort((a, b) => a.tier - b.tier || a.time - b.time);
+    const [lead] = reports;
+    const from = reports.length > 1 ? [...new Set(reports.map((r) => r.publisher || r.source))].join(", ") : lead.source;
+    return { ...lead, weight: lead.grade || lead.weight, from, reports };
+  });
+}
+
+const outlet = (n) => `${n.source}, ${TIERS[n.tier]}`;
+const title = (n) => (/^https:\/\//.test(n.url) ? h("a", { href: n.url, target: "_blank", rel: "noopener noreferrer" }, n.title) : n.title);
+
 export function news() {
   const host = $("news-chart");
   const list = $("news-list");
@@ -51,9 +71,10 @@ export function news() {
   function fill() {
     // A link that somebody is on stays theirs when the list is built again.
     const on = list.contains(document.activeElement) && document.activeElement.getAttribute("href");
-    more.hidden = items.length <= rows;
+    const all = events(items); // the last heard of first
+    more.hidden = all.length <= rows;
     const { now, last: over } = last.forecasts;
-    if (!changed("news", [items.slice(0, rows), now.length, over.length, last.controls.news])) return;
+    if (!changed("news", [all.slice(0, rows), now.length, over.length, last.controls.news])) return;
     if (!items.length) {
       const none = `No ${level ? "important " : ""}news in the last ${span === "day" ? "24 hours" : HOURS[span] / 24 + " days"}.`;
       list.replaceChildren(h("p", { class: "empty" }, last.controls.news === "off" ? "Reaction to news is off, so the bot reads none." : none));
@@ -62,15 +83,17 @@ export function news() {
     const head = ["News", "Monero after it", "The bot", "The agent"];
     list.replaceChildren(h("table", { class: "records news", role: "table" },
       h("thead", { role: "rowgroup" }, h("tr", { role: "row" }, head.map((t) => h("th", { scope: "col", role: "columnheader" }, t)))),
-      h("tbody", { role: "rowgroup" }, items.slice(0, rows).map((n) => {
-        const expected = [...now, ...over].filter((f) => f.news === n.id).map((f) => [f.who, `${now.includes(f) ? "Expects" : "Expected"} Monero to ${f.side > 0 ? "rise" : "fall"}`]);
+      h("tbody", { role: "rowgroup" }, all.slice(0, rows).map((n) => {
+        const expected = [...now, ...over].filter((f) => n.reports.some((r) => r.id === f.news)).map((f) => [f.who, `${now.includes(f) ? "Expects" : "Expected"} Monero to ${f.side > 0 ? "rise" : "fall"}`]);
         const by = (who) => expected.filter(([w]) => w === who).map(([, words]) => h("span", { class: "sub" }, words));
+        const verdicts = n.reports.filter((r) => r.verdict);
         return h("tr", { role: "row" }, [
-          [/^https:\/\//.test(n.url) ? h("a", { href: n.url, target: "_blank", rel: "noopener noreferrer" }, n.title) : n.title,
-            h("span", { class: "sub" }, mark(n.weight), `${WEIGHTS[n.weight]} · ${n.source}, ${TIERS[n.tier]} · ${when(n.time)}`)],
+          [title(n),
+            h("span", { class: "sub" }, mark(n.weight), `${WEIGHTS[n.weight]} · ${n.reports.length > 1 ? n.from : outlet(n)} · ${when(n.time)}`),
+            n.reports.slice(1).map((r) => h("span", { class: "also" }, title(r), h("span", { class: "sub" }, `${outlet(r)} · ${when(r.time)}`)))],
           h("span", null, moves(n, last.time).map(([move, name]) => h("span", { class: "move" }, h("strong", null, move), ` ${name}`))),
-          h("span", null, n.did, by("rule")),
-          h("span", null, n.verdict && n.verdict[0].toUpperCase() + n.verdict.slice(1), n.note && h("span", { class: "sub" }, n.note), by("agent")),
+          h("span", null, n.status || n.did, by("rule")),
+          h("span", null, verdicts.map((r) => [h("span", null, r.verdict[0].toUpperCase() + r.verdict.slice(1)), r.note && h("span", { class: "sub" }, r.note)]), by("agent")),
         ].map((c, i) => h("td", { role: "cell", "data-label": head[i] }, c)));
       }))));
     if (on) list.querySelector(`a[href="${CSS.escape(on)}"]`)?.focus({ preventScroll: true });
@@ -108,7 +131,7 @@ export function news() {
         wide > 110 * textSize() && svg("text", { class: "expects", x: from + 8, y: f.side > 0 ? top + 16 : HEIGHT - bottom - 8 }, expects(f)));
     });
     // The most serious ones lie on top.
-    const marks = items.filter((n) => n.time >= t0).sort((a, b) => a.time - b.time);
+    const marks = events(items).filter((n) => n.time >= t0).sort((a, b) => a.time - b.time);
     const dots = new Map(marks.map((n) => [n, svg("circle", { class: `mark w${n.weight}`, cx: x(n.time), cy: y(nearest(n.time)[1]), r: [3.5, 4.5, 6, 7.5][n.weight] })]));
     const cross = svg("g", { class: "cross", visibility: "hidden" }, svg("line", { y1: top, y2: HEIGHT - bottom }), svg("circle", { class: "own", r: 4 }));
     const chart = svg("svg", { width, height: HEIGHT, role: "img", tabindex: 0,
@@ -135,7 +158,7 @@ export function news() {
       const n = marks[at];
       reading = n.id;
       dots.get(n).classList.add("on");
-      tip.show(x(n.time), top, `${when(n.time)} · ${n.source}`, [[n.title, ""], ...moves(n, last.time)], y(nearest(n.time)[1]));
+      tip.show(x(n.time), top, `${when(n.time)} · ${n.from}`, [[n.title, ""], ...moves(n, last.time)], y(nearest(n.time)[1]));
     }
     function price(t) {
       off();

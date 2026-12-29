@@ -323,3 +323,23 @@ func TestAVerdict(t *testing.T) {
 		t.Fatal(k)
 	}
 }
+
+func TestByEvent(t *testing.T) {
+	n := func(id, event, publisher string, tier int, at int64) store.News {
+		return store.News{ID: id, Event: event, Publisher: publisher, Source: publisher + " source", Tier: tier, Time: at}
+	}
+	got := ByEvent([]store.News{n("late", "e", "Paper", Press, 5), n("noise", "", "", Press, 4), n("forum", "e", "Forum", Rumour, 1),
+		n("old noise", "", "", Press, 3), n("exchange", "e", "Exchange", Official, 9), n("early", "e", "Paper", Press, 2)})
+	var ids []string
+	for _, g := range got {
+		s := Publishers(g)
+		for _, x := range g {
+			s += " " + x.ID
+		}
+		ids = append(ids, s)
+	}
+	want := []string{"Exchange, Paper, Forum exchange early late forum", " source noise", " source old noise"}
+	if !slices.Equal(ids, want) {
+		t.Fatalf("%q", ids)
+	}
+}

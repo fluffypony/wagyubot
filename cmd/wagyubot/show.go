@@ -257,9 +257,15 @@ func (c *cli) newsCmd(f *flag.FlagSet) func(context.Context, []string) error {
 		// The bot also finds old items when it looks at a source for the first time.
 		items = slices.DeleteFunc(items, func(n store.News) bool { return n.Time < s.Time-int64(*hours)*time.Hour.Milliseconds() })
 		slices.SortStableFunc(items, func(a, b store.News) int { return cmp.Compare(a.Time, b.Time) })
-		for _, n := range items {
-			weight := []string{"noise", "worth knowing", "serious", "critical"}[min(max(n.Weight, 0), 3)]
-			switch n.Weight {
+		// The reports of one event are told together.
+		for _, g := range bot.ByEvent(items) {
+			lead := g[0]
+			grave := lead.Grade
+			if grave == 0 {
+				grave = lead.Weight
+			}
+			weight := []string{"noise", "worth knowing", "serious", "critical"}[min(max(grave, 0), 3)]
+			switch grave {
 			case bot.Critical:
 				weight = c.bad(weight)
 			case bot.Serious:
@@ -267,17 +273,26 @@ func (c *cli) newsCmd(f *flag.FlagSet) func(context.Context, []string) error {
 			default:
 				weight = c.dim(weight)
 			}
-			tier := map[int]string{bot.Official: "official", bot.Press: "press", bot.Rumour: "rumour"}[n.Tier]
-			c.line(fmt.Sprintf("%s  %s  %s", when(n.Time), weight, c.dim(bot.Plain(n.Source, 40)+", "+tier)))
-			c.wrapped("  ", bot.Plain(n.Title, 200))
-			if since := bot.Since(n, s.Time); since != "" {
+			tiers := map[int]string{bot.Official: "official", bot.Press: "press", bot.Rumour: "rumour"}
+			from := bot.Plain(lead.Source, 40) + ", " + tiers[lead.Tier]
+			if len(g) > 1 {
+				from = bot.Plain(bot.Publishers(g), 200)
+			}
+			c.line(fmt.Sprintf("%s  %s  %s", when(lead.Time), weight, c.dim(from)))
+			c.wrapped("  ", bot.Plain(lead.Title, 200))
+			for _, n := range g[1:] {
+				c.wrapped("  ", fmt.Sprintf("%s (%s, %s, %s)", bot.Plain(n.Title, 200), bot.Plain(n.Source, 40), tiers[n.Tier], when(n.Time)))
+			}
+			if since := bot.Since(lead, s.Time); since != "" {
 				c.wrapped("  ", "Monero after it: "+since)
 			}
-			if n.Did != "" {
-				c.wrapped("  ", "Bot: "+bot.Plain(n.Did, 200))
+			if did := cmp.Or(lead.Status, lead.Did); did != "" {
+				c.wrapped("  ", "Bot: "+bot.Plain(did, 200))
 			}
-			if n.Verdict != "" {
-				c.wrapped("  ", "Agent: "+bot.Plain(n.Verdict+". "+n.Note, 400))
+			for _, n := range g {
+				if n.Verdict != "" {
+					c.wrapped("  ", "Agent: "+bot.Plain(n.Verdict+". "+n.Note, 400))
+				}
 			}
 		}
 		for _, x := range s.Forecasts.Now {

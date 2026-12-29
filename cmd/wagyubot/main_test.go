@@ -40,6 +40,22 @@ const asProgram = "WAGYUBOT_TEST_PROGRAM"
 // withAgent lets that program see the agents on this computer.
 const withAgent = "WAGYUBOT_TEST_AGENT"
 
+// withNews makes it read two reports of one event, and one of another.
+const withNews = "WAGYUBOT_TEST_NEWS"
+
+// testNews is what that program reads, as the sources would hand it over.
+func testNews() []store.News {
+	at := time.Now().UnixMilli() - 60_000
+	item := func(id, publisher string, tier int, kind, title string) store.News {
+		return store.News{ID: id, Time: at, Source: publisher, Publisher: publisher, Tier: tier, Title: title, Kind: kind, Weight: bot.Critical}
+	}
+	return []store.News{
+		item("a", "Paper", bot.Press, "outage", "Hyperliquid stands still, says Paper"),
+		item("b", "Exchange", bot.Official, "outage", "Withdrawals of HXMR are stuck"),
+		item("c", "Paper", bot.Press, "hack", "A theft that only Paper reports"),
+	}
+}
+
 func TestMain(m *testing.M) {
 	if db := os.Getenv(alarmIn); db != "" {
 		alarm(db)
@@ -55,7 +71,14 @@ func TestMain(m *testing.M) {
 				o.Harnesses = nil
 			}
 		}
-		readNews = func(ctx context.Context, _ news.Options) { <-ctx.Done() }
+		readNews = func(ctx context.Context, o news.Options) {
+			if os.Getenv(withNews) != "" {
+				if err := o.Out(ctx, testNews()); err != nil {
+					panic(err)
+				}
+			}
+			<-ctx.Done()
+		}
 		showAlert = func(string, string) error { return nil }
 		keepAwake = func() (func(), error) { return func() {}, nil }
 		watchSleep = func(func(context.Context), func()) (func(), error) { return func() {}, nil }
@@ -865,5 +888,30 @@ func TestStatusTellsHowRealOrdersFill(t *testing.T) {
 	s.Real = line
 	if c.printState(s); !strings.Contains(out.String(), "Real fills    "+line) {
 		t.Fatal(out.String())
+	}
+}
+
+// The terminal tells the reports of one event together.
+func TestNewsTogether(t *testing.T) {
+	w := newWorld(t)
+	t.Setenv(withNews, "1")
+	w.must(done, "start")
+	t.Cleanup(func() { w.command(false, "", "service", "stop") })
+	w.until("the hold", func(s *bot.State) bool { return len(s.Limits) == 1 })
+	var out string
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		if out = w.must(done, "news"); strings.Contains(out, "theft") {
+			break
+		}
+	}
+	for _, want := range []string{
+		"critical  Exchange, Paper\n  Withdrawals of HXMR are stuck\n  Hyperliquid stands still, says Paper (Paper, press, ",
+		"  Bot: Confirmed. Takes its orders down for 60 minutes.\n",
+		"critical  Paper, press\n  A theft that only Paper reports\n",
+		"  Bot: Waits for a second publisher.\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in\n%s", want, out)
+		}
 	}
 }
