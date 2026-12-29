@@ -111,10 +111,12 @@ func (t *Trader) Load(s Saved) {
 func (t *Trader) StartAt(seq uint64) { t.seq = seq }
 
 // Receive books HXMR that somebody sent to a paper account. It is money put in, not
-// profit, as when a live account gets some. It reports whether the account can.
+// profit, as when a live account gets some. It reports whether the account can, now:
+// without a price that can be used the HXMR would be booked at the wrong worth, and the
+// next price would make the difference profit or loss.
 func (t *Trader) Receive(m *market.Market, hxmr float64) bool {
 	v, ok := t.Venue.(interface{ Deposit(hxmr float64) })
-	if !ok {
+	if !ok || m.Problem() != "" {
 		return false
 	}
 	t.Ledger.Mark(t.balance, m.Worth(), m.Price())

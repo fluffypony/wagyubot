@@ -343,6 +343,30 @@ func TestMoneroThatArrivesIsNoProfit(t *testing.T) {
 	}
 }
 
+// After a start the Monero that was on its way may be due before there is a price. Booked
+// then it would be worth nothing, and the first price would make all of it profit.
+func TestTheTwinReceivesOnlyWithAPrice(t *testing.T) {
+	a, b := account("calls", 4, Steady), account("alone", 3, Steady)
+	for _, tr := range []*Trader{a, b} {
+		tr.Score.USD = Steady.Budget
+	}
+	w := newWorld(1, a, b)
+	twin := &CallTwin{Trader: a, Alone: b, Sent: 1, SentAt: w.now - testRule.Way, Followed: 4}
+	w.e.CallTwin, w.e.Rule = twin, testRule
+	w.e.Apply(w.now, []core.Event{core.TickEvent{}})
+	// The perp's price alone does not say what HXMR is worth.
+	w.now += 1000
+	w.e.Apply(w.now, []core.Event{core.BookEvent{Coin: core.XMR, Book: w.book(w.perp, 1)}, core.TickEvent{}})
+	if twin.Sent != 1 {
+		t.Fatalf("it has arrived without a price: %+v %+v", twin, a.Venue.Balance())
+	}
+	w.e.Market.Seed(60)
+	w.still(60, 900)
+	if d := a.Score.Profit(a.Equity(w.e.Market)) - a.Ledger.Total(); twin.Followed != 5 || math.Abs(d) > 1e-6 {
+		t.Fatalf("followed %d, and %v of the deposit counts as profit", twin.Followed, d)
+	}
+}
+
 func TestTheTwinSendsLate(t *testing.T) {
 	w, twin := twins(60)
 	m := w.e.Market
