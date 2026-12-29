@@ -6,7 +6,8 @@ import (
 	"github.com/fluffypony/wagyubot/internal/drain"
 )
 
-// The drain swaps a coin that a person has into USDC. Only a person may use it, or even
+// The drain swaps a coin that a person has into USDC, and takes Monero out and in through
+// Wagyu's bridge. Only a person may use it, or even
 // look at it: it shows where to send money. Nothing here takes the address that the USDC
 // goes to: that is the live account, or one whose wallet signed for it.
 type (
@@ -16,6 +17,17 @@ type (
 	coinRequest struct {
 		Chain   int64  `json:"chain"`
 		Address string `json:"address"`
+	}
+	messageRequest struct {
+		ID      int64  `json:"id"`
+		ChainID uint64 `json:"chainId"` // the chain that the wallet is on
+	}
+	signedRequest struct {
+		ID        int64  `json:"id"`
+		Signature string `json:"signature"`
+	}
+	cancelRequest struct {
+		ID int64 `json:"id"`
 	}
 	refundRequest struct {
 		ID      int64  `json:"id"`
@@ -71,5 +83,50 @@ func (s *Server) drainRoutes() {
 			return nil, err
 		}
 		return d().Refund(r.Context(), q.ID, q.Address)
+	})
+
+	// Monero out, and Monero in for a call. The HXMR leaves only with a signature of the
+	// account's own wallet.
+	s.handle("POST /api/drain/out/quote", true, func(_ string, r *http.Request) (any, error) {
+		q, err := read[drain.OutRequest](r)
+		if err != nil {
+			return nil, err
+		}
+		return d().QuoteOut(r.Context(), q)
+	})
+	s.handle("POST /api/drain/out", true, func(_ string, r *http.Request) (any, error) {
+		q, err := read[drain.OutRequest](r)
+		if err != nil {
+			return nil, err
+		}
+		return d().Out(r.Context(), q)
+	})
+	s.handle("POST /api/drain/out/message", true, func(_ string, r *http.Request) (any, error) {
+		q, err := read[messageRequest](r)
+		if err != nil {
+			return nil, err
+		}
+		return d().Message(q.ID, q.ChainID)
+	})
+	s.handle("POST /api/drain/out/sign", true, func(_ string, r *http.Request) (any, error) {
+		q, err := read[signedRequest](r)
+		if err != nil {
+			return nil, err
+		}
+		return d().Sign(q.ID, q.Signature)
+	})
+	s.handle("POST /api/drain/out/cancel", true, func(_ string, r *http.Request) (any, error) {
+		q, err := read[cancelRequest](r)
+		if err != nil {
+			return nil, err
+		}
+		return d().Cancel(q.ID)
+	})
+	s.handle("POST /api/drain/in", true, func(_ string, r *http.Request) (any, error) {
+		q, err := read[drain.InRequest](r)
+		if err != nil {
+			return nil, err
+		}
+		return d().In(r.Context(), q)
 	})
 }

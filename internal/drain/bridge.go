@@ -188,17 +188,14 @@ func (s *Service) Out(ctx context.Context, q OutRequest) (View, error) {
 	}
 	op := &withdrawal{id: r.ID, stop: make(chan struct{}), signed: make(chan hl.Signature, 1)}
 	s.mu.Lock()
-	defer func() {
-		s.mu.Unlock()
-		s.publish(ctx)
-	}()
-	if s.ctx.Err() != nil {
-		return View{}, errors.New("WagyuBot is shutting down")
+	if s.ctx.Err() == nil { // else the record says that nothing was signed, at the next start
+		s.op = op
+		s.runs.Add(1)
+		go s.withdraw(op, r)
 	}
-	s.op = op
-	s.runs.Add(1)
-	go s.withdraw(op, r)
-	return View{}, nil
+	s.mu.Unlock()
+	s.publish(ctx)
+	return s.View(), nil
 }
 
 // withdraw runs a withdrawal until the HXMR has left or has not, and then lets the bot

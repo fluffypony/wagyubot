@@ -313,6 +313,17 @@ type Summary struct {
 	Kind  string `json:"kind,omitempty"`  // "" for a swap, or deposit or withdraw of Monero
 }
 
+// Need is what a person is told when an order waits for them.
+func (m Summary) Need() string {
+	switch m.Kind {
+	case wagyu.Withdraw:
+		return "Taking out Monero needs you. Open it on this dashboard."
+	case wagyu.Deposit:
+		return "The Monero that you are sending needs you. Open it on this dashboard."
+	}
+	return "A swap at Wagyu needs you. Open it on this dashboard."
+}
+
 // Summary returns it, or nil while there has been no order.
 func (s *Service) Summary() *Summary {
 	now := s.o.Now()

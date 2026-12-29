@@ -24,6 +24,7 @@ import (
 var drainRoutes = []string{
 	"GET /api/drain", "POST /api/drain/challenge", "POST /api/drain/prove", "POST /api/drain/coin",
 	"POST /api/drain/quote", "POST /api/drain/order", "POST /api/drain/refund",
+	"POST /api/drain/out/quote", "POST /api/drain/out", "POST /api/drain/out/message", "POST /api/drain/out/sign", "POST /api/drain/out/cancel", "POST /api/drain/in",
 }
 
 type caller struct {

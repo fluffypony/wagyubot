@@ -487,7 +487,7 @@ func (w *world) state(now time.Time) *bot.State {
 	}
 	if w.swaps != nil {
 		if s.Drain = w.swaps.Summary(); s.Drain != nil && s.Drain.Needs {
-			s.Needs = append(s.Needs, bot.Need{Kind: "swap", Text: "A swap at Wagyu needs you. Open it on this dashboard."})
+			s.Needs = append(s.Needs, bot.Need{Kind: "swap", Text: s.Drain.Need()})
 		}
 	}
 	s.Phase, s.Headline = w.describe(s)
