@@ -40,6 +40,8 @@ var words = strings.NewReplacer(
 	"{stopped}", `(?:suspend(?:s|ed|ing)?|suspension|halt(?:s|ed|ing)?|paus(?:e|es|ed|ing)|disabl(?:e|es|ed|ing)|clos(?:e|es|ed|ure)|fr(?:eeze|eezes|oze|ozen)|stop(?:s|ped)?)`,
 	// Hyperliquid's own parts, as in "Hyperliquid's bridge".
 	"{hl}", `\b(?:hyperliquid|hypercore)(?:'s)?:?(?: (?:l1|layer[- ]1|network|chain|blockchain|mainnet|bridge|api|exchange|platform|dex|validators?))*`,
+	// A part of it that holds what everybody has there.
+	"{hlplace}", `(?:the )?hyperliquid(?:'s)? (?:bridge|l1|network|chain|exchange)\b`,
 	// HXMR by the names that headlines give it.
 	"{hxmr}", `(?:\bhxmr\b|\bwrapped[- ]monero\b|\bmonero[- ](?:linked|backed) token\b)`,
 	// It lost much of its value. Less than 40% can be Monero's own price. What comes before
@@ -150,7 +152,11 @@ var rules = []rule{
 	row(hlTrouble, bot.Critical, "the hedge cannot be traded",
 		`{hl} (?:halt(?:s|ed)|paus(?:es|ed)|suspend(?:s|ed)) (?:{xmr}(?: perps?| perpetuals?)? trading|trading (?:of|in) {xmr})`),
 	row(hlTrouble, bot.Critical, "Hyperliquid is hacked",
-		`\b(?:drain(?:s|ed)?|hack(?:s|ed)?|exploit(?:s|ed)?|(?:drain(?:s|ed)?|steals?|stolen|stole|takes?|took) (?:.{0,30} )?from) (?:the )?hyperliquid(?:'s)? (?:bridge|l1|network|chain|exchange)\b`),
+		`\b(?:drain(?:s|ed)?|hack(?:s|ed)?|exploit(?:s|ed)?) {hlplace}|\b(?:attackers?|hackers?|exploiters?|thie(?:f|ves))\b.{0,20}\b(?:drain(?:s|ed)?|siphon(?:s|ed)?|steals?|stole|takes?|took) (?:.{0,40} )?from {hlplace}`),
+	// Without a thief it takes stolen money: a rival can take users and volume from it too.
+	row(hlTrouble, bot.Critical, "Hyperliquid is hacked",
+		`\b(?:stolen|drained|siphoned) from {hlplace}|\b(?:drains?|siphons?|steals?|stole) (?:.{0,20} )?\$ ?\d.{0,30} from {hlplace}`).
+		unless(`\b(?:share|volumes?|liquidity|profits?|open interest|tvl)\b`),
 
 	// Wagyu holds the Monero behind HXMR. Trouble there can take HXMR to nothing.
 	row(wagyu, bot.Critical, "Wagyu loses money or closes",
