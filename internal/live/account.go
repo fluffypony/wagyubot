@@ -411,16 +411,21 @@ func (a *Account) compare(e core.AccountEvent) {
 		return
 	}
 	a.fees, a.quota = e.Fees, e.Quota
-	b := e.Balance
-	scale := math.Abs(b.USDC) + math.Abs(b.Perp)*b.PerpEntry
-	if math.Abs(b.HXMR-a.bal.HXMR) > 2e-5 || math.Abs(b.Perp-a.bal.Perp) > 1e-6 || math.Abs(b.USDC-a.bal.USDC) > 0.05+0.0005*scale {
-		a.mismatch++
-	} else {
+	if agree(e.Balance, a.bal) {
 		a.mismatch = 0
+	} else {
+		a.mismatch++
 	}
 	if a.mismatch >= 2 {
 		a.resync()
 	}
+}
+
+// agree reports whether two views of the account are close enough to be the same one.
+// The dollars may differ a little: they move with the price of the hedge.
+func agree(seen, ours core.Balance) bool {
+	scale := math.Abs(seen.USDC) + math.Abs(seen.Perp)*seen.PerpEntry
+	return math.Abs(seen.HXMR-ours.HXMR) <= 2e-5 && math.Abs(seen.Perp-ours.Perp) <= 1e-6 && math.Abs(seen.USDC-ours.USDC) <= 0.05+0.0005*scale
 }
 
 // Open implements engine.Venue.

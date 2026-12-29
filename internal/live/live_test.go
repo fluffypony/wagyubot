@@ -1,6 +1,7 @@
 package live
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -751,6 +753,58 @@ func TestTheAccountIsReadWhileThePriceMoves(t *testing.T) {
 	}
 	if wrong > 0 {
 		t.Fatalf("the cash was wrong %d times of 200", wrong)
+	}
+}
+
+// cash answers the spot balances with more or less dollars each time.
+type cash struct {
+	next http.RoundTripper
+	usdc func(look int) float64
+	mu   sync.Mutex
+	n    int
+}
+
+func (c *cash) RoundTrip(r *http.Request) (*http.Response, error) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, err
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	if !bytes.Contains(body, []byte("spotClearinghouseState")) {
+		return c.next.RoundTrip(r)
+	}
+	c.mu.Lock()
+	c.n++
+	usdc := c.usdc(c.n)
+	c.mu.Unlock()
+	answer := fmt.Sprintf(`{"balances":[{"token":0,"total":"%.6f"}]}`, usdc)
+	return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(answer)), Request: r}, nil
+}
+
+// Looks that never agree give no account: the last one could be wrong by any amount.
+// A difference that the minute check lets pass is no reason to have no account.
+func TestAnAccountThatNeverLooksTheSame(t *testing.T) {
+	defer func(a, p time.Duration) { actionLife, pause = a, p }(actionLife, pause)
+	actionLife, pause = 0, 0
+	x := fakehl.New(1)
+	defer x.Close()
+	key, err := hl.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.AddUser(user, key.Address(), 1000)
+	for _, c := range []struct {
+		step float64
+		ok   bool
+	}{{2, false}, {0.01, true}} {
+		client := hl.NewClient(x.URL)
+		client.HTTP.Transport = &cash{next: http.DefaultTransport, usdc: func(n int) float64 { return 1000 + c.step*float64(n) }}
+		w := NewWire(context.Background(), client, key, user, strategy.Grids{Spot: x.Spot, Perp: x.Perp}, "0x01020304", func(feed.Raw) {})
+		now := time.Now().UnixMilli()
+		e, err := w.sync(now, now)
+		if (err == nil) != c.ok {
+			t.Errorf("looks that differ by %v: %+v, %v", c.step, e.Balance, err)
+		}
 	}
 }
 

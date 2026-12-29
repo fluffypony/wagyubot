@@ -292,15 +292,22 @@ func (w *Wire) sync(since, paid int64) (core.AccountEvent, error) {
 		return e, err
 	}
 	// Two looks in a row must show the same, or the price has moved within one of them.
+	// A market that never rests gets ten tries, and the last two must then be as close as
+	// the check of every minute asks.
+	near := false
 	for range 10 {
 		b, at, err := w.holds(ctx)
 		if err != nil {
 			return e, err
 		}
+		near = agree(b, e.Balance)
 		if math.Abs(b.USDC-e.Balance.USDC) < 0.001 && b.HXMR == e.Balance.HXMR && b.Perp == e.Balance.Perp {
 			break
 		}
 		e.Balance, e.Time = b, at
+	}
+	if !near {
+		return e, errors.New("the account changes too fast to be read")
 	}
 	if e.Refused = refused; refused {
 		if e.Open, err = w.ours(ctx); err != nil {
