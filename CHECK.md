@@ -68,7 +68,7 @@ The only differences may be the version and the checksums. Compare each checksum
 
 ## 4. Read the code
 
-Read all of it that goes into the program. That is every `.go` file of this module that `cmd/wagyubot` uses, on every system (`_darwin`, `_linux`, `_windows` and build tags), without the `_test.go` files, and every file that is embedded with `//go:embed`: the dashboard's scripts run in the user's browser beside their wallet, and `SKILL.md` instructs their agent. That is roughly 25,000 lines. Searching for words is a way in, not a check: an address, a method name or a condition can be put together from parts. If you cannot read it all, say which files you did not read. Say also which dependencies you only took on trust.
+Read all of it that goes into the program. That is every `.go` file of this module that `cmd/wagyubot` uses, on every system (`_darwin`, `_linux`, `_windows` and build tags), without the `_test.go` files, and every file that is embedded with `//go:embed`: the dashboard's scripts run in the user's browser beside their wallet, and `SKILL.md` instructs their agent. That is roughly 35,000 lines. Searching for words is a way in, not a check: an address, a method name or a condition can be put together from parts. If you cannot read it all, say which files you did not read. Say also which dependencies you only took on trust.
 
 Answer each part below with a table, and give the file and line for each entry.
 

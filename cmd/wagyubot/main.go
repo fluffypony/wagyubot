@@ -77,7 +77,7 @@ func init() {
 		{"", "", "Open the dashboard in your browser.", "", (*cli).openCmd},
 		{"status", "[--json]", "What the bot does now, and how much it made.", "", (*cli).statusCmd},
 		{"trades", "[-n 20] [--json]", "The newest trades.", "", (*cli).tradesCmd},
-		{"news", "[--hours 48] [--json]", "The news and what the bot did about them.", "", (*cli).newsCmd},
+		{"news", "[--hours 48] [--all] [--json]", "The news and what the bot did about them.", "", (*cli).newsCmd},
 		{"log", "[-n 50] [--follow] [--json]", "The journal: what happened, and who did it.", "", (*cli).logCmd},
 		{"wait", "[--for 1h] [--level notice] [--json]", "Wait until something needs a look.",
 			"It ends as soon as something happened that is at least of the level (info, notice or urgent), " +
