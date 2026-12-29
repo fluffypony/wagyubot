@@ -51,6 +51,7 @@ type Account struct {
 	Agents                  map[string]bool
 	Orders                  []*Order
 	Leverage                int
+	Switch                  int64 // when the dead man's switch cancels everything, 0 when not set
 
 	fills    []map[string]any
 	fundings []map[string]any
@@ -621,6 +622,7 @@ func (e *Exchange) act(raw json.RawMessage, nonce, expires uint64, sig hl.Signat
 		}
 		Leverage    int
 		Abstraction string
+		Time        int64
 	}
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return nil, err
@@ -709,6 +711,8 @@ func (e *Exchange) act(raw json.RawMessage, nonce, expires uint64, sig hl.Signat
 			e.update(addr, o, "canceled")
 			out = append(out, "success")
 		}
+	case "scheduleCancel":
+		u.Switch = a.Time
 	case "updateLeverage":
 		u.Leverage = a.Leverage
 	case "agentSetAbstraction":

@@ -227,6 +227,28 @@ func TestLiveRestart(t *testing.T) {
 	}
 }
 
+// A large account has a dead man's switch. A clean end takes it back, or it would
+// cancel the orders that the user places afterwards.
+func TestLiveACleanEndRemovesTheSwitch(t *testing.T) {
+	r := start(t, 1, eager(), func(x *fakehl.Exchange, _ *fakehl.Account) {
+		x.Hand(user, core.XMR, core.Buy, 350, 1500)
+		x.Hand(user, core.XMR, core.Sell, 350, 1500)
+	})
+	at := func() (ms int64) {
+		r.x.See(user, func(a *fakehl.Account) { ms = a.Switch })
+		return ms
+	}
+	r.until("the switch", func() bool { return at() > time.Now().UnixMilli() })
+	if err := r.wire.Clear(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.wire.Check() // one that was late must not set it again
+	r.wire.Wait()
+	if at() != 0 {
+		t.Fatal("the switch is still set")
+	}
+}
+
 // noted is an exchange that says nothing either, and remembers what it was asked.
 type noted struct {
 	silent

@@ -20,6 +20,8 @@ func SignerL1(action json.RawMessage, nonce, expires uint64, sig Signature, main
 		a = &modifyAction{}
 	case "cancelByCloid":
 		a = &cancelAction{}
+	case "scheduleCancel":
+		a = &scheduleCancelAction{}
 	case "updateLeverage":
 		a = &updateLeverageAction{}
 	case "agentSetAbstraction":

@@ -41,6 +41,10 @@ type Wire struct {
 	sent  time.Time // when the last action left, of this bot or of one that died before it
 	tried time.Time // when we last saw whether the exchange takes our key
 	busy  sync.WaitGroup
+
+	switching sync.Mutex // held while the dead man's switch is set or removed
+	armed     bool       // we have set it
+	cleared   bool       // the orders are down for good, so it is not set again
 }
 
 // ErrKey means that the exchange does not know the key that we sign with.
@@ -339,6 +343,9 @@ func (w *Wire) Clear(ctx context.Context) error {
 	last := errors.New("the exchange still shows some")
 	for wait := pause / 2; ; wait = min(2*wait, 4*pause) {
 		n, err := w.CancelAll(ctx)
+		if err == nil && n == 0 {
+			w.disarm(ctx)
+		}
 		if err == nil && n == 0 || errors.Is(err, ErrKey) {
 			return err
 		}
@@ -381,11 +388,35 @@ func (w *Wire) Check() {
 		}
 		w.say("own.account", e)
 		if volume >= switchFrom {
-			if err := w.x.ScheduleCancel(ctx, w.client.Now().Add(switchIn)); err != nil {
-				slog.Warn("the exchange did not take the dead man's switch", "err", err)
-			}
+			w.arm(ctx)
 		}
 	})
+}
+
+func (w *Wire) arm(ctx context.Context) {
+	w.switching.Lock()
+	defer w.switching.Unlock()
+	if w.cleared {
+		return
+	}
+	w.armed = true // also when the answer gets lost
+	if err := w.x.ScheduleCancel(ctx, w.client.Now().Add(switchIn)); err != nil {
+		slog.Warn("the exchange did not take the dead man's switch", "err", err)
+	}
+}
+
+// disarm removes the switch after a clean end. Left alone it would still fire, and
+// cancel the orders that the user has placed by hand.
+func (w *Wire) disarm(ctx context.Context) {
+	w.switching.Lock()
+	defer w.switching.Unlock()
+	w.cleared = true
+	if !w.armed {
+		return
+	}
+	if err := w.x.ScheduleCancel(ctx, time.Time{}); err != nil {
+		slog.Warn("cannot remove the dead man's switch, so it may still cancel all orders of the account", "err", err)
+	}
 }
 
 // read returns the account as the exchange sees it, and how much it has ever traded.
