@@ -330,8 +330,9 @@ func written(r store.Report) int64 { return cmp.Or(r.Time, r.Seen) }
 
 // authorOf is the publisher whose story a report tells. One that carries another's text
 // has it from there: from the party itself, when that has it, and else from whoever wrote
-// it first. One that names another publisher as its source has it from that one, and so on.
-// A rumour takes nothing from anybody.
+// it first. One that names another publisher as its source has it from the last report of
+// that one before its own, or else from the first one after, and so on. A rumour takes
+// nothing from anybody.
 func authorOf(r store.Report, all []store.Report) string {
 	var way []string
 	for {
@@ -349,11 +350,26 @@ func authorOf(r store.Report, all []store.Report) string {
 			return f.Publisher
 		}
 		way = append(way, f.Publisher)
-		i := slices.IndexFunc(all, func(q store.Report) bool { return q.Publisher == f.Cites })
-		if i < 0 {
+		var before, after *store.Report
+		for i := range all {
+			switch q := &all[i]; {
+			case q.Publisher != f.Cites:
+			case written(*q) > written(f):
+				if after == nil || written(*q) < written(*after) {
+					after = q
+				}
+			case before == nil || written(*q) >= written(*before):
+				before = q
+			}
+		}
+		switch {
+		case before != nil:
+			r = *before
+		case after != nil:
+			r = *after
+		default:
 			return f.Cites
 		}
-		r = all[i]
 	}
 }
 

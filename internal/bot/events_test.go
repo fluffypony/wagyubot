@@ -642,6 +642,13 @@ func TestAuthorOf(t *testing.T) {
 	if got := authorOf(r("Two", Press, "", "a"), []store.Report{r("Forum", Rumour, "", "a")}); got != "Two" {
 		t.Error(got)
 	}
+	// Whoever names a publisher that had two stories tells the last one before its own.
+	all := []store.Report{r("Two", Press, "One", "a"), r("Two", Press, "", "b"), r("Three", Press, "Two", "c"), r("Two", Press, "Four", "d")}
+	for i, want := range []string{"One", "Two", "Two", "Four"} {
+		if got := authorOf(all[i], all); got != want {
+			t.Errorf("%s has %q from %s, want %s", all[i].Publisher, all[i].Words, got, want)
+		}
+	}
 }
 
 // Papers that name one source are one witness, whether or not the bot has read that one.
