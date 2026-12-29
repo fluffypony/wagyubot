@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"time"
 
 	"github.com/fluffypony/wagyubot/internal/drain"
 	"github.com/fluffypony/wagyubot/internal/store"
@@ -13,6 +14,12 @@ import (
 
 // Drain is the drain, for the dashboard.
 func (b *Bot) Drain() *drain.Service { return b.drain }
+
+// drainNow is the time for the drain. The bot's own clock stands while the computer
+// sleeps, until the exchange answers again, and an address must not stay up for as long as
+// that. So the later of the two clocks counts, which takes an address away early rather
+// than late.
+func (b *Bot) drainNow() int64 { return max(b.now(), time.Now().UnixMilli()) }
 
 // liveAccount is the account of the live bot, or "".
 func (b *Bot) liveAccount() string {

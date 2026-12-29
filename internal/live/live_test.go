@@ -450,6 +450,22 @@ func TestLiveNoticesWhatOthersDo(t *testing.T) {
 	}
 }
 
+// The drain pays USDC into the account while the bot trades. The profit does not jump:
+// the money counts as put in.
+func TestAPayoutOfTheDrainIsNotProfit(t *testing.T) {
+	r := start(t, 11, eager(), func(x *fakehl.Exchange, _ *fakehl.Account) { x.SetStill(true) })
+	r.run(3*time.Second, nil)
+	profit := func() float64 { return r.main.Score.Profit(r.main.Equity(r.e.Market)) }
+	before, put := profit(), r.main.Score.USD
+	r.x.See(user, func(a *fakehl.Account) { a.USDC += 297.5 })
+	r.run(5*time.Second, nil)
+	r.same("after the payout")
+	r.explained()
+	if after, in := profit(), r.main.Score.USD-put; math.Abs(after-before) > 3 || math.Abs(in-297.5) > 3 {
+		t.Fatalf("profit %.2f, then %.2f; %.2f was put in", before, after, in)
+	}
+}
+
 func TestLiveATradeByHand(t *testing.T) {
 	r := start(t, 9, eager(), func(x *fakehl.Exchange, a *fakehl.Account) {
 		x.SetStill(true) // nobody takes the bot's own orders

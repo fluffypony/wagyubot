@@ -443,12 +443,25 @@ func TestAWrongClock(t *testing.T) {
 		}
 	}
 	r.until("orders by the exchange's clock", near(-10*time.Minute))
+	// The drain takes the later of the two clocks, so that no address stays up too long.
+	drains := func(want time.Duration) {
+		t.Helper()
+		text, err := r.b.Drain().Challenge(wallet)
+		r.must(err)
+		at, err := time.Parse("2006-01-02T15:04:05Z", text[strings.Index(text, "Time: ")+6:])
+		r.must(err)
+		if off := time.Until(at) - want; off.Abs() > time.Minute {
+			t.Fatalf("the drain's clock is %v off", off)
+		}
+	}
+	drains(0)
 	since := r.b.State().Since
 	if d := time.Until(time.UnixMilli(since)) + 10*time.Minute; d.Abs() > 20*time.Second {
 		t.Fatalf("the first start is noted %v off", d)
 	}
 	x.SetClock(time.Hour)
 	r.until("orders after a sleep", near(time.Hour))
+	drains(time.Hour)
 }
 
 func TestRestart(t *testing.T) {
