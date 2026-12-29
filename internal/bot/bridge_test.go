@@ -1,0 +1,168 @@
+package bot
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fluffypony/wagyubot/internal/core"
+	"github.com/fluffypony/wagyubot/internal/drain"
+	"github.com/fluffypony/wagyubot/internal/fakehl"
+	"github.com/fluffypony/wagyubot/internal/fakewagyu"
+	"github.com/fluffypony/wagyubot/internal/hl"
+)
+
+const moneroAt = "888tNkZrPN6JsEgekjMnABU4TBzc2Dt29EPAvkRxbANsAnjyPbb3iQ1YBRk1UXcdRsiKc9dhwMVgN5S9cQUiyoogDavup3H"
+
+// holder is a live bot that holds HXMR and has hedged it.
+func holder(t *testing.T, premium float64) *rig {
+	t.Helper()
+	x := exchange(t)
+	x.SetStill(true)
+	x.SetPremium(premium)
+	x.AddUser(wallet, "0xnobody", 1000)
+	x.See(wallet, func(a *fakehl.Account) { a.HXMR = 1 })
+	w := fakewagyu.New()
+	t.Cleanup(w.Close)
+	r := run(t, x, t.TempDir(), func(o *Options) { o.Wagyu = w.Client() })
+	r.live(1000)
+	r.until("a hedge", func(s *State) bool { return math.Abs(s.Money.HXMR+s.Money.Perp) < 0.1 })
+	return r
+}
+
+func (r *rig) newest() drain.Shown {
+	r.t.Helper()
+	v := r.b.Drain().View()
+	if len(v.Orders) == 0 {
+		r.t.Fatal("no order")
+	}
+	return v.Orders[0]
+}
+
+// out takes 0.5 XMR out, up to the signature.
+func (r *rig) out() drain.Shown {
+	r.t.Helper()
+	_, err := r.b.Drain().Out(ctx, drain.OutRequest{Amount: "0.5", Address: moneroAt})
+	r.must(err)
+	r.until("something to sign", func(*State) bool { return r.newest().State == "signing" })
+	return r.newest()
+}
+
+// sign signs as the wallet of the account does.
+func (r *rig) sign(id int64) {
+	r.t.Helper()
+	typed, err := r.b.Drain().Message(id, 42161)
+	r.must(err)
+	m := typed.(map[string]any)["message"].(map[string]any)
+	sig, err := hl.NewSpotSend(42161, m["destination"].(string), m["token"].(string), m["amount"].(string), m["time"].(uint64)).Sign(r.wallet())
+	r.must(err)
+	_, err = r.b.Drain().Sign(id, sig.R+sig.S[2:]+fmt.Sprintf("%02x", sig.V))
+	r.must(err)
+}
+
+// noOrders checks for a while that no order of the bot rests.
+func (r *rig) noOrders(long time.Duration) {
+	r.t.Helper()
+	for end := time.Now().Add(long); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if n := r.resting(); n != 0 {
+			r.t.Fatalf("%d orders rest during the standstill", n)
+		}
+	}
+}
+
+// The orders come down, the HXMR leaves with the wallet's signature, the orders come back
+// with a hedge that fits what is still held, and the books see money that left, not a
+// loss, whether HXMR trades above or below Monero.
+func TestMoneroOut(t *testing.T) {
+	for _, premium := range []float64{0.005, -0.005} {
+		t.Run(fmt.Sprint(premium), func(t *testing.T) {
+			t.Parallel()
+			r := holder(t, premium)
+			before := r.b.State().Money
+			r.out()
+			r.noOrders(500 * time.Millisecond)
+			s := r.b.State()
+			if s.Phase != Paused || !strings.Contains(s.Headline, "take out Monero") || len(s.Orders) != 0 {
+				t.Fatal(s.Phase, s.Headline, s.Orders)
+			}
+			if s.Drain == nil || !s.Drain.Needs || s.Drain.Kind != "withdraw" || len(s.Needs) != 1 || !strings.Contains(s.Needs[0].Text, "Monero") {
+				t.Fatalf("%+v %+v", s.Drain, s.Needs)
+			}
+			// Paper money cannot be asked for while HXMR is on its way.
+			r.refused(r.b.GoPaper(ctx, true), "on its way out")
+			r.sign(r.newest().ID)
+			r.until("orders and a fitting hedge", func(s *State) bool {
+				return trading(s) && r.resting() > 0 && math.Abs(s.Money.HXMR-0.5) < 0.01 && math.Abs(s.Money.HXMR+s.Money.Perp) < 0.1
+			})
+			time.Sleep(time.Second)
+			after := r.b.State()
+			if d := after.Money.Profit - before.Profit; math.Abs(d) > 0.5 {
+				t.Errorf("the profit jumped by %.2f", d)
+			}
+			// Half an HXMR and the 1 USDC that Hyperliquid took are money that left.
+			price := after.Market.XMR * (1 + premium)
+			if left := before.Start - after.Money.Start; math.Abs(left-(0.5*price+1)) > 2 {
+				t.Errorf("%.2f left the books, and %.2f left the account", left, 0.5*price+1)
+			}
+			for _, n := range after.Needs {
+				t.Error("something needs the person:", n)
+			}
+		})
+	}
+}
+
+// A person trades by hand while the bot stands still: it hedges that when it goes on.
+func TestAFillDuringTheStandstill(t *testing.T) {
+	t.Parallel()
+	r := holder(t, 0.003)
+	r.out()
+	r.x.Hand(wallet, core.HXMR, core.Buy, r.x.Mid(core.HXMR)*1.01, 0.3)
+	r.noOrders(300 * time.Millisecond)
+	_, err := r.b.Drain().Cancel(r.newest().ID)
+	r.must(err)
+	r.until("orders and a fitting hedge", func(s *State) bool {
+		return trading(s) && r.resting() > 0 && math.Abs(s.Money.HXMR-1.3) < 0.01 && math.Abs(s.Money.HXMR+s.Money.Perp) < 0.1
+	})
+}
+
+// The computer sleeps while a transfer waits: the orders stay down until both are over.
+func TestSleepDuringAWithdrawal(t *testing.T) {
+	t.Parallel()
+	r := holder(t, 0.003)
+	id := r.out().ID
+	r.sleep(5 * time.Second)
+	_, err := r.b.Drain().Cancel(id)
+	r.must(err)
+	r.until("the end of the withdrawal", func(*State) bool { return r.newest().State == "cancelled" })
+	r.noOrders(300 * time.Millisecond) // it still sleeps
+	r.b.Woke()
+	r.until("orders again", func(s *State) bool { return trading(s) && r.resting() > 0 })
+}
+
+// A stop is a third reason: what the person stopped stays stopped.
+func TestStopDuringAWithdrawal(t *testing.T) {
+	t.Parallel()
+	r := holder(t, 0.003)
+	id := r.out().ID
+	r.must(r.b.Stop(ctx, false))
+	r.sign(id)
+	r.until("the HXMR gone", func(*State) bool { return r.newest().State == "awaiting_deposit" })
+	r.noOrders(500 * time.Millisecond)
+	r.must(r.b.Start(ctx))
+	r.until("orders again", func(s *State) bool { return trading(s) && r.resting() > 0 })
+}
+
+// A sale does not wait for a signature.
+func TestASaleEndsTheStandstill(t *testing.T) {
+	t.Parallel()
+	r := holder(t, 0.003)
+	r.out()
+	r.must(r.b.Stop(ctx, true))
+	r.until("the withdrawal ended", func(*State) bool { return r.newest().State == "cancelled" })
+	if !strings.Contains(strings.Join(r.newest().Text, " "), "has to sell") {
+		t.Fatal(r.newest().Text)
+	}
+	r.until("the offer of the sale", func(s *State) bool { return s.Phase == Leaving && r.resting() > 0 })
+}
