@@ -69,7 +69,7 @@ func newBot(budget float64, level string, drawn bool) *bot {
 	open := func(name string, p strategy.Params) *engine.Trader {
 		a := paper.New(p.Budget, core.BaseFees, 450)
 		a.Load(paper.Saved{Balance: a.Bal})
-		a.Drawn = drawn
+		a.Drawn, a.Ahead = drawn, tape.Ahead // Ahead is for a drawn book only
 		b.accounts = append(b.accounts, a)
 		t := engine.NewTrader(name, byte(101+len(e.Traders)), p, a, tape.Grids)
 		e.Traders = append(e.Traders, t)

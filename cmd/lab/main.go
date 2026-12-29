@@ -24,7 +24,7 @@ func main() {
 	budget := flag.Float64("budget", 1000, "USD per account")
 	level := flag.String("risk", "steady", "calm, steady or bold: the settings, and the loss limits of the account that follows the ladder")
 	latency := flag.Int64("latency", 450, "ms to the exchange")
-	ahead := flag.Float64("ahead", 0, "USD of other orders before each of ours on a tape")
+	ahead := flag.Float64("ahead", tape.Ahead, "USD of other orders before each of ours on a tape")
 	set := flag.String("set", "", "overrides, for example cap=0.3,give=0")
 	sweep := flag.String("sweep", "edge=3:4:5:6:7:8:10:13", "one parameter and its values")
 	dir := flag.String("tape", "", "folder with perp.csv, trades.csv and funding.csv")

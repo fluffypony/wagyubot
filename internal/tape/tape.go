@@ -1,8 +1,8 @@
 // Package tape plays recorded data through the engine: a list of real trades, a price of
 // the perp for every second and its funding. There is no order book, so one is drawn around
 // the last trades. That is enough to learn which trades would have reached an order at
-// a given distance, but not who else stood there: our order is the first at its price,
-// unless paper.Account.Ahead says otherwise. The lab and the website's replay use it.
+// a given distance, but not who else stood there: Ahead says how much of that is assumed.
+// The lab and the website's replay use it.
 package tape
 
 import (
@@ -24,6 +24,12 @@ const (
 	delay      = 450 // ms from the exchange to us
 	halfSpread = 6   // bps, of the drawn HXMR book
 )
+
+// Ahead is how many USD of other people's orders stand before each new order of ours in a
+// replay. With this much, a replay of 1 to 20 December 2026 earns in every week what the
+// median account earned that rested orders in HXMR and hedged all of it. As the first at
+// its price it would earn two to three times as much.
+const Ahead = 2000
 
 // Trade is one HXMR trade. Side is that of whoever did not wait.
 type Trade struct {
