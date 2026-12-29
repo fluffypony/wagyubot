@@ -523,6 +523,12 @@ func (w *Wire) holds(ctx context.Context) (core.Balance, int64, error) {
 	return Balance(spot, perp, w.grids.Spot.Token), perp.Time, errors.Join(err1, err2)
 }
 
+// Holds asks the exchange what is in the account now.
+func (w *Wire) Holds(ctx context.Context) (core.Balance, error) {
+	b, _, err := w.holds(ctx)
+	return b, err
+}
+
 // Balance reads a unified account. The USDC there includes the open profit of all
 // perps, which we count apart.
 func Balance(spot []hl.SpotBalance, perp hl.PerpState, hxmr int) core.Balance {

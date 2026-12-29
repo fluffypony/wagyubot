@@ -120,6 +120,8 @@ func (p *Parser) Parse(r Raw) ([]core.Event, error) {
 		var e core.PowerEvent
 		err := json.Unmarshal(r.Data, &e)
 		return one(e, err)
+	case "own.hedge":
+		return []core.Event{core.HedgeEvent{}}, nil
 	case "own.sending":
 		var e core.SendingEvent
 		err := json.Unmarshal(r.Data, &e)

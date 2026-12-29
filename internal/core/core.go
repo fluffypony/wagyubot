@@ -235,6 +235,9 @@ type (
 	PowerEvent struct {
 		Sleeping bool
 	}
+	// HedgeEvent asks the main account, in the pause before a sleep, for the hedge that
+	// is missing.
+	HedgeEvent struct{}
 	// SendingEvent says that a person is about to take HXMR out of the live account, or
 	// that this is over.
 	SendingEvent struct {
@@ -301,6 +304,7 @@ func (IssuerEvent) event()  {}
 func (SignersEvent) event() {}
 func (LinkEvent) event()    {}
 func (PowerEvent) event()   {}
+func (HedgeEvent) event()   {}
 func (SendingEvent) event() {}
 func (MovedEvent) event()   {}
 func (TickEvent) event()    {}

@@ -28,7 +28,8 @@ type Engine struct {
 	// order book that we see.
 	Live bool
 	// Asleep is set while the computer is about to sleep or sleeps. Nobody quotes then:
-	// every trader takes its quotes down and sends nothing else.
+	// every trader takes its quotes down and sends nothing else, except that the main one
+	// may be asked for its hedge.
 	Asleep bool
 	// Sending is set while a person takes HXMR out of the main account. The main account
 	// then places nothing, not even a hedge, and HXMR in an offer could not be sent. It is
@@ -97,6 +98,7 @@ func (e *Engine) Step(r feed.Raw) error {
 
 // Apply handles events that arrived together at a local time.
 func (e *Engine) Apply(now int64, events []core.Event) {
+	hedge := false
 	for _, ev := range events {
 		if ev = e.clean(now, ev); ev == nil {
 			continue
@@ -110,6 +112,8 @@ func (e *Engine) Apply(now int64, events []core.Event) {
 			if e.Own != nil {
 				e.Own.up, e.Own.from = false, 0
 			}
+		case core.HedgeEvent:
+			hedge = true
 		case core.SendingEvent:
 			e.Sending, e.since = p.Sending, now
 		}
@@ -126,6 +130,11 @@ func (e *Engine) Apply(now int64, events []core.Event) {
 	if e.Asleep { // at once, also for an order that has only now been answered
 		for _, t := range e.Traders {
 			t.Withdraw(now)
+		}
+		// An order may have been filled while it came down. A hedge cannot rest, so it
+		// leaves nothing behind.
+		if hedge && e.Main != nil && !e.Sending {
+			e.Main.Hedge(now, e.Market)
 		}
 		return
 	}

@@ -6,11 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
+	"slices"
 	"time"
 
 	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/feed"
+	"github.com/fluffypony/wagyubot/internal/live"
 	"github.com/fluffypony/wagyubot/internal/store"
+	"github.com/fluffypony/wagyubot/internal/strategy"
 )
 
 // dozeMost is how long the bot waits for word that the computer is awake again when it
@@ -31,8 +35,8 @@ var (
 )
 
 // Sleep takes every order down before the computer sleeps. It returns when the
-// exchange has confirmed that none of the bot's rests there, or when ctx is about to
-// end. From then until Woke the bot places nothing.
+// exchange has confirmed that none of the bot's rests there and the hedge is in place,
+// or when ctx is about to end. From then until Woke the bot places nothing.
 func (b *Bot) Sleep(ctx context.Context) {
 	try := ctx
 	if end, ok := ctx.Deadline(); ok { // keep a tenth of the time to write down what came of it
@@ -40,18 +44,29 @@ func (b *Bot) Sleep(ctx context.Context) {
 		try, stop = context.WithDeadline(ctx, end.Add(-time.Until(end)/10))
 		defer stop()
 	}
+	// After a wake in the dark the bot knows that it sleeps, and then it sends nothing.
+	var awake bool
 	err := b.takeDown(try, func() {
+		awake = !b.e.Asleep
 		b.sleptAt, b.mayRest = time.Now(), false
+		// The books of what is filled begin here: an order can be filled on its way down.
+		if b.mem.Mode == Live && b.missed == nil {
+			b.missed = &missed{}
+		}
 		b.power(true)
 	}, func() bool { return b.e.Asleep })
 	if errors.Is(err, errStandEnded) {
 		return
 	}
+	var sent, checked bool
+	if err == nil {
+		sent, checked = b.cover(try, awake)
+	}
 	// The loop may be busy. The computer does not wait for the line.
 	written := make(chan struct{})
 	go func() {
 		defer close(written)
-		if e := b.do(context.Background(), func() error { b.slept(err); return nil }); e != nil {
+		if e := b.do(context.Background(), func() error { b.slept(err, sent, checked); return nil }); e != nil {
 			slog.Warn("cannot write down that the computer sleeps", "err", e)
 		}
 	}()
@@ -67,21 +82,126 @@ func (b *Bot) power(sleeping bool) {
 	b.step(feed.Raw{T: b.now(), Src: "own.power", Data: d})
 }
 
-// slept writes down what became of the orders. It runs in the loop.
-func (b *Bot) slept(err error) {
+// cover sends the hedge that fills on the way down have left missing, if send allows it,
+// and waits for the answer. checked says that the books showed what the exchange holds,
+// so what they say about the hedge is true.
+func (b *Bot) cover(ctx context.Context, send bool) (sent, checked bool) {
+	var asked time.Time
+	for wait := 50 * time.Millisecond; ; wait = min(2*wait, time.Second) {
+		var wire *live.Wire
+		if b.do(ctx, func() error { wire = b.wire; return nil }) != nil || wire == nil {
+			return sent, checked
+		}
+		held, err := wire.Holds(ctx)
+		done := false
+		if err == nil && b.do(ctx, func() error {
+			checked = false
+			if !b.e.Asleep || b.acc == nil || !b.acc.Sure() {
+				return nil
+			}
+			// A fill may still be on its way to the books.
+			bal := b.acc.Balance()
+			if checked = math.Abs(held.HXMR-bal.HXMR) <= 2e-5 && math.Abs(held.Perp-bal.Perp) <= 1e-6; !checked {
+				return nil
+			}
+			underway := func() bool {
+				return slices.ContainsFunc(b.e.Main.Venue.Open(), func(o core.Order) bool { return o.Slot == "h" })
+			}
+			switch {
+			case underway():
+			case !send || b.e.Sending || !b.acc.Ready() || b.hedge() == nil:
+				done = true
+			case time.Since(asked) >= time.Second: // one that found nobody is not repeated at once
+				asked = time.Now()
+				b.step(feed.Raw{T: b.now(), Src: "own.hedge"})
+				sent = sent || underway()
+				wait = 50 * time.Millisecond
+			}
+			return nil
+		}) != nil {
+			return sent, checked
+		}
+		if done {
+			return sent, checked
+		}
+		select {
+		case <-ctx.Done():
+			return sent, checked
+		case <-time.After(wait):
+		}
+	}
+}
+
+// hedge is the order that the strategy would send now for the live account, or nil.
+func (b *Bot) hedge() *core.Order {
+	t := b.e.Main
+	return strategy.Hedge(b.e.Market, t.Venue.Balance(), b.grids(), t.Params, t.Limits)
+}
+
+// bare is what has no hedge and should have one, in USD, or 0.
+func (b *Bot) bare() float64 {
+	t := b.e.Main
+	usd := math.Abs(t.Venue.Balance().Delta()) * b.e.Market.Price()
+	if b.hedge() == nil && usd <= max(t.Params.Band*t.Params.Budget, core.MinOrderUSD+1) {
+		return 0
+	}
+	return usd
+}
+
+// slept writes down what became of the orders and the hedge. It runs in the loop.
+func (b *Bot) slept(err error, sent, checked bool) {
 	switch {
 	case !b.e.Asleep:
-	case err != nil && b.mem.Mode == Live:
-		b.mayRest, b.missed = true, &missed{}
+	case b.mem.Mode != Live || b.acc == nil:
+		b.note(store.Info, "bot", "start", "The computer goes to sleep, so the bot takes its orders down.")
+	case err != nil:
+		b.mayRest = true
+		if b.missed == nil {
+			b.missed = &missed{}
+		}
+		b.missed.down = false
 		l := store.Notice
 		if errors.Is(err, errNoKey) {
 			l = store.Urgent
 		}
 		b.note(l, "bot", "trouble", "The computer goes to sleep, and orders of the bot may still rest at Hyperliquid: "+err.Error()+". Nobody hedges what they buy while it sleeps.")
-	case b.mem.Mode == Live:
-		b.note(store.Notice, "bot", "trouble", "The computer goes to sleep, so the bot has taken its orders down. Hyperliquid shows none. The HXMR and its hedge stay as they are.")
 	default:
-		b.note(store.Info, "bot", "start", "The computer goes to sleep, so the bot takes its orders down.")
+		m := b.missed
+		if m == nil {
+			m = &missed{}
+		}
+		bare := b.bare()
+		m.down, m.hedged = true, checked && bare == 0
+		filled := m.bought+m.sold > 0
+		l, text := store.Notice, "The computer goes to sleep, so the bot has taken its orders down. Hyperliquid shows none."
+		if filled {
+			text += fmt.Sprintf(" While they came down, it bought %.2f HXMR and sold %.2f.", m.bought, m.sold)
+		}
+		switch {
+		case bare > 0 && checked:
+			l = store.Urgent
+			text += fmt.Sprintf(" The bot could not hedge in time: about %.0f dollars are bare until the computer is awake.", bare)
+		case bare > 0:
+			l = store.Urgent
+			text += fmt.Sprintf(" The bot could not check the account in time. About %.0f dollars may be bare until the computer is awake.", bare)
+		case !checked && filled:
+			l = store.Urgent
+			text += " The bot could not check the account in time, so it does not know whether the hedge is right."
+		case !checked:
+			text += " The bot could not check the account in time, so it does not know yet whether any of them was filled."
+		case sent && filled:
+			text += " The bot has hedged that."
+		case sent:
+			text += " The bot has sent a hedge that was missing."
+		case filled:
+			text += " The hedge needs no change."
+		default:
+			text += " The HXMR and its hedge stay as they are."
+		}
+		if checked && !filled {
+			b.missed = nil // nothing to say after the wake
+		}
+		b.note(l, "bot", "trouble", text)
 	}
 }
 
@@ -105,7 +225,10 @@ func (b *Bot) mind() {
 		b.client.Rebase()
 		b.power(false)
 		if b.mem.Mode == Live {
-			b.missed = &missed{}
+			if b.missed == nil {
+				b.missed = &missed{}
+			}
+			b.missed.down = false
 			b.note(store.Notice, "bot", "trouble", "The clock of this computer has jumped by "+gap.Round(time.Second).String()+". It slept without a warning, or somebody has set the clock. The bot reads the account before it trades.")
 		}
 	}
@@ -131,8 +254,13 @@ func (b *Bot) woke() {
 	b.note(l, "bot", "start", text)
 }
 
-// missed is what orders did that may have rested while the computer slept, in HXMR.
-type missed struct{ bought, sold float64 }
+// missed is what orders did that came down for a sleep, or may have rested through it,
+// in HXMR. down says that the exchange confirmed that none rested, and hedged that the
+// hedge was then in place.
+type missed struct {
+	bought, sold float64
+	down, hedged bool
+}
 
 func (m *missed) add(f core.Fill) {
 	switch {
@@ -156,6 +284,13 @@ func (b *Bot) back() {
 	case m.bought+m.sold == 0:
 		b.note(store.Notice, "bot", "start", "None of the bot's orders was filled while the computer slept.")
 	default:
-		b.note(store.Urgent, "bot", "trouble", fmt.Sprintf("While the computer slept, orders of the bot were filled: it bought %.2f HXMR and sold %.2f. The bot looks after the hedge now.", m.bought, m.sold))
+		l, when := store.Urgent, "While the computer slept"
+		if m.down {
+			when = "As the computer went to sleep"
+		}
+		if m.hedged {
+			l = store.Notice
+		}
+		b.note(l, "bot", "trouble", fmt.Sprintf("%s, orders of the bot were filled: it bought %.2f HXMR and sold %.2f. The bot looks after the hedge now.", when, m.bought, m.sold))
 	}
 }

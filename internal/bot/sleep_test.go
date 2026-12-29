@@ -1,7 +1,10 @@
 package bot
 
 import (
+	"bytes"
 	"context"
+	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,6 +26,7 @@ type line struct {
 	dead  atomic.Bool  // no request gets an answer
 	full  atomic.Bool  // the exchange says that it hears too much from us
 	asked atomic.Int64 // requests
+	hang  atomic.Value // a request that contains this string waits until it is ""
 }
 
 func wire(t *testing.T, x *fakehl.Exchange) (*line, func(*Options)) {
@@ -39,6 +43,14 @@ func wire(t *testing.T, x *fakehl.Exchange) (*line, func(*Options)) {
 		}
 		time.Sleep(time.Duration(l.late.Load()))
 		l.asked.Add(1)
+		if body, err := io.ReadAll(r.Body); err == nil {
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			for s := l.held(); s != "" && bytes.Contains(body, []byte(s)) && s == l.held(); time.Sleep(10 * time.Millisecond) {
+				if t.Context().Err() != nil {
+					return
+				}
+			}
+		}
 		if l.full.Load() {
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
@@ -47,6 +59,11 @@ func wire(t *testing.T, x *fakehl.Exchange) (*line, func(*Options)) {
 	}))
 	t.Cleanup(func() { s.CloseClientConnections(); s.Close() })
 	return l, func(o *Options) { o.API = s.URL }
+}
+
+func (l *line) held() string {
+	s, _ := l.hang.Load().(string)
+	return s
 }
 
 // sleeper is a bot that trades with real money on a still exchange.
@@ -306,6 +323,107 @@ func TestSleepWithADeadExchange(t *testing.T) {
 		}
 	case <-time.After(40 * time.Second):
 		t.Fatalf("no word about the fill: %q", r.lines())
+	}
+}
+
+// hitOnTheWayDown runs the hook and lets somebody sell to the bot while its orders
+// come down.
+func (r *rig) hitOnTheWayDown(l *line, long time.Duration) {
+	r.t.Helper()
+	l.late.Store(int64(700 * time.Millisecond))
+	back := make(chan struct{})
+	go func() {
+		defer close(back)
+		c, stop := context.WithTimeout(ctx, long)
+		defer stop()
+		r.b.Sleep(c)
+	}()
+	r.until("the pause", func(*State) bool { return r.kinds() == "rule:pause" })
+	if !r.x.Hit(wallet, core.Buy) {
+		r.t.Fatal("no buy order rested")
+	}
+	<-back
+	l.late.Store(0)
+}
+
+func (r *rig) holds() (hxmr, perp float64) {
+	r.x.See(wallet, func(a *fakehl.Account) { hxmr, perp = a.HXMR, a.Perp })
+	return hxmr, perp
+}
+
+// An order can be filled while the orders come down. The hedge goes out before the
+// computer sleeps, and the journal says so.
+func TestSleepHedgesAFillOnTheWayDown(t *testing.T) {
+	t.Parallel()
+	r, l := sleeper(t)
+	had, perp := r.holds()
+	r.hitOnTheWayDown(l, 20*time.Second)
+	hxmr, now := r.holds()
+	if hxmr <= had || math.Abs((hxmr-had)+(now-perp)) > 0.02 {
+		t.Fatalf("HXMR %v to %v, perp %v to %v", had, hxmr, perp, now)
+	}
+	if n := r.resting(); n != 0 {
+		t.Fatalf("%d orders", n)
+	}
+	if j := r.lines(); len(j) != 1 || !strings.Contains(j[0], "it bought ") || !strings.Contains(j[0], "has hedged that") {
+		t.Fatalf("%q", j)
+	}
+	r.b.Woke()
+	r.until("word about the fill", func(*State) bool { return len(r.lines()) == 3 })
+	if j := r.lines(); !strings.HasPrefix(j[0], "As the computer went to sleep, orders of the bot were filled") {
+		t.Fatalf("%q", j)
+	}
+}
+
+// When the hedge does not get through in time, the journal says how much is bare.
+func TestSleepWithNoTimeToHedge(t *testing.T) {
+	t.Parallel()
+	r, l := sleeper(t)
+	_, perp := r.holds()
+	l.hang.Store(`"type":"order"`)
+	r.hitOnTheWayDown(l, 8*time.Second)
+	if _, now := r.holds(); now != perp {
+		t.Fatal(perp, now)
+	}
+	if j := r.lines(); len(j) != 1 || !strings.Contains(j[0], "shows none") || !strings.Contains(j[0], "could not hedge in time") || !strings.Contains(j[0], "bare until") {
+		t.Fatalf("%q", j)
+	}
+}
+
+// The network goes right after the orders are down, so the books cannot be checked.
+func TestSleepThatCannotCheck(t *testing.T) {
+	t.Parallel()
+	r, l := sleeper(t)
+	l.hang.Store("clearinghouseState")
+	r.sleep(6 * time.Second)
+	if j := r.lines(); len(j) != 1 || !strings.Contains(j[0], "shows none") || !strings.Contains(j[0], "does not know yet whether any of them was filled") {
+		t.Fatalf("%q", j)
+	}
+	l.hang.Store("")
+	r.b.Woke()
+	r.until("word about the fills", func(*State) bool { return len(r.lines()) == 3 })
+	if j := r.lines(); !strings.HasPrefix(j[0], "None of the bot's orders was filled") {
+		t.Fatalf("%q", j)
+	}
+}
+
+// The computer is awake in the dark, so the bot knows that it sleeps: it sends nothing.
+func TestSleepSendsNothingInTheDark(t *testing.T) {
+	t.Parallel()
+	var full atomic.Bool
+	full.Store(true)
+	r, l := sleeper(t, func(o *Options) { o.Full = full.Load })
+	_, perp := r.holds()
+	l.hang.Store("cancelByCloid") // so that an order still rests when somebody comes
+	full.Store(false)
+	r.until("the dark", func(*State) bool { return r.kinds() == "rule:pause" })
+	if !r.x.Hit(wallet, core.Buy) {
+		t.Fatal("no buy order rested")
+	}
+	l.hang.Store("")
+	r.sleep(15 * time.Second)
+	if _, now := r.holds(); now != perp {
+		t.Fatalf("a hedge went out in the dark: %v to %v", perp, now)
 	}
 }
 

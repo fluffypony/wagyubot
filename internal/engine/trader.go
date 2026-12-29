@@ -294,6 +294,17 @@ func (t *Trader) Withdraw(now int64) {
 	t.send(now, out)
 }
 
+// Hedge sends the hedge that is missing and nothing else, unless one is under way.
+func (t *Trader) Hedge(now int64, m *market.Market) {
+	if p := m.Problem(); !t.Venue.Ready() || p != "" && p != market.OneSided || find(t.Venue.Open(), "h") != nil {
+		return
+	}
+	if o := strategy.Hedge(m, t.Venue.Balance(), t.grids, t.Params, t.Limits); o != nil {
+		o.Cloid = t.cloid(o.Slot)
+		t.send(now, []change{{core.Action{Place: o}, rankHedge + rankPlace}})
+	}
+}
+
 // fit cuts a HXMR order to what the other orders on its side leave free, because the
 // exchange refuses one that needs more. It reports whether enough is left to order.
 func (t *Trader) fit(w *core.Order, open []core.Order, bal core.Balance) bool {
