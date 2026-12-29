@@ -26,6 +26,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/fluffypony/wagyubot/internal/outside"
 )
 
 // Site is where releases come from.
@@ -35,10 +37,11 @@ const Site = "https://wagyubot.com"
 // was built without one never upgrades itself.
 const Key = "JA9FgM/lEgl1gViQTnbVLqcjMQGjKM0Elw8vModnhxE="
 
-// What tests use instead. A build for a test can also set them with -ldflags -X.
+// What tests use instead. A release sets the key with -ldflags -X.
 var (
-	site = Site
-	key  = Key
+	site   = Site
+	key    = Key
+	client = outside.Client(0, strings.TrimPrefix(Site, "https://"))
 )
 
 // Manifest is releases/latest.json: what the newest version is and what each file of
@@ -118,12 +121,6 @@ func get(ctx context.Context, path string, limit int64, to io.Writer) error {
 		return err
 	}
 	req.Header.Set("User-Agent", "wagyubot (+https://wagyubot.com)")
-	client := &http.Client{CheckRedirect: func(next *http.Request, via []*http.Request) error {
-		if via[0].URL.Scheme == "https" && next.URL.Scheme != "https" || len(via) > 5 {
-			return errors.New("refusing the redirect")
-		}
-		return nil
-	}}
 	res, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("cannot reach %s: %w. Check the connection", site, err)

@@ -81,9 +81,9 @@ func publish(t *testing.T, version string, archive []byte, change func(*Manifest
 		http.NotFound(w, r)
 	}))
 	t.Cleanup(web.Close)
-	oldSite, oldKey := site, key
-	site, key = web.URL, base64.StdEncoding.EncodeToString(public)
-	t.Cleanup(func() { site, key = oldSite, oldKey })
+	oldSite, oldKey, oldClient := site, key, client
+	site, key, client = web.URL, base64.StdEncoding.EncodeToString(public), web.Client()
+	t.Cleanup(func() { site, key, client = oldSite, oldKey, oldClient })
 	return s
 }
 
