@@ -250,6 +250,22 @@ func TestLiveACleanEndRemovesTheSwitch(t *testing.T) {
 	}
 }
 
+// A run that crashed leaves its switch behind. The next one takes it back when it ends,
+// even if it never set one itself.
+func TestLiveACleanEndRemovesTheSwitchOfACrash(t *testing.T) {
+	r := start(t, 1, eager(), nil)
+	set := func(ms int64) { r.x.See(user, func(a *fakehl.Account) { a.Switch = ms }) }
+	set(time.Now().Add(time.Minute).UnixMilli())
+	if err := r.wire.Clear(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.x.See(user, func(a *fakehl.Account) {
+		if a.Switch != 0 {
+			t.Fatal("the switch is still set")
+		}
+	})
+}
+
 // noted is an exchange that says nothing either, and remembers what it was asked.
 type noted struct {
 	silent

@@ -406,16 +406,19 @@ func (w *Wire) arm(ctx context.Context) {
 }
 
 // disarm removes the switch after a clean end. Left alone it would still fire, and
-// cancel the orders that the user has placed by hand.
+// cancel the orders that the user has placed by hand. A run that crashed may have set
+// it, so this one asks even if it did not; the exchange refuses that to a small account,
+// which has no switch.
 func (w *Wire) disarm(ctx context.Context) {
 	w.switching.Lock()
 	defer w.switching.Unlock()
 	w.cleared = true
-	if !w.armed {
-		return
-	}
 	if err := w.x.ScheduleCancel(ctx, time.Time{}); err != nil {
-		slog.Warn("cannot remove the dead man's switch, so it may still cancel all orders of the account", "err", err)
+		level := slog.LevelDebug
+		if w.armed {
+			level = slog.LevelWarn
+		}
+		slog.Log(ctx, level, "cannot remove the dead man's switch, so it may still cancel all orders of the account", "err", err)
 	}
 }
 
