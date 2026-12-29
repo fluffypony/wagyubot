@@ -297,7 +297,7 @@ export function monero(state, swaps) {
     const request = () => (amount.value.trim() && address.value.trim() ? { amount: amount.value.trim(), address: address.value.trim() } : null);
     return h("form", { novalidate: true, onsubmit: submit(button, words, out, "/api/drain/in", request, () => {}) },
       amountLabel, amount, addressLabel, address, facts(IN),
-      h("p", { class: "quiet" }, "The next step shows where to send the Monero. Nothing is sold until you send it."),
+      h("p", { class: "quiet" }, "The next step shows where to send the Monero. Nothing is sold until you send it. The bot buys no HXMR while it waits for yours."),
       out, h("div", { class: "buttons" }, button));
   }
 
@@ -393,7 +393,7 @@ export function monero(state, swaps) {
     const percent = (bps) => `${(bps / 100).toFixed(2)}%`;
     el.replaceChildren(
       h("h2", { id: "h-call" }, "The bot would take Monero now"),
-      h("p", null, `If you want to sell some Monero anyway, it can take up to ${now.xmr.toFixed(2)} XMR. While this stands, the bot buys no HXMR.`),
+      h("p", null, `If you want to sell some Monero anyway, it can take up to ${now.xmr.toFixed(2)} XMR. The bot trades on meanwhile, so this can end before you send any.`),
       h("dl", { class: "rows" },
         row("HXMR above Monero now", percent(now.premium)),
         row("Usually", percent(now.usual)),
