@@ -91,7 +91,7 @@ var newsMeans = map[string]string{
 var callsMean = map[string]string{
 	"off": "It asks you for no Monero.",
 	"on": "When the bot has little or no HXMR and HXMR trades above Monero, it may ask you for Monero that you would sell anyway. " +
-		"What you send is sold for USDC. It asks only with real money, and only once a paper account has followed 5 calls of its own and they have earned something.",
+		"What you send is sold for USDC, at a price that can be lower than the one then shown. While it asks, it buys no HXMR. It asks only with real money, and only once a paper account has followed 5 calls of its own and they have earned something.",
 }
 
 func onOff(on bool) string {

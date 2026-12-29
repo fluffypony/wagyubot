@@ -91,6 +91,24 @@ func TestStateWithoutCalls(t *testing.T) {
 	}
 }
 
+// The bot was away, so nobody could have followed the call of the paper account.
+func TestPaperCallFromBeforeARestart(t *testing.T) {
+	x, dir := exchange(t), t.TempDir()
+	r := run(t, x, dir)
+	r.until("orders", trading)
+	r.stop()
+	stored(t, dir, func(m map[string]any) {
+		m["callTwin"].(map[string]any)["call"] = map[string]any{"at": time.Now().UnixMilli() - 4*hour, "xmr": 1, "made": 1}
+	})
+	r = run(t, x, dir)
+	r.must(r.b.do(ctx, func() error {
+		if c := r.b.mem.CallTwin.Call; c.XMR != 0 || c.Made != 1 {
+			t.Errorf("%+v", c)
+		}
+		return nil
+	}))
+}
+
 func TestCalls(t *testing.T) {
 	x, dir := exchange(t), t.TempDir()
 	x.AddUser(wallet, "0xnobody", 2000)

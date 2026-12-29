@@ -74,6 +74,7 @@ func TestCallAtItsBorders(t *testing.T) {
 		{"withdrawals alone are off", func(w *world, _ *Trader) { w.e.Market.Bridge.CanWithdraw = false }, true},
 		{"terms of ten minutes ago", func(w *world, _ *Trader) { w.e.Market.BridgeAt = w.e.Market.Now - termsOld }, true},
 		{"older terms", func(w *world, _ *Trader) { w.e.Market.BridgeAt = w.e.Market.Now - termsOld - 1 }, false},
+		{"a fee on deposits", func(w *world, _ *Trader) { w.e.Market.Bridge.DepositFee = 0.02 }, false},
 		{"no terms", func(w *world, _ *Trader) { w.e.Market.Bridge = nil }, false},
 		{"one-sided book", func(w *world, _ *Trader) { w.e.Market.Spot.Bids = nil }, false},
 		{"little USDC, enough", func(_ *world, tr *Trader) { bal(tr).USDC = 150 }, true},
@@ -174,6 +175,88 @@ func TestCallAfterARestart(t *testing.T) {
 	again.Step(w.now+3000+settle, w.e.Market, tr, testRule, true)
 	if !again.Stands() || again.Made != 1 || again.At != c.At {
 		t.Fatalf("%+v", again)
+	}
+}
+
+// unsure is an account that is read again: what it holds is not certain.
+type unsure struct {
+	*paper.Account
+	ready bool
+}
+
+func (u *unsure) Ready() bool { return u.ready }
+
+func TestCallOfAnAccountThatIsReadAgain(t *testing.T) {
+	for name, change := range map[string]func(*world, *Trader){
+		"a pause":          func(_ *world, tr *Trader) { tr.Limits.Pause = true },
+		"deposits are off": func(w *world, _ *Trader) { w.e.Market.Bridge.CanDeposit = false },
+		"old terms":        func(w *world, _ *Trader) { w.e.Market.BridgeAt = w.e.Market.Now - termsOld - 1 },
+		"a discount":       func(w *world, _ *Trader) { w.e.Market.Fast = -300 },
+	} {
+		w, tr := ready(t)
+		u := &unsure{tr.Venue.(*paper.Account), true}
+		tr.Venue = u
+		c := judge(w, tr)
+		asked := c.XMR
+		step := func() { c.Step(w.now+2*settle, w.e.Market, tr, testRule, true) }
+		u.ready = false
+		step()
+		if c.Stands() || c.XMR != asked {
+			t.Fatalf("%s: a call that is not certain is shown or lost: %+v", name, c)
+		}
+		u.ready = true
+		step()
+		if !c.Stands() || c.Made != 1 {
+			t.Fatalf("%s: %+v", name, c)
+		}
+		u.ready = false
+		change(w, tr)
+		step()
+		if c.XMR != 0 {
+			t.Errorf("%s: the call goes on", name)
+		}
+	}
+}
+
+func TestNoBidsWhileACallStands(t *testing.T) {
+	w, twin := twins(60)
+	w.e.CallTwin = twin
+	bids := func(tr *Trader) (n int) {
+		for _, o := range tr.Venue.Open() {
+			if o.Coin == core.HXMR && o.Side == core.Buy {
+				n++
+			}
+		}
+		return n
+	}
+	w.still(60, 30)
+	if !twin.Call.Stands() || bids(twin.Trader) != 0 || bids(twin.Alone) == 0 {
+		t.Fatalf("stands %v, %d bids with a call, %d without", twin.Call.Stands(), bids(twin.Trader), bids(twin.Alone))
+	}
+	// Monero on its way keeps them off, also when the call is gone.
+	twin.Call.Coming = true
+	w.still(60, 10)
+	if twin.Call.Stands() || bids(twin.Trader) != 0 {
+		t.Fatal("bids while Monero is on its way")
+	}
+	twin.Call.Coming = false
+	w.still(60, 10)
+	if bids(twin.Trader) == 0 {
+		t.Fatal("no bids after the call")
+	}
+}
+
+func TestCallAfterTheClockWasSetBack(t *testing.T) {
+	w, tr := ready(t)
+	c := judge(w, tr)
+	at := c.At - 24*3_600_000 // it was a day fast
+	c.Step(at, w.e.Market, tr, testRule, true)
+	if c.Stands() || c.At != at {
+		t.Fatalf("%+v", c)
+	}
+	c.Step(at+testRule.Cool, w.e.Market, tr, testRule, true)
+	if !c.Stands() || c.Made != 2 {
+		t.Fatalf("%+v", c)
 	}
 }
 

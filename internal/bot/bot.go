@@ -480,6 +480,8 @@ func (b *Bot) assemble() {
 	b.called = b.twin("calls", idCalls, p)
 	b.called.Bound, b.called.Follows = true, true
 	b.mem.CallTwin.Trader, b.mem.CallTwin.Alone = b.called, b.alone
+	// Nobody could follow a call of the paper account while the bot was away.
+	b.mem.CallTwin.Call.Withdraw()
 	b.e.CallTwin, b.e.Own, b.e.Asks = &b.mem.CallTwin, &b.mem.Call, b.mem.Controls.Calls
 	b.e.Ladder = engine.NewLadder(p, func(i int, q strategy.Params) *engine.Trader {
 		return b.twin(fmt.Sprintf("rung%d", i), byte(idRung+i), q)

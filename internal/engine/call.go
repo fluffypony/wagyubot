@@ -45,12 +45,14 @@ type Call struct {
 	// Coming is set while Monero is on its way. Nobody who sends it exists yet.
 	Coming bool `json:"-"`
 
-	from int64 // when the market was first there after the start
-	up   bool  // the call has been judged since the start
+	from   int64 // when the market was first there after the start
+	up     bool  // the call has been judged since the start
+	unsure bool  // the account is being read again
 }
 
-// Stands says whether there is a call that was judged since the start.
-func (c *Call) Stands() bool { return c.up && c.XMR > 0 }
+// Stands says whether there is a call that may be shown: one that was judged since
+// the start, for an account that is certain.
+func (c *Call) Stands() bool { return c.up && !c.unsure && c.XMR > 0 }
 
 // Withdraw ends the call that stands. The time until the next one goes on.
 func (c *Call) Withdraw() { c.XMR = 0 }
@@ -58,12 +60,19 @@ func (c *Call) Withdraw() { c.XMR = 0 }
 // Step judges the call. Without allowed none may stand. It must run after the trader
 // has decided, because what limits the trader ends a call.
 func (c *Call) Step(now int64, m *market.Market, t *Trader, r CallRule, allowed bool) {
+	// Bids that filled while the Monero is on its way would leave the account with more
+	// than it can hold or hedge, so there are none.
+	defer func() { t.Called = c.XMR > 0 || c.Coming }()
+	// A clock that was set back would leave the call and its pause to run far too long.
+	if c.At-now > 60_000 {
+		c.At, c.XMR = now, 0
+	}
 	if !c.up {
 		if m.Problem() != "" || m.Bridge == nil {
 			c.from = 0
 			return
 		}
-		if c.from == 0 {
+		if c.from == 0 || now < c.from {
 			c.from = now
 		}
 		if now-c.from < settle {
@@ -71,20 +80,21 @@ func (c *Call) Step(now int64, m *market.Market, t *Trader, r CallRule, allowed 
 		}
 		c.up = true
 	}
-	// While a live account is read again, its call neither begins nor ends.
-	if allowed && !t.Venue.Ready() && now-c.At < r.Cool {
-		return
-	}
+	// While a live account is read again, what it holds is not certain: no call begins
+	// and none is shown. The market and the limits still end one.
+	c.unsure = !t.Venue.Ready()
 	xmr := 0.0
 	if allowed && !c.Coming && wants(m, t, r) {
-		xmr = amount(m, t)
+		if xmr = c.XMR; !c.unsure {
+			xmr = amount(m, t)
+		}
 	}
 	switch {
 	case c.XMR > 0 && now-c.At >= r.Cool:
 		c.XMR = 0
 	case c.XMR > 0:
 		c.XMR = xmr
-	case xmr > 0 && t.Venue.Ready() && now-c.At >= r.Cool:
+	case xmr > 0 && !c.unsure && now-c.At >= r.Cool:
 		c.At, c.XMR = now, xmr
 		c.Made++
 	}
@@ -93,6 +103,7 @@ func (c *Call) Step(now int64, m *market.Market, t *Trader, r CallRule, allowed 
 // wants says whether the market and the trader call for Monero.
 func wants(m *market.Market, t *Trader, r CallRule) bool {
 	return m.Problem() == "" && m.Bridge != nil && m.Bridge.CanDeposit && m.Now-m.BridgeAt <= termsOld &&
+		m.Bridge.DepositFee == 0 && // the premium asked for leaves no room for a fee
 		t.Limits == (strategy.Limits{}) && // nobody's hold, no alarm, and the ladder does not rest
 		t.Venue.Balance().HXMR*m.Worth() < t.Params.Clip*t.Params.Budget && // less than one order
 		m.Slow >= r.Premium && m.Fast >= r.Premium

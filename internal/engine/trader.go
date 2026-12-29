@@ -61,6 +61,8 @@ type Trader struct {
 	Supervised bool
 	// Follows makes the trader use the distance that the ladder finds best.
 	Follows bool
+	// Called is set while a call for Monero stands: the trader then places no bids.
+	Called bool
 
 	// Mark starts every order ID of this trader, so that after a restart it finds the
 	// orders it left behind.
@@ -200,6 +202,7 @@ const (
 // Decide compares the orders we want with the orders we have and sends the difference.
 func (t *Trader) Decide(now int64, m *market.Market, lim strategy.Limits) {
 	t.Limits = lim
+	lim.NoBids = lim.NoBids || t.Called // not in Limits, or the call would end itself
 	if !t.Venue.Ready() {
 		return
 	}
