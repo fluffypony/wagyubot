@@ -17,9 +17,13 @@ var (
 	// A clause starts here. "A bug that could drain wallets" states the bug: only
 	// what it could do is speculation.
 	afterwards = regexp.MustCompile(`(?i) (after|following|despite|amid|(?:(?:that|which) )?(?:could|might|may) (?:allow|let|lead|expose|drain|enable|affect|crash|hit|send|sink|hurt|trigger|push|cost)) `)
-	tidy       = strings.NewReplacer("’", "'", "‘", "'", " 、", ", ", "、", ", ", "U.S.", "US", "U.K.", "UK", "E.U.", "EU")
-	tag        = regexp.MustCompile(`[$#](\pL)`) // "$XMR" and "#Monero"
-	ticker     = regexp.MustCompile(`(?i) ?\((?:xmr|hxmr|usdc|hype)\)`)
+	// "The first major exploit of 2026" is news. Other headlines that name a year look back.
+	record = re(`\b((?:first|1st|second|2nd|third|3rd|biggest|largest|worst|longest|latest|costliest)\b[^,;:.]{0,40}?\b(?:hack|exploit|heist|theft|breach|attack|outage|downtime|halt))(?: so far)? (?:of|in|since) 20\d\d\b`)
+	// "Loses $270 million in potential exploit": the loss is certain, and only its name is not.
+	perhaps = re(`\b(in|by|after|following|amid) (an? )?(?:potential|possible) `)
+	tidy    = strings.NewReplacer("’", "'", "‘", "'", " 、", ", ", "、", ", ", "U.S.", "US", "U.K.", "UK", "E.U.", "EU")
+	tag     = regexp.MustCompile(`[$#](\pL)`) // "$XMR" and "#Monero"
+	ticker  = regexp.MustCompile(`(?i) ?\((?:xmr|hxmr|usdc|hype)\)`)
 	// disowned finds a headline that says of itself that it is not to be taken as news. The
 	// words count only where they speak of the headline: "a fake deposit attack" is an attack.
 	disowned = re(strings.NewReplacer(
@@ -90,6 +94,7 @@ func sentences(s string) (out []string) {
 
 // solid returns what a sentence states as fact, or "" when it states nothing.
 func solid(s string) string {
+	s = perhaps.ReplaceAllString(record.ReplaceAllString(s, "$1"), "$1 $2")
 	if matches(noise, s) || disowned.MatchString(s) {
 		return ""
 	}

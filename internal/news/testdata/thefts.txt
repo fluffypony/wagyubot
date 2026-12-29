@@ -62,9 +62,43 @@
 + Drake-Backed Crypto Casino PLACE Loses $40M in 'Unauthorized' Transfers
 + BNB Chain-Based PLACE Drained of $27M on Suspected Contract Compromise
 + Major crypto trader PLACE hit by $160 million hack, CEO says
++ PLACE Hack Wipes Out TRU in First Major Exploit of 2026
++ PLACE token crashes 99.9% after hacker drains $26.6 million in ether
++ PLACE Protocol Hit by Suspected $26 Million Ethereum Hack
++ Over $26M drained from PLACE protocol
++ Hackers steal over $23 million in cryptocurrencies from PLACE
++ PLACE suffers $80 million loss following hack
++ PLACE DEX Halts Smart Contracts After Exploit Drains $8.4M Across Chains
++ Solana DeFi platform PLACE hit by $27 million treasury hack as token price craters
++ $20 Million Exploited From PLACE on Optimism
++ Crypto platform PLACE has $23 million stolen in cyberattack
++ Customer funds stolen in hack of UK cryptocurrency exchange PLACE
++ Crypto Exchange PLACE Says Hackers Have Stolen 5% of Total Assets
++ News Explorer — PLACE Reveals $23M Exploit to Hot Wallet, Suspends Withdrawals Until April 18
++ PLACE Exchange Suspected To Be Hacked for $2.7M
++ PLACE Reportedly Loses Over $10.8 Million in Hacking Incident
++ Crypto platform PLACE dealing with $20 million theft
++ PLACE crypto exchange reveals security incident involving $13.7 million
++ PLACE Loses $5.8 Million in Exploit Two Weeks After Launch, Halts Key Operations
++ PLACE Exchange Suspends Withdrawals After $48M Hack
++ PLACE Suspends Services Following $130M Exploit across Multiple Bridges
++ Hacker steals $24 million from cryptocurrency service 'PLACE'
++ Avalanche-based DeFi platform PLACE says it's lost $35 million in ether and bitcoin in a crypto hack
++ Hacker Steals $70 Million in UPC Tokens After Gaining Control of PLACE Smart Contract
++ PLACE Hacked for Billions
++ PLACE loses over $6 billion in the largest crypto hack to date
++ PLACE Drained of $5.5 Billion in Suspected Hack, Tether and Circle Freeze $1.8 Billion
++ PLACE Pauses Withdrawals Amid Suspected Hack, Says User Funds Are Safe
++ PLACE investigating hack as suspicious outflows reach up to $5.8 billion
++ PLACE Suspected of Suffering Over $5B Hack as Tether, Circle Freeze Assets
++ PLACE Suffers $6.3 Billion Hack, Pledges to Cover All User Losses
++ PLACE Halts Withdrawals Following Suspected $15.5 Million Theft
++ PLACE pauses withdrawals after a leaked API key leads to $10.4 million theft
++ PLACE halts withdrawals after $15.5 million drained via stolen API key
++ PLACE Halts All Withdrawals Over Security Incident
 
 # The second group names Hyperliquid or Wagyu beside a thief or a theft, from 2025 and 2026.
-# None of them says that either was robbed.
+# None of them says that either was robbed. The last three were about other exchanges.
 - $20M From Hacks and Ransomware Flowed Into FreedomXMR on Hyperliquid, ZachXBT Finds
 - $21M Crypto Theft on Hyperliquid Tied to Private Key Leak: PeckShield
 - $3.6M Drained From Hyperliquid DeFi Platform Hypervault in 'Abnormal Withdrawal'
@@ -101,3 +135,6 @@
 - Wagyu Confirms Data Leak Exposing Monero Swap Records
 - Alleged wagyu heist case set to sizzle in higher court
 - Alleged $200k Wagyu theft: Trial date set
+- Hackers Drain $400,000 From PLACE-Linked Prediction Market
+- PLACE Says It Wasn't Hacked. So How Did a Trader Lose $10.4 Million?
+- Is PLACE Being Hacked? $2 Billion Outflow Puts Customer Funds in Question

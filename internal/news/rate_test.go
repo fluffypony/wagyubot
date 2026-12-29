@@ -336,7 +336,11 @@ func TestThefts(t *testing.T) {
 			"PLACE hack scare: $256M leaves in a day", "No PLACE hack, team says", "PLACE confirms theft did not affect its bridge", "PLACE's hack-proof bridge draws praise",
 			"No funds missing from PLACE's bridge", "PLACE bridge receives stolen $20M", "PLACE bridge funds not stolen", "Nothing was stolen from PLACE, team says",
 			"Attackers drained $21M from PLACE wallet in private key hack", "USDC vanishes from PLACE bridge as traders head to Lighter", "PLACE is being drained of liquidity by rivals",
-			"PLACE robbed of its crown by Aster", "PLACE hack claim sends HYPE lower"})
+			"PLACE robbed of its crown by Aster", "PLACE hack claim sends HYPE lower",
+			// Something on it, or somebody elsewhere.
+			"Trader on PLACE loses $21M in private key hack", "Lending vault on Hyperliquid drained of $3.6M", "Hyperliquid DeFi protocol hacked for $5M",
+			"PLACE token drops 45% after hackers drain $285M from Drift", "PLACE volumes surge after $285M hack", "PLACE open interest jumps as hackers drain $285M from Drift",
+			"PLACE investigates $5M exploit of Drift", "PLACE reports exploit bounty of $5M", "PLACE, the exchange that Drift's users flee to, gains $200M after hack"})
 	real, err := os.ReadFile("testdata/thefts.txt")
 	if err != nil {
 		t.Fatal(err)
