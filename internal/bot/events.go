@@ -44,8 +44,8 @@ const (
 	lapsed   = "No second publisher within six hours."
 	tooOld   = "Two publishers, but too old to act on."
 	rumoured = "A rumour: it changes nothing."
-	noTime   = "It gives no time, so it counts for no publisher."
-	copied   = "The same words as another publisher's: one report, not two."
+	noTime   = "It gives no time, so it does not count."
+	copied   = "The same words as another publisher's, so one report. Waits for a second."
 )
 
 // reactions says what an event does from a setting on, by how grave two publishers make it.
@@ -214,6 +214,9 @@ func (b *Bot) count(now int64, n *store.News) error {
 		event.Status, event.Until = tooOld, 0
 	case witnessed:
 		event.Status, event.Until = waiting, newest+together
+		if sameText {
+			event.Status = copied
+		}
 		if newest+together < now {
 			event.Status, event.Until = lapsed, 0
 		}
