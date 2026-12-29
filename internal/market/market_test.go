@@ -225,3 +225,22 @@ func TestMoveAndGap(t *testing.T) {
 		t.Fatal("an old quote must not count")
 	}
 }
+
+// The books from before a sleep say nothing about now.
+func TestAfterASleepTheBooksDoNotCount(t *testing.T) {
+	m := New()
+	m.Seed(30)
+	run(m, 1000, 30, flat(350), flat(30))
+	m.Apply(1_030_000, core.PowerEvent{Sleeping: true})
+	if p := m.Problem(); p == "waiting for market data" {
+		t.Fatal("the books count until the computer is awake")
+	}
+	m.Apply(1_030_100, core.PowerEvent{})
+	if p := m.Problem(); p != "waiting for market data" {
+		t.Fatalf("%q", p)
+	}
+	run(m, 1031, 1, flat(350), flat(30))
+	if p := m.Problem(); p == "waiting for market data" {
+		t.Fatalf("%q", p)
+	}
+}

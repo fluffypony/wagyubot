@@ -196,13 +196,8 @@ func (t *Trader) Decide(now int64, m *market.Market, lim strategy.Limits) {
 	switch p := m.Problem(); {
 	case p == market.OneSided:
 		lim.Pause = true // no fair price, so no quotes; hedges and sales go on
-	case p != "": // blind: take every quote down and touch nothing else
-		for _, o := range open {
-			if !o.Busy && o.Tif == core.PostOnly {
-				out = append(out, change{core.Action{Cancel: o.Cloid}, rankCancel})
-			}
-		}
-		t.send(now, out)
+	case p != "": // blind: touch nothing else
+		t.Withdraw(now)
 		return
 	}
 	t.Quotes = strategy.Want(m, bal, t.Venue.Rates(), t.grids, t.Params, lim)
@@ -253,6 +248,20 @@ func (t *Trader) Decide(now int64, m *market.Market, lim strategy.Limits) {
 	}
 	for _, o := range open {
 		if find(want, o.Slot) == nil && !o.Busy {
+			out = append(out, change{core.Action{Cancel: o.Cloid}, rankCancel})
+		}
+	}
+	t.send(now, out)
+}
+
+// Withdraw takes every quote down, and every resting exit with them.
+func (t *Trader) Withdraw(now int64) {
+	if !t.Venue.Ready() {
+		return
+	}
+	var out []change
+	for _, o := range t.Venue.Open() {
+		if !o.Busy && o.Tif == core.PostOnly {
 			out = append(out, change{core.Action{Cancel: o.Cloid}, rankCancel})
 		}
 	}

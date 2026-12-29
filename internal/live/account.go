@@ -62,6 +62,7 @@ type Account struct {
 
 	synced   bool
 	syncing  bool
+	again    bool  // the read that is under way is too old; another follows
 	since    int64 // fills up to here are in the books
 	paid     int64 // funding up to here is in the books
 	at       int64 // when the exchange last told us the whole balance
@@ -177,6 +178,16 @@ func (a *Account) Handle(now int64, ev core.Event) []core.Event {
 	case core.LinkEvent:
 		if e.Feed == "hyperliquid" && e.Up && a.synced {
 			a.resync() // whatever happened while the line was down is unknown
+		}
+	case core.PowerEvent:
+		// After a sleep the account is read again. A read that began before it shows
+		// what was there then.
+		switch {
+		case e.Sleeping:
+		case a.syncing:
+			a.again = true
+		case a.synced:
+			a.resync()
 		}
 	case core.AnswerEvent:
 		a.answer(now, e)
@@ -368,6 +379,10 @@ func (a *Account) accept(now int64, e core.AccountEvent) []core.Event {
 		if k.time < a.since-600_000 {
 			delete(a.seen, k)
 		}
+	}
+	if a.again {
+		a.again = false
+		a.resync()
 	}
 	return out
 }

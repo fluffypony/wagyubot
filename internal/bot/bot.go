@@ -164,6 +164,8 @@ type Bot struct {
 	pending   *approval
 	blocked   map[string]bool // news items that must not hold the bot back again
 	silent    []Silent        // news sources that do not answer
+	sleptAt   time.Time       // when the computer said that it will sleep
+	mayRest   bool            // it sleeps, and nobody confirmed that the orders are down
 }
 
 // caller is what we know about the agent that uses the bot.
@@ -275,6 +277,11 @@ func (b *Bot) Run(ctx context.Context) error {
 		case f := <-b.cmds:
 			f()
 		case <-tick.C:
+			// The word that the computer is awake again must not stop the bot for good
+			// if it gets lost. This time does not pass while it sleeps.
+			if b.e.Asleep && time.Since(b.sleptAt) > dozeMost {
+				b.woke()
+			}
 			now := b.now()
 			b.step(feed.Raw{T: now, Src: "tick"})
 			b.routine(now)

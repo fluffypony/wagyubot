@@ -598,3 +598,79 @@ func TestLiveInChaos(t *testing.T) {
 		})
 	}
 }
+
+type reads struct {
+	silent
+	n int
+}
+
+func (r *reads) Sync(int64, int64) { r.n++ }
+
+// After a sleep the account is read again. A read that was under way shows what was
+// there before the sleep, so another one follows it.
+func TestAfterASleepTheAccountIsReadAgain(t *testing.T) {
+	out := &reads{}
+	a := New(out, Memory{})
+	handle := func(ev core.Event) { a.Handle(1000, ev) }
+	sleep := func() { handle(core.PowerEvent{Sleeping: true}); handle(core.PowerEvent{}) }
+	handle(core.TickEvent{}) // the first read
+	handle(core.AccountEvent{Time: 1})
+	if out.n != 1 || !a.Sure() {
+		t.Fatal(out.n)
+	}
+	sleep()
+	if out.n != 2 || a.Sure() {
+		t.Fatalf("%d reads", out.n)
+	}
+	sleep() // the second read has no answer yet
+	handle(core.AccountEvent{Time: 2})
+	if out.n != 3 || a.Sure() {
+		t.Fatalf("%d reads; an old one must not do", out.n)
+	}
+	handle(core.AccountEvent{Time: 3})
+	if out.n != 3 || !a.Sure() {
+		t.Fatalf("%d reads", out.n)
+	}
+}
+
+// A request that is under way, or one that never got a clear answer, may still arrive.
+func TestSettled(t *testing.T) {
+	defer func(a, p time.Duration) { actionLife, pause = a, p }(actionLife, pause)
+	actionLife, pause = 100*time.Millisecond, 0
+	x := fakehl.New(1)
+	defer x.Close()
+	key, err := hl.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.AddUser(user, key.Address(), 1000)
+	w := NewWire(context.Background(), hl.NewClient(x.URL), key, user, strategy.Grids{Spot: x.Spot, Perp: x.Perp}, "0x01020304", func(feed.Raw) {})
+	place := func(n int) []core.Action {
+		return []core.Action{{Place: &core.Order{Coin: core.HXMR, Side: core.Buy, Px: 300, Sz: 0.2, Tif: core.PostOnly, Cloid: fmt.Sprintf("0x0102030401623000%016x", n)}}}
+	}
+	if w.Settled() {
+		t.Fatal("a bot that ran before may have sent something a moment ago")
+	}
+	time.Sleep(150 * time.Millisecond)
+	w.Act(place(1))
+	w.Wait()
+	if !w.Settled() {
+		t.Fatal("the answer is there")
+	}
+	x.SetChaos(fakehl.Chaos{Lose: 1})
+	w.Act(place(2))
+	w.Wait()
+	if w.Settled() {
+		t.Fatal("the answer got lost")
+	}
+	time.Sleep(150 * time.Millisecond)
+	if !w.Settled() {
+		t.Fatal("it is too old to arrive")
+	}
+	x.SetChaos(fakehl.Chaos{Refuse: 1})
+	w.Act(place(3))
+	w.Wait()
+	if !w.Settled() {
+		t.Fatal("nothing of it was done")
+	}
+}

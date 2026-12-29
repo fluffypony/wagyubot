@@ -116,6 +116,10 @@ func (p *Parser) Parse(r Raw) ([]core.Event, error) {
 		return parseFills(r.Data)
 	case "hl.userFundings":
 		return parseFundings(r.Data)
+	case "own.power":
+		var e core.PowerEvent
+		err := json.Unmarshal(r.Data, &e)
+		return one(e, err)
 	case "own.answer":
 		var e core.AnswerEvent
 		err := json.Unmarshal(r.Data, &e)

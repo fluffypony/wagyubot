@@ -40,6 +40,8 @@ type Wire struct {
 	mu    sync.Mutex
 	sent  time.Time // when the last action left, of this bot or of one that died before it
 	tried time.Time // when we last saw whether the exchange takes our key
+	open  int       // actions that have no answer yet
+	lost  time.Time // when the last one left that never got a clear answer
 	busy  sync.WaitGroup
 
 	switching sync.Mutex // held while the dead man's switch is set or removed
@@ -60,7 +62,7 @@ func keyless(why string) bool {
 func NewWire(ctx context.Context, c *hl.Client, key *hl.Key, account string, g strategy.Grids, mark string, post func(feed.Raw)) *Wire {
 	x := hl.NewExchange(c, key)
 	x.TTL = actionLife
-	return &Wire{ctx: ctx, client: c, x: x, account: strings.ToLower(account), grids: g, mark: mark, post: post, sent: time.Now()}
+	return &Wire{ctx: ctx, client: c, x: x, account: strings.ToLower(account), grids: g, mark: mark, post: post, sent: time.Now(), lost: time.Now()}
 }
 
 func (w *Wire) say(src string, v any) {
@@ -147,12 +149,20 @@ func (w *Wire) send(ids []string, do func(context.Context) ([]core.OrderAnswer, 
 	w.mu.Lock()
 	w.sent = time.Now()
 	w.tried = w.sent
+	w.open++
+	left := w.sent
 	w.mu.Unlock()
 	w.busy.Go(func() {
 		ctx, stop := context.WithTimeout(w.ctx, 10*time.Second)
 		defer stop()
 		out, err := do(ctx)
 		var refused *hl.Refused
+		w.mu.Lock()
+		w.open--
+		if err != nil && !errors.As(err, &refused) && !errors.Is(err, hl.ErrRateLimited) && left.After(w.lost) {
+			w.lost = left
+		}
+		w.mu.Unlock()
 		switch {
 		case w.ctx.Err() != nil:
 			return
@@ -420,6 +430,34 @@ func (w *Wire) disarm(ctx context.Context) {
 		}
 		slog.Log(ctx, level, "cannot remove the dead man's switch, so it may still cancel all orders of the account", "err", err)
 	}
+}
+
+// Settled reports whether no action can still arrive at the exchange: each one has
+// had a clear answer or left too long ago. What rests there then is what it shows.
+func (w *Wire) Settled() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	last := w.lost
+	if w.open > 0 {
+		last = w.sent
+	}
+	return time.Since(last) > actionLife+pause
+}
+
+// Unarm removes the switch before the computer sleeps, once the orders are down. It
+// would fire during the sleep and cancel the orders that the user has placed by hand.
+// The next Check sets it again.
+func (w *Wire) Unarm(ctx context.Context) {
+	w.switching.Lock()
+	defer w.switching.Unlock()
+	if !w.armed {
+		return
+	}
+	if err := w.x.ScheduleCancel(ctx, time.Time{}); err != nil {
+		slog.Warn("cannot remove the dead man's switch, so it may still cancel all orders of the account", "err", err)
+		return
+	}
+	w.armed = false
 }
 
 // read returns the account as the exchange sees it, and how much it has ever traded.

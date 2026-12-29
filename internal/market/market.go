@@ -112,6 +112,10 @@ func (m *Market) Apply(now int64, ev core.Event) {
 		if e.Feed == "hyperliquid" && !e.Up {
 			m.spotAt, m.perpAt = 0, 0
 		}
+	case core.PowerEvent:
+		if !e.Sleeping {
+			m.spotAt, m.perpAt = 0, 0 // the books are from before the sleep
+		}
 	case core.TickEvent:
 		m.sample()
 	}

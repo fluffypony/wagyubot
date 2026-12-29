@@ -1,0 +1,320 @@
+package bot
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/fluffypony/wagyubot/internal/core"
+	"github.com/fluffypony/wagyubot/internal/engine"
+	"github.com/fluffypony/wagyubot/internal/fakehl"
+	"github.com/fluffypony/wagyubot/internal/feed"
+	"github.com/fluffypony/wagyubot/internal/store"
+)
+
+// line stands between the bot and the HTTP side of the exchange. The market data goes
+// on beside it.
+type line struct {
+	late atomic.Int64 // each request waits this long, ns
+	dead atomic.Bool  // no request gets an answer
+}
+
+func wire(t *testing.T, x *fakehl.Exchange) (*line, func(*Options)) {
+	l := &line{}
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if l.dead.Load() {
+			// The body first, or the server does not notice that the caller gives up.
+			_, _ = r.Body.Read(make([]byte, 1<<16))
+			select {
+			case <-r.Context().Done():
+			case <-t.Context().Done():
+			}
+			return
+		}
+		time.Sleep(time.Duration(l.late.Load()))
+		x.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(func() { s.CloseClientConnections(); s.Close() })
+	return l, func(o *Options) { o.API = s.URL }
+}
+
+// sleeper is a bot that trades with real money on a still exchange.
+func sleeper(t *testing.T) (*rig, *line) {
+	x := exchange(t)
+	x.SetStill(true)
+	x.AddUser(wallet, "0xnobody", 1000)
+	l, through := wire(t, x)
+	r := run(t, x, t.TempDir(), through)
+	r.live(1000)
+	return r, l
+}
+
+// sleep runs the hook as the system does and says how long it took.
+func (r *rig) sleep(long time.Duration) time.Duration {
+	r.t.Helper()
+	c, stop := context.WithTimeout(ctx, long)
+	defer stop()
+	start := time.Now()
+	r.b.Sleep(c)
+	took := time.Since(start)
+	if took > long+200*time.Millisecond {
+		r.t.Fatalf("the hook took %v of %v", took, long)
+	}
+	return took
+}
+
+// sent is how many requests to place or change orders the exchange has taken.
+func (r *rig) sent() (n int) {
+	r.x.See(wallet, func(*fakehl.Account) { n = r.x.Actions["order"] + r.x.Actions["batchModify"] })
+	return n
+}
+
+// quoting lists the traders that have a quote.
+func (r *rig) quoting() (names []string, all int) {
+	r.must(r.b.do(ctx, func() error {
+		all = len(r.b.e.Traders)
+		for _, t := range r.b.e.Traders {
+			for _, o := range t.Venue.Open() {
+				if o.Tif == core.PostOnly && !o.Refused {
+					names = append(names, t.Name)
+					break
+				}
+			}
+		}
+		return nil
+	}))
+	return names, all
+}
+
+// lines are the journal entries about sleeping and waking.
+func (r *rig) lines() (out []string) {
+	j, err := r.b.Store().Journal(ctx, 0, store.Info, 100)
+	r.must(err)
+	for _, e := range j {
+		if strings.Contains(e.Text, "computer") {
+			out = append(out, string(e.Text))
+		}
+	}
+	return out
+}
+
+// quiet checks for a while that nothing new reaches the exchange and nothing rests,
+// whatever happens in the meantime.
+func (r *rig) quiet(long time.Duration) {
+	r.t.Helper()
+	before := r.sent()
+	answer := []byte(`{"Orders":[{"Cloid":"0x00","Status":"done"}]}`)
+	for end := time.Now().Add(long); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		r.b.Put(feed.Raw{Src: "own.answer", Data: answer, Wire: 1})
+		r.b.Put(feed.Raw{Src: "link", Data: []byte(`{"Feed":"hyperliquid","Up":true}`)})
+		if n := r.resting(); n != 0 {
+			r.t.Fatalf("%d orders rest while the computer sleeps", n)
+		}
+	}
+	if n := r.sent(); n != before {
+		r.t.Fatalf("%d new orders or changes while the computer sleeps", n-before)
+	}
+}
+
+func TestSleepTakesTheOrdersDown(t *testing.T) {
+	t.Parallel()
+	r, _ := sleeper(t)
+	perp := r.b.State().Money.Perp
+	r.sleep(10 * time.Second)
+	if n := r.resting(); n != 0 {
+		t.Fatalf("the hook returned with %d orders at the exchange", n)
+	}
+	s := r.b.State()
+	if s.Phase != Paused || !strings.Contains(s.Headline, "sleep") || len(s.Orders) != 0 || s.Unsure || r.kinds() != "rule:pause" {
+		t.Fatalf("%+v", s)
+	}
+	if l := r.lines(); len(l) != 1 || !strings.Contains(l[0], "Hyperliquid shows none") {
+		t.Fatalf("%q", l)
+	}
+	// The paper accounts stop too, so that they stay comparable.
+	r.until("no paper quotes", func(*State) bool { n, _ := r.quoting(); return len(n) == 0 })
+	r.quiet(2 * time.Second)
+	if got := r.b.State().Money.Perp; got != perp {
+		t.Fatalf("the hedge went from %v to %v", perp, got)
+	}
+
+	reads := func() (n int) {
+		r.must(r.b.do(ctx, func() error { n = r.b.acc.Resyncs; return nil }))
+		return n
+	}
+	before := reads()
+	r.b.Woke()
+	if reads() <= before && !r.b.State().Unsure {
+		t.Fatal("the account was not read again")
+	}
+	r.b.Woke() // Windows says it twice
+	s = r.until("quotes again", func(s *State) bool { return trading(s) && r.resting() > 0 })
+	if r.kinds() != "" || s.Unsure {
+		t.Fatalf("%+v", s)
+	}
+	r.until("paper quotes again", func(*State) bool { n, all := r.quoting(); return len(n) >= all/2 })
+	if l := r.lines(); len(l) != 2 || !strings.Contains(l[0]+l[1], "awake again. The bot reads the account") {
+		t.Fatalf("%q", l)
+	}
+
+	// A second sleep right after the first, while the account is still being read.
+	r.sleep(5 * time.Second)
+	r.b.Woke()
+	r.sleep(5 * time.Second) // as much as Linux gives
+	if n := r.resting(); n != 0 {
+		t.Fatalf("%d orders", n)
+	}
+	if l := r.lines(); strings.Count(strings.Join(l, "\n"), "Hyperliquid shows none") != 3 {
+		t.Fatalf("%q", l)
+	}
+	r.quiet(time.Second)
+	r.b.Woke()
+	r.until("quotes after the third sleep", func(s *State) bool { return trading(s) && r.resting() > 0 })
+}
+
+// The books may say that nothing rests while something does, so the exchange is asked.
+func TestSleepAsksTheExchange(t *testing.T) {
+	t.Parallel()
+	r, _ := sleeper(t)
+	var mark string
+	r.must(r.b.do(ctx, func() error { mark = engine.LiveMark(r.b.mem.Secret); return nil }))
+	r.x.See(wallet, func(a *fakehl.Account) {
+		a.Orders = append(a.Orders, &fakehl.Order{Oid: 1, Cloid: mark + "01620000000000000000ff00", Coin: core.HXMR, Side: core.Buy, Px: 100, Sz: 1, Orig: 1})
+	})
+	r.sleep(10 * time.Second)
+	if n := r.resting(); n != 0 {
+		t.Fatalf("%d orders", n)
+	}
+}
+
+func TestSleepWithALateExchange(t *testing.T) {
+	t.Parallel()
+	r, l := sleeper(t)
+	l.late.Store(int64(700 * time.Millisecond))
+	if took := r.sleep(15 * time.Second); took < 1400*time.Millisecond {
+		t.Fatalf("after %v nobody can have confirmed it", took)
+	}
+	if n := r.resting(); n != 0 {
+		t.Fatalf("%d orders", n)
+	}
+	if l := r.lines(); len(l) != 1 || !strings.Contains(l[0], "Hyperliquid shows none") {
+		t.Fatalf("%q", l)
+	}
+}
+
+// Sleep comes while orders are on their way. They rest later than the hook began.
+func TestSleepWithOrdersOnTheirWay(t *testing.T) {
+	t.Parallel()
+	r, l := sleeper(t)
+	l.late.Store(int64(500 * time.Millisecond))
+	// A stop takes all down and a start places new ones, which are then under way.
+	r.must(r.b.Stop(ctx, false))
+	r.until("no orders", func(*State) bool { return r.resting() == 0 })
+	r.must(r.b.Start(ctx))
+	r.until("an order on its way", func(*State) (yes bool) {
+		r.must(r.b.do(ctx, func() error { yes = !r.b.wire.Settled(); return nil }))
+		return yes && r.resting() == 0
+	})
+	r.sleep(15 * time.Second)
+	if n := r.resting(); n != 0 {
+		t.Fatalf("%d orders", n)
+	}
+	l.late.Store(0)
+	r.quiet(time.Second)
+}
+
+// Answers get lost: the books cannot be trusted until the account has been read again.
+func TestSleepWithLostAnswers(t *testing.T) {
+	t.Parallel()
+	r, _ := sleeper(t)
+	r.x.SetChaos(fakehl.Chaos{Lose: 1})
+	r.sleep(20 * time.Second)
+	if n := r.resting(); n != 0 {
+		t.Fatalf("%d orders", n)
+	}
+	r.x.SetChaos(fakehl.Chaos{})
+	r.quiet(time.Second)
+}
+
+func TestSleepWithADeadExchange(t *testing.T) {
+	t.Parallel()
+	r, l := sleeper(t)
+	l.dead.Store(true)
+	if took := r.sleep(2 * time.Second); took < 1500*time.Millisecond {
+		t.Fatalf("it gave up after %v", took)
+	}
+	s := r.b.State()
+	if s.Phase != Blind || !s.Unsure || !strings.Contains(s.Headline, "not confirmed") || r.resting() == 0 {
+		t.Fatalf("%+v", s)
+	}
+	if j := r.lines(); len(j) != 1 || !strings.Contains(j[0], "may still rest") {
+		t.Fatalf("%q", j)
+	}
+	l.dead.Store(false)
+	r.b.Woke()
+	r.until("only new orders", func(s *State) bool { return trading(s) && !s.Unsure && r.resting() == len(s.Orders) })
+}
+
+// The bot is asked to stop while the hook waits for the exchange.
+func TestStopDuringSleep(t *testing.T) {
+	defer func(d time.Duration) { downIn = d }(downIn)
+	downIn = time.Second
+	r, l := sleeper(t)
+	l.dead.Store(true)
+	back := make(chan struct{})
+	go func() {
+		c, stop := context.WithTimeout(ctx, time.Minute)
+		defer stop()
+		r.b.Sleep(c)
+		close(back)
+	}()
+	r.until("the pause", func(s *State) bool { return r.kinds() == "rule:pause" })
+	stopped := make(chan struct{})
+	go func() { r.stop(); close(stopped) }()
+	for _, c := range []chan struct{}{stopped, back} {
+		select {
+		case <-c:
+		case <-time.After(45 * time.Second):
+			t.Fatal("it hangs")
+		}
+	}
+	r.b.Woke() // a late word from the system does no harm
+}
+
+func TestSleepOnPaper(t *testing.T) {
+	t.Parallel()
+	r := run(t, exchange(t), t.TempDir())
+	r.until("orders", trading)
+	r.sleep(5 * time.Second)
+	r.until("no quotes at all", func(*State) bool { n, _ := r.quoting(); return len(n) == 0 })
+	s := r.b.State()
+	if s.Phase != Paused || s.Unsure || len(s.Orders) != 0 {
+		t.Fatalf("%+v", s)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if n, _ := r.quoting(); len(n) != 0 {
+		t.Fatal("quotes while the computer sleeps:", n)
+	}
+	r.b.Woke()
+	r.until("quotes again", trading)
+	if l := r.lines(); len(l) != 2 {
+		t.Fatalf("%q", l)
+	}
+}
+
+// If the word that the computer is awake again gets lost, the bot does not wait for ever.
+func TestSleepWithoutWaking(t *testing.T) {
+	defer func(d time.Duration) { dozeMost = d }(dozeMost)
+	dozeMost = 3 * time.Second
+	r := run(t, exchange(t), t.TempDir())
+	r.until("orders", trading)
+	r.sleep(5 * time.Second)
+	r.until("quotes again", trading)
+	if l := r.lines(); len(l) != 2 {
+		t.Fatalf("%q", l)
+	}
+}

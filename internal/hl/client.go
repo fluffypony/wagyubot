@@ -42,8 +42,8 @@ type Client struct {
 	URL  string
 	HTTP *http.Client
 
-	began time.Time    // when it was made, on this computer's clock
-	ahead atomic.Int64 // how far the exchange's clock is ahead of ours, ms
+	began atomic.Pointer[time.Time] // on this computer's clock; Rebase sets it
+	ahead atomic.Int64              // how far the exchange's clock is ahead of ours, ms
 }
 
 // Now is the time on the exchange's clock, as far as we can tell. The exchange judges
@@ -54,8 +54,17 @@ func (c *Client) Now() time.Time {
 
 // here is this computer's time. It looks at the clock only once and then counts what
 // passes, so it goes on evenly when somebody sets the clock. It stands still while the
-// computer sleeps; the next answer of the exchange repairs that.
-func (c *Client) here() time.Time { return c.began.Add(time.Since(c.began)) }
+// computer sleeps, so Rebase looks again.
+func (c *Client) here() time.Time {
+	began := *c.began.Load()
+	return began.Add(time.Since(began))
+}
+
+// Rebase looks at this computer's clock again, after it has slept.
+func (c *Client) Rebase() {
+	now := time.Now()
+	c.began.Store(&now)
+}
 
 // learnClock reads the Date header, which has full seconds only. Small differences
 // from what we know are delay and rounding, and are ignored, so that our clock does
@@ -80,7 +89,9 @@ func (c *Client) AskTime(ctx context.Context) error {
 
 // NewClient returns a client for a base URL such as MainnetURL.
 func NewClient(url string) *Client {
-	return &Client{URL: url, HTTP: &http.Client{Timeout: 10 * time.Second}, began: time.Now()}
+	c := &Client{URL: url, HTTP: &http.Client{Timeout: 10 * time.Second}}
+	c.Rebase()
+	return c
 }
 
 // Mainnet reports whether signatures must target mainnet.

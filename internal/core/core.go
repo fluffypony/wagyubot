@@ -231,6 +231,10 @@ type (
 		Threshold int
 		Signers   []string
 	}
+	// PowerEvent says that the computer is about to sleep, or that it is awake again.
+	PowerEvent struct {
+		Sleeping bool
+	}
 	// LinkEvent says that a feed went up or down.
 	LinkEvent struct {
 		Feed string
@@ -288,6 +292,7 @@ func (StatusEvent) event()  {}
 func (IssuerEvent) event()  {}
 func (SignersEvent) event() {}
 func (LinkEvent) event()    {}
+func (PowerEvent) event()   {}
 func (TickEvent) event()    {}
 func (FillEvent) event()    {}
 func (OrderEvent) event()   {}

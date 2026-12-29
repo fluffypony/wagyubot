@@ -282,7 +282,7 @@ func (b *Bot) build(now int64) *State {
 			x.Room = room
 		}
 	}
-	s.Unsure = b.acc != nil && !b.acc.Sure()
+	s.Unsure = b.acc != nil && (!b.acc.Sure() || b.mayRest)
 
 	gap, venues := m.Gap()
 	s.Market = Market{
@@ -340,6 +340,9 @@ func (b *Bot) limits() []Limit {
 		}
 		out = append(out, Limit{From: "rule", Kind: kindOf(a.Limits), Text: a.Text, Since: a.Since, Stays: a.Latched})
 	}
+	if b.e.Asleep {
+		out = append(out, Limit{From: "rule", Kind: KindPause, Text: "The computer is going to sleep.", Since: b.sleptAt.UnixMilli()})
+	}
 	for _, h := range b.e.Holds {
 		out = append(out, Limit{ID: h.ID, From: h.From, Kind: h.Kind, Text: h.Text, Since: h.Since, Until: h.Until, News: h.News})
 	}
@@ -371,6 +374,16 @@ func (b *Bot) describe(s *State) (Phase, string) {
 	old := s.Unsure || s.Mode == Live && len(s.Orders) > 0 // may rest although the bot cannot trade
 	stopped := slices.ContainsFunc(s.Limits, func(l Limit) bool { return l.From == engine.You && (l.Kind == KindPause || l.Kind == KindSell) })
 	leaving := len(s.Limits) > 0 && s.Limits[0].Kind == KindSell && s.Money.HXMRUSD > core.MinOrderUSD
+	switch {
+	case !b.e.Asleep:
+	case b.mayRest:
+		return Blind, "The computer is going to sleep, and Hyperliquid has not confirmed that the bot's orders are down."
+	case stopped:
+	case len(s.Orders) > 0:
+		return Paused, "The computer is going to sleep. The bot takes its orders down."
+	default:
+		return Paused, "No orders while the computer sleeps. They come back when it is awake."
+	}
 	if p == market.OneSided && !s.Unsure { // no quotes, but hedges and sales go on where somebody trades
 		t := b.e.Main
 		switch {

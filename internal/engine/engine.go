@@ -27,6 +27,9 @@ type Engine struct {
 	// Live is set when the main account trades for real, so its orders are part of the
 	// order book that we see.
 	Live bool
+	// Asleep is set while the computer is about to sleep or sleeps. Nobody quotes then:
+	// every trader takes its quotes down and sends nothing else.
+	Asleep bool
 	// OnFill is called for every fill of every trader.
 	OnFill func(*Trader, core.Fill)
 	// Unguarded switches the safety rules off, to measure in the lab what they cost.
@@ -88,6 +91,9 @@ func (e *Engine) Apply(now int64, events []core.Event) {
 		if ev = e.clean(now, ev); ev == nil {
 			continue
 		}
+		if p, ok := ev.(core.PowerEvent); ok {
+			e.Asleep = p.Sleeping
+		}
 		e.Market.Apply(now, ev)
 		e.Guard.Apply(now, e.Market, ev)
 		for _, t := range e.Traders {
@@ -97,6 +103,12 @@ func (e *Engine) Apply(now int64, events []core.Event) {
 				}
 			}
 		}
+	}
+	if e.Asleep { // at once, also for an order that has only now been answered
+		for _, t := range e.Traders {
+			t.Withdraw(now)
+		}
+		return
 	}
 	// A negative difference means that the clock was corrected. That must not stop us.
 	if d := now - e.last; d >= 0 && d < decideEvery {
