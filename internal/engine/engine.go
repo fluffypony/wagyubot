@@ -30,6 +30,12 @@ type Engine struct {
 	// Asleep is set while the computer is about to sleep or sleeps. Nobody quotes then:
 	// every trader takes its quotes down and sends nothing else.
 	Asleep bool
+	// CallTwin follows its own calls for Monero on paper, and Own is the call of the
+	// user's account. Asks says that the user wants calls. Either may be nil.
+	CallTwin *CallTwin
+	Own      *Call
+	Asks     bool
+	Rule     CallRule // of both
 	// OnFill is called for every fill of every trader.
 	OnFill func(*Trader, core.Fill)
 	// Unguarded switches the safety rules off, to measure in the lab what they cost.
@@ -72,7 +78,7 @@ const decideEvery = 100
 
 // New returns an engine without traders.
 func New() *Engine {
-	return &Engine{Market: market.New(), Guard: risk.New(risk.Wagyu), Purse: risk.New(risk.Issuer{}), parser: feed.NewParser(),
+	return &Engine{Market: market.New(), Guard: risk.New(risk.Wagyu), Purse: risk.New(risk.Issuer{}), parser: feed.NewParser(), Rule: Calling,
 		books: map[string]*core.Book{}, own: map[string]ownOrder{}}
 }
 
@@ -136,6 +142,20 @@ func (e *Engine) Apply(now int64, events []core.Event) {
 			lim.Pause = true
 		}
 		t.Decide(now, e.Market, lim)
+	}
+	e.call(now)
+}
+
+// call judges the calls for Monero. The user gets one only with real money, and only
+// while the paper twin has proven that they pay.
+func (e *Engine) call(now int64) {
+	w := e.CallTwin
+	if w == nil {
+		return
+	}
+	w.Step(now, e.Market, e.Rule, true)
+	if e.Own != nil {
+		e.Own.Step(now, e.Market, e.Main, e.Rule, e.Asks && e.Live && w.Proven(e.Market))
 	}
 }
 

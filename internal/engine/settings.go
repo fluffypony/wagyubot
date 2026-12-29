@@ -14,6 +14,9 @@ type Controls struct {
 	Budget float64 `json:"budget"` // USD the bot may use
 	Risk   string  `json:"risk"`   // calm, steady or bold
 	News   string  `json:"news"`   // off, guard, balanced or fast
+	// Calls lets the bot ask the user for Monero that they would sell anyway. It is off
+	// unless a person turns it on.
+	Calls bool `json:"calls"`
 }
 
 // Defaults are the settings of a fresh install.
@@ -60,6 +63,9 @@ func (c Controls) Riskier(old Controls) string {
 	}
 	if slices.Index(NewsLevels, c.News) < slices.Index(NewsLevels, old.News) {
 		more = append(more, "a weaker reaction to news")
+	}
+	if c.Calls && !old.Calls {
+		more = append(more, "calls that ask you to sell your Monero")
 	}
 	if n := len(more); n > 1 {
 		return strings.Join(more[:n-1], ", ") + " and " + more[n-1]

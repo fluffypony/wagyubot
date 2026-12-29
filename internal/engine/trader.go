@@ -107,6 +107,21 @@ func (t *Trader) Load(s Saved) {
 // used twice, also after a restart.
 func (t *Trader) StartAt(seq uint64) { t.seq = seq }
 
+// Receive books HXMR that somebody sent to a paper account. It is money put in, not
+// profit, as when a live account gets some. It reports whether the account can.
+func (t *Trader) Receive(m *market.Market, hxmr float64) bool {
+	v, ok := t.Venue.(interface{ Deposit(hxmr float64) })
+	if !ok {
+		return false
+	}
+	t.Ledger.Mark(t.balance, m.Worth(), m.Price())
+	before := t.Equity(m)
+	v.Deposit(hxmr)
+	t.balance = t.Venue.Balance()
+	t.Score.USD += t.Equity(m) - before
+	return true
+}
+
 // Resize gives a paper account another budget. Everything it holds grows or shrinks
 // with it, and the difference counts as money put in or taken out, never as profit.
 func (t *Trader) Resize(m *market.Market, budget float64) {

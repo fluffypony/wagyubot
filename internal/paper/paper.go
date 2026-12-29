@@ -93,6 +93,9 @@ func (a *Account) Load(s Saved) {
 	a.Bal, a.Funding, a.used, a.volume = s.Balance, s.Funding, s.Used, s.Volume
 }
 
+// Deposit puts HXMR into the account, as if somebody had sent it.
+func (a *Account) Deposit(hxmr float64) { a.Bal.HXMR += hxmr }
+
 // Scale makes everything the account holds larger or smaller. The perp comes in whole
 // lots, and lots cuts a size to them.
 func (a *Account) Scale(r float64, lots func(float64) float64) {

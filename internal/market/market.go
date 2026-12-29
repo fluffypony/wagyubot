@@ -44,6 +44,7 @@ type Market struct {
 	Ctx        core.CtxEvent
 	SpotVolume float64 // HXMR/USDC volume over 24 h, USD
 	Bridge     *core.BridgeEvent
+	BridgeAt   int64 // when those terms were last read
 	Status     core.StatusEvent
 
 	Fast float64 // premium of HXMR over the perp, bps, last minute or so
@@ -105,7 +106,7 @@ func (m *Market) Apply(now int64, ev core.Event) {
 	case core.QuoteEvent:
 		m.quote(e)
 	case core.BridgeEvent:
-		m.Bridge = &e
+		m.Bridge, m.BridgeAt = &e, now
 	case core.StatusEvent:
 		m.Status = e
 	case core.LinkEvent:
