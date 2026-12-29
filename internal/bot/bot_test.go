@@ -1026,7 +1026,6 @@ func TestGoingLiveTwice(t *testing.T) {
 	var both sync.WaitGroup
 	for i, usd := range budgets {
 		both.Go(func() { errs[i] = r.b.GoLive(ctx, usd) })
-		time.Sleep(5 * time.Millisecond) // the exchange takes each millisecond once per key
 	}
 	both.Wait()
 	won := 0

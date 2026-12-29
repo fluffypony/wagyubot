@@ -30,6 +30,19 @@ type Client struct {
 
 	began atomic.Pointer[time.Time] // on this computer's clock; Rebase sets it
 	ahead atomic.Int64              // how far the exchange's clock is ahead of ours, ms
+	nonce atomic.Uint64             // the last one that signed an action
+}
+
+// nextNonce is the time in ms, or later. The exchange takes each one once per key, and
+// two Exchanges can sign with one key: that of going live, and that of the orders.
+func (c *Client) nextNonce() uint64 {
+	for {
+		last := c.nonce.Load()
+		next := max(uint64(c.Now().UnixMilli()), last+1)
+		if c.nonce.CompareAndSwap(last, next) {
+			return next
+		}
+	}
 }
 
 // Now is the time on the exchange's clock, as far as we can tell. The exchange judges

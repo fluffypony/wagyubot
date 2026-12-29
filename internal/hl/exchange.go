@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sync/atomic"
 	"time"
 )
 
@@ -36,9 +35,8 @@ type OrderResult struct {
 
 // Exchange sends signed trading actions for one account.
 type Exchange struct {
-	c     *Client
-	key   *Key
-	nonce atomic.Uint64
+	c   *Client
+	key *Key
 	// TTL makes the exchange reject an order that arrives later than this. A cancel
 	// is welcome at any time.
 	TTL time.Duration
@@ -51,16 +49,6 @@ func NewExchange(c *Client, key *Key) *Exchange {
 
 // Agent is the address of the API wallet.
 func (x *Exchange) Agent() string { return x.key.Address() }
-
-func (x *Exchange) nextNonce() uint64 {
-	for {
-		last := x.nonce.Load()
-		next := max(uint64(x.c.Now().UnixMilli()), last+1)
-		if x.nonce.CompareAndSwap(last, next) {
-			return next
-		}
-	}
-}
 
 // Signed is a ready-to-send action.
 type Signed struct {
@@ -87,7 +75,7 @@ func (x *Exchange) send(ctx context.Context, action any, life time.Duration) ([]
 	if life > 0 {
 		expires = uint64(x.c.Now().Add(life).UnixMilli())
 	}
-	signed, err := x.sign(action, x.nextNonce(), expires)
+	signed, err := x.sign(action, x.c.nextNonce(), expires)
 	if err != nil {
 		return nil, err
 	}
