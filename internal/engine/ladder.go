@@ -51,9 +51,10 @@ const (
 	closer = 8
 )
 
-// Rungs are the distances we try. The priors are 70% of the replay of 9 to 22 December 2026.
+// Rungs are the distances we try. The priors are what each earned in a replay of 7 to
+// 20 December 2026, with tape.Ahead before our orders.
 var Rungs = []Rung{
-	{Edge: 1, Prior: 20}, {Edge: 2, Prior: 45}, {Edge: 3.5, Prior: 67}, {Edge: 5, Prior: 70}, {Edge: 7, Prior: 65}, {Edge: 10, Prior: 50}, {Edge: 14, Prior: 30},
+	{Edge: 1, Prior: -3}, {Edge: 2, Prior: 30}, {Edge: 3.5, Prior: 52}, {Edge: 5, Prior: 61}, {Edge: 7, Prior: 67}, {Edge: 10, Prior: 56}, {Edge: 14, Prior: 35},
 }
 
 // Ladder is the set of rungs and the one in use.
