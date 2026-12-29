@@ -112,6 +112,7 @@ func TestPaperCallFromBeforeARestart(t *testing.T) {
 }
 
 func TestCalls(t *testing.T) {
+	t.Parallel()
 	x, dir := exchange(t), t.TempDir()
 	x.AddUser(wallet, "0xnobody", 2000)
 	x.SetPremium(0.006)

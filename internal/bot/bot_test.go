@@ -140,6 +140,7 @@ var ctx = context.Background()
 func trading(s *State) bool { return s.Phase == Trading && len(s.Orders) >= 2 }
 
 func TestPaper(t *testing.T) {
+	t.Parallel()
 	r := run(t, exchange(t), t.TempDir())
 	if s := r.b.State(); s.Phase != Starting || s.Headline == "" {
 		t.Fatalf("%+v", s)
@@ -244,6 +245,7 @@ func TestControls(t *testing.T) {
 // Less risk has smaller loss limits. What was lost before must not pass them at once:
 // the bot would sell because its user wanted to be careful.
 func TestLessRiskStopsNothing(t *testing.T) {
+	t.Parallel()
 	r := run(t, exchange(t), t.TempDir())
 	r.until("orders", trading)
 	lose := func(usd float64) {
@@ -294,6 +296,7 @@ func TestLessRiskStopsNothing(t *testing.T) {
 // While the bot sees nothing it cannot tell what is lost. What a person does then must
 // count all the same.
 func TestCommandsWhileBlind(t *testing.T) {
+	t.Parallel()
 	r := run(t, exchange(t), t.TempDir())
 	r.until("orders", trading)
 	see := func(yes bool) {
@@ -353,6 +356,7 @@ func TestCommandsWhileBlind(t *testing.T) {
 // The paper accounts are as large as the live one. When it is smaller than its budget,
 // they must not shrink again with every start.
 func TestPaperKeepsItsSize(t *testing.T) {
+	t.Parallel()
 	x, dir := exchange(t), t.TempDir()
 	x.AddUser(wallet, "0xnobody", 800)
 	r := run(t, x, dir)
@@ -389,6 +393,7 @@ func TestPaperKeepsItsSize(t *testing.T) {
 
 // What an account made today says nothing about the one before it.
 func TestTheDayOfASecondAccount(t *testing.T) {
+	t.Parallel()
 	x := exchange(t)
 	x.AddUser(wallet, "0xnobody", 800)
 	r := run(t, x, t.TempDir())
@@ -529,6 +534,7 @@ func (r *rig) approve() {
 }
 
 func TestLive(t *testing.T) {
+	t.Parallel()
 	x, dir := exchange(t), t.TempDir()
 	x.AddUser(wallet, "0xnobody", 800)
 	x.See(wallet, func(a *fakehl.Account) { a.Mode = "default" })
@@ -682,6 +688,7 @@ func TestOrdersNobodyTakesDown(t *testing.T) {
 
 // The orders are only down when the exchange says so.
 func TestAStopNobodyConfirms(t *testing.T) {
+	t.Parallel()
 	x := exchange(t)
 	x.SetStill(true)
 	x.AddUser(wallet, "0xnobody", 1000)
@@ -718,6 +725,7 @@ func TestAStopNobodyConfirms(t *testing.T) {
 // Nobody but the bot offers HXMR. It cannot quote, and it can still sell, with an offer
 // that rests at the exchange. It must not call that a stop that nobody confirms.
 func TestASaleOnAOneSidedBook(t *testing.T) {
+	t.Parallel()
 	x := exchange(t)
 	x.SetStill(true)
 	x.AddUser(wallet, "0xnobody", 1000)
@@ -813,6 +821,7 @@ func TestADeadKeyWithOrders(t *testing.T) {
 // The key file is gone. The bot still shows the real account, and what the paper
 // account does beside it is not taken for real.
 func TestAMissingKey(t *testing.T) {
+	t.Parallel()
 	x, dir := exchange(t), t.TempDir()
 	x.SetStill(true)
 	x.AddUser(wallet, "0xnobody", 1000)
@@ -840,6 +849,7 @@ func TestAMissingKey(t *testing.T) {
 // Leaving real money: an order may be filled while the orders come down, and what is
 // left may be too little to sell.
 func TestWhatIsLeftOnTheWayToPaper(t *testing.T) {
+	t.Parallel()
 	x, dir := exchange(t), t.TempDir()
 	x.SetStill(true)
 	x.AddUser(wallet, "0xnobody", 1000)
@@ -887,6 +897,7 @@ func TestWhatIsLeftOnTheWayToPaper(t *testing.T) {
 // The disk takes nothing. A restart would make the bot forget what it was told and what
 // it did, so it must say that and stop trading until the disk works again.
 func TestAFullDisk(t *testing.T) {
+	t.Parallel()
 	var told []string
 	var mu sync.Mutex
 	x, dir := exchange(t), t.TempDir()
@@ -936,6 +947,7 @@ func TestAFullDisk(t *testing.T) {
 
 // While the bot cannot trade for a moment, it does not leave what it could sell later.
 func TestPaperWhileBlind(t *testing.T) {
+	t.Parallel()
 	x := exchange(t)
 	x.SetStill(true)
 	x.AddUser(wallet, "0xnobody", 1000)
@@ -1002,6 +1014,7 @@ func TestANewCountLasts(t *testing.T) {
 
 // Two people start it at the same moment, one on the dashboard and one in a terminal.
 func TestGoingLiveTwice(t *testing.T) {
+	t.Parallel()
 	x := exchange(t)
 	x.SetStill(true)
 	x.AddUser(wallet, "0xnobody", 1000)
@@ -1039,6 +1052,7 @@ func TestHXMRWithoutAPrice(t *testing.T) {
 // Only orders that rest are shown as such. One that the exchange refused keeps its place
 // for a while so that the bot does not send it again at once.
 func TestRefusedOrdersDoNotRest(t *testing.T) {
+	t.Parallel()
 	x := exchange(t)
 	x.SetStill(true)
 	x.AddUser(wallet, "0xnobody", 1000)
@@ -1071,6 +1085,7 @@ func TestRefusedOrdersDoNotRest(t *testing.T) {
 // What the last connection asked for may still wait in line when a new key arrives. Its
 // answer says that the key is dead, and that was the old one.
 func TestAnAnswerToTheOldKey(t *testing.T) {
+	t.Parallel()
 	x := exchange(t)
 	x.SetStill(true)
 	x.AddUser(wallet, "0xnobody", 1000)
@@ -1194,6 +1209,7 @@ func TestNews(t *testing.T) {
 
 // An item without a time, or with one that cannot be true, is shown and does nothing.
 func TestNewsWithoutATime(t *testing.T) {
+	t.Parallel()
 	r := run(t, exchange(t), t.TempDir())
 	r.until("orders", trading)
 	two := func(id string, at int64, undated bool) []store.News {
@@ -1345,6 +1361,7 @@ func TestReportKeepsItsLines(t *testing.T) {
 
 // Nobody looks at a bot that works, so it must say itself that its key ends.
 func TestTheKeyEnds(t *testing.T) {
+	t.Parallel()
 	var told []string
 	var mu sync.Mutex
 	x := exchange(t)
@@ -1524,6 +1541,7 @@ func TestPlain(t *testing.T) {
 // Real orders are compared with paper copies of them. The bot says what came of it when
 // it has seen enough, and a restart forgets none of it.
 func TestRealAgainstPaper(t *testing.T) {
+	t.Parallel()
 	x, dir := exchange(t), t.TempDir()
 	x.AddUser(wallet, "0xnobody", 800)
 	r := run(t, x, dir)

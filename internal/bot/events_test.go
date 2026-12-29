@@ -92,6 +92,7 @@ func (d *desk) told() []string {
 }
 
 func TestOnePublisherIsNotEnough(t *testing.T) {
+	t.Parallel()
 	d := newsDesk(t, "fast")
 	// Ten reports of one publisher, in ten forms of words.
 	for i := range 10 {
@@ -142,6 +143,7 @@ func TestOnePublisherIsNotEnough(t *testing.T) {
 }
 
 func TestTwoPublishers(t *testing.T) {
+	t.Parallel()
 	d := newsDesk(t, "balanced")
 	d.tell(report("a", "KuCoin", Official, Serious, "hack", 0, "A"))
 	d.told()
@@ -224,6 +226,7 @@ func TestTwoPublishers(t *testing.T) {
 
 // News may hold the bot back for eight hours in a day, however good the publishers are.
 func TestNewsHaveEightHours(t *testing.T) {
+	t.Parallel()
 	d := newsDesk(t, "balanced")
 	spent := func(minutes int64) {
 		d.must(d.b.do(ctx, func() error {
@@ -267,6 +270,7 @@ func TestNewsHaveEightHours(t *testing.T) {
 
 // What the bot answered and what waits for a second publisher survive a restart.
 func TestEventsSurviveARestart(t *testing.T) {
+	t.Parallel()
 	x := exchange(t)
 	dir := t.TempDir()
 	var r *rig
@@ -300,6 +304,7 @@ func TestEventsSurviveARestart(t *testing.T) {
 // Whoever writes an article must not be able to talk an agent out of the hold that it
 // causes. Only a person ends one early.
 func TestAVerdict(t *testing.T) {
+	t.Parallel()
 	d := newsDesk(t, "balanced")
 	judge := func(who, id, verdict, want string) {
 		t.Helper()
@@ -355,6 +360,7 @@ func TestAVerdict(t *testing.T) {
 }
 
 func TestByEvent(t *testing.T) {
+	t.Parallel()
 	n := func(id, event, publisher string, tier int, at int64) store.News {
 		return store.News{ID: id, Event: event, Publisher: publisher, Source: publisher + " source", Tier: tier, Time: at}
 	}
@@ -378,6 +384,7 @@ func TestByEvent(t *testing.T) {
 // A minor report of one publisher and a grave one of another confirm only what both say.
 // The grave one still waits, and the user hears of it, at every setting and in either order.
 func TestALesserReportSilencesNothing(t *testing.T) {
+	t.Parallel()
 	for _, setting := range []string{"guard", "balanced", "fast"} {
 		t.Run(setting, func(t *testing.T) {
 			d := newsDesk(t, setting)
@@ -412,6 +419,7 @@ func TestALesserReportSilencesNothing(t *testing.T) {
 // own, which waits, and the user hears of it. A second publisher then brings the stronger
 // hold.
 func TestAGraverReportWaits(t *testing.T) {
+	t.Parallel()
 	d := newsDesk(t, "balanced")
 	delisted := func(id, publisher string, tier, weight int, title string) store.News {
 		n := report(id, publisher, tier, weight, Delisting, 0, title)
@@ -453,6 +461,7 @@ func TestAGraverReportWaits(t *testing.T) {
 // One publisher cannot keep the user from hearing of the next one's report, whether or not
 // somebody has judged it.
 func TestNobodyIsMuted(t *testing.T) {
+	t.Parallel()
 	d := newsDesk(t, "balanced")
 	delisted := func(id, publisher string, tier int, title string) store.News {
 		n := report(id, publisher, tier, Critical, Delisting, 0, title)
@@ -494,6 +503,7 @@ func TestNobodyIsMuted(t *testing.T) {
 // Text that one publisher takes from another is one report of its author's, however it got
 // there first. It takes nothing from the one who wrote it, and nothing from the copier's own words.
 func TestCopiedText(t *testing.T) {
+	t.Parallel()
 	const official = "KuCoin Will Delist Monero (XMR)"
 	delisted := func(id, publisher string, tier int, at int64, title string) store.News {
 		n := report(id, publisher, tier, Critical, Delisting, at, title)
@@ -568,6 +578,7 @@ func (d *desk) later(by time.Duration) {
 // What one answer used up cannot help to set off a second one: one publisher alone would
 // bring it by reporting an old time, as soon as the bot has forgotten the first.
 func TestUsedReportsAnswerNothingAgain(t *testing.T) {
+	t.Parallel()
 	d := newsDesk(t, "balanced")
 	d.tell(report("a", "One", Press, Critical, "outage", 0, "A"), report("b", "Two", Press, Critical, "outage", 0, "B"))
 	if k := d.held(); k != "news:pause" {
@@ -587,6 +598,7 @@ func TestUsedReportsAnswerNothingAgain(t *testing.T) {
 
 // The line about an event says why the bot waits.
 func TestWhyItWaits(t *testing.T) {
+	t.Parallel()
 	d := newsDesk(t, "balanced")
 	delisted := func(id, publisher string, tier int, at int64) store.News {
 		n := report(id, publisher, tier, Critical, Delisting, at, id)
@@ -607,6 +619,7 @@ func TestWhyItWaits(t *testing.T) {
 // A publisher that goes on about one kind of event is listened to fifty times. The rest of
 // what it writes is listed with the event, and costs the bot nothing.
 func TestAFlood(t *testing.T) {
+	t.Parallel()
 	d := newsDesk(t, "balanced")
 	var items []store.News
 	for i := range mostReports + 30 {
@@ -629,6 +642,7 @@ func TestAFlood(t *testing.T) {
 // What the bot holds is saved with the item that made it: what the file has at any moment
 // is what a crash leaves.
 func TestACrashKeepsTheHold(t *testing.T) {
+	t.Parallel()
 	d := newsDesk(t, "balanced")
 	d.tell(report("a", "One", Press, Critical, "outage", 0, "A"), report("b", "Two", Press, Critical, "outage", 0, "B"),
 		report("c", "One", Press, Critical, "hack", 0, "C"))
@@ -647,6 +661,7 @@ func TestACrashKeepsTheHold(t *testing.T) {
 }
 
 func TestShown(t *testing.T) {
+	t.Parallel()
 	g := []store.News{
 		{Source: "Exchange", Tier: Official, Weight: Worth},
 		{Source: "Paper", Tier: Press, Weight: Critical},
