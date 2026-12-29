@@ -401,7 +401,9 @@ func TestOutReadsBackAnotherAnswer(t *testing.T) {
 		_, err := r.out(out)
 		r.must(err)
 		r.over()
-		r.state(cancelled)
+		if s := r.state(cancelled); !strings.Contains(text(s), "Too little time") {
+			t.Fatal(text(s))
+		}
 	})
 }
 

@@ -311,6 +311,10 @@ func (s *Service) withdraw(op *withdrawal, r record) {
 	r.Time = uint64(s.o.Now())
 	// A signature that comes when the order is about to end would send HXMR to nowhere.
 	until := min(s.o.Now()+walletWithin.Milliseconds(), r.Expires-hideBefore.Milliseconds())
+	if until <= s.o.Now() {
+		write(cancelled, noTimeLeft)
+		return
+	}
 	s.mu.Lock()
 	op.until = until
 	s.mu.Unlock()
@@ -354,7 +358,7 @@ func (s *Service) withdraw(op *withdrawal, r record) {
 	// Wagyu's support.
 	if r.late(s.o.Now()) {
 		r.Signed = nil
-		write(cancelled, "Too little time was left on Wagyu's order, so the bot sent nothing.")
+		write(cancelled, noTimeLeft)
 		return
 	}
 
@@ -399,6 +403,8 @@ func (s *Service) withdraw(op *withdrawal, r record) {
 		s.o.Moved(ctx, false)
 	}
 }
+
+const noTimeLeft = "Too little time was left on Wagyu's order, so the bot sent nothing."
 
 // lookAgain looks for a transfer that is still being looked for, and says whether it is
 // known by now.
