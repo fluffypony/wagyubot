@@ -284,15 +284,22 @@ func (t *Trader) fit(w *core.Order, open []core.Order, bal core.Balance) bool {
 }
 
 // off reports whether an order is far enough from what we want to spend an action on
-// it, and by how many bps it offers more than we want to give.
+// it, and by how many bps it offers more than we want to give. When only its size is
+// wrong, want never gets a better price than have: the news and the agent can change
+// sizes, and that must not bring an offer nearer to the market.
 func (t *Trader) off(have, want *core.Order) (bool, float64) {
 	generous := core.Bps(have.Px/want.Px-1) * have.Side.F()
 	if want.Slot == "x" {
 		return math.Abs(generous) > 5, generous
 	}
 	unit := t.Quotes.Swing * t.tol
-	return generous > t.Params.TolIn*unit || generous < -t.Params.TolOut*unit ||
-		have.Sz < 0.5*want.Sz || have.Sz > 1.3*want.Sz, generous
+	if generous > t.Params.TolIn*unit || generous < -t.Params.TolOut*unit {
+		return true, generous
+	}
+	if generous < 0 {
+		want.Px = have.Px
+	}
+	return have.Sz < 0.5*want.Sz || have.Sz > 1.3*want.Sz, generous
 }
 
 func find(orders []core.Order, slot string) *core.Order {

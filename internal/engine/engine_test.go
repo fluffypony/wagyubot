@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"maps"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -182,6 +183,68 @@ func TestHoldsApplyToSupervisedTradersAndEnd(t *testing.T) {
 	w.run(70, nil)
 	if quotes(main) == 0 || len(w.e.Holds) != 0 {
 		t.Fatal("the hold did not end")
+	}
+}
+
+// told is an account that does nothing and remembers what it was told to do.
+type told struct {
+	Venue
+	acts []core.Action
+}
+
+func (v *told) Submit(_ int64, acts []core.Action) { v.acts = append(v.acts, acts...) }
+
+// after is what is open once the exchange has done as it was told, by slot.
+func (v *told) after() map[string]core.Order {
+	out := map[string]core.Order{}
+	for _, o := range v.Open() {
+		out[o.Slot] = o
+	}
+	for _, a := range v.acts {
+		switch {
+		case a.Place != nil:
+			out[a.Place.Slot] = *a.Place
+		case a.Modify != nil:
+			out[a.Modify.Slot] = *a.Modify
+		default:
+			maps.DeleteFunc(out, func(_ string, o core.Order) bool { return o.Cloid == a.Cancel })
+		}
+	}
+	return out
+}
+
+// Whoever sets a limit must not be able to make the bot offer a better price, also not by
+// the change of an order that rests.
+func TestNoLimitBringsAnOrderNearer(t *testing.T) {
+	tr := account("a", 1, Steady)
+	w := newWorld(9, tr)
+	r := rand.New(rand.NewPCG(3, 4))
+	compared, smaller := 0, 0
+	w.run(4*3600, func() {
+		decide := func(lim strategy.Limits) map[string]core.Order {
+			c, v := *tr, &told{Venue: tr.Venue}
+			c.Venue = v
+			c.Decide(w.now+400, w.e.Market, lim)
+			return v.after()
+		}
+		lim := strategy.Limits{Shrink: r.Float64() * 0.9, Wider: float64(r.IntN(2)) / 2, NoBids: r.IntN(4) == 0}
+		free, held := decide(strategy.Limits{}), decide(lim)
+		for slot, h := range held {
+			f, ok := free[slot]
+			if !ok || h.Tif != core.PostOnly {
+				continue
+			}
+			compared++
+			if h.Sz < f.Sz {
+				smaller++
+			}
+			if h.Side.F()*(h.Px-f.Px) > 1e-9 {
+				t.Fatalf("with %+v order %s has the price %v, and %v without it", lim, slot, h.Px, f.Px)
+			}
+		}
+	})
+	if compared < 10_000 || smaller < 1000 {
+		t.Fatalf("too little happened to prove anything: %d, %d", compared, smaller)
 	}
 }
 
