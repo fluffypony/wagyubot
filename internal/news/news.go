@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -390,13 +391,16 @@ func (s source) published(at time.Time) time.Time {
 	return at
 }
 
+// flag is what a channel puts in front of a headline that it passes on, like "BREAKING:".
+var flag = regexp.MustCompile(`(?i)^[^\pL\pN]*(?:(?:breaking(?: news)?|just in|update|news|alert|exclusive|developing)[^\pL\pN]*[^\pL\pN\s][^\pL\pN]*)+`)
+
 // textOf makes the words by which two reports are known to carry one text, whatever
 // kind of source brings it: the words of each sentence, one sentence a line, with case,
-// punctuation and tickers aside.
+// punctuation, tickers and a channel's own flags aside.
 func textOf(text string) string {
 	var out []string
 	for _, s := range sentences(text) {
-		words := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		words := strings.FieldsFunc(strings.ToLower(flag.ReplaceAllString(s, "")), func(r rune) bool {
 			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 		})
 		if len(words) > 0 {
