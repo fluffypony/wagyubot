@@ -253,6 +253,36 @@ func TestHedge(t *testing.T) {
 	}
 }
 
+// Nobody can close a short while the perp has no asks. An orderly sale waits for the short
+// that is there, so what has no hedge yet gets one meanwhile.
+func TestHedgeOfAnExitWithoutAsks(t *testing.T) {
+	m := setup(350, 0, 0, core.Book{})
+	m.Perp.Asks = nil
+	for _, c := range []struct {
+		name string
+		bal  core.Balance
+		exit Exit
+		want float64
+	}{
+		{"trading goes on", core.Balance{USDC: 600, HXMR: 1}, Stay, 1},
+		{"an orderly sale opens none", core.Balance{USDC: 600, HXMR: 1}, Orderly, 0},
+		{"but it completes the one that it waits for", core.Balance{USDC: 600, HXMR: 1.5, Perp: -1}, Orderly, 0.5},
+		{"an urgent sale waits for nothing", core.Balance{USDC: 600, HXMR: 1.5, Perp: -1}, Urgent, 0},
+		{"and neither does a flight", core.Balance{USDC: 600, HXMR: 1.5, Perp: -1}, Flee, 0},
+	} {
+		got := 0.0
+		if o := Hedge(m, c.bal, grids, params, Limits{Exit: c.exit}); o != nil && o.Side == core.Sell {
+			got = o.Sz
+		}
+		if math.Abs(got-c.want) > 1e-9 {
+			t.Errorf("%s: sells %v, want %v", c.name, got, c.want)
+		}
+		if waits := Sell(m, c.bal, grids, c.exit, 0) == nil; c.exit == Orderly && c.bal.Perp < 0 && !waits {
+			t.Errorf("%s: the sale does not wait", c.name)
+		}
+	}
+}
+
 func TestSell(t *testing.T) {
 	b := core.Book{Bids: []core.Level{{Px: 349, Sz: 1}}, Asks: []core.Level{{Px: 351, Sz: 1}}}
 	m := setup(350, 0, 0, b)
