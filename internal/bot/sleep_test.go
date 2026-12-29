@@ -368,8 +368,13 @@ func TestSleepHedgesAFillOnTheWayDown(t *testing.T) {
 	if j := r.lines(); len(j) != 1 || !strings.Contains(j[0], "it bought ") || !strings.Contains(j[0], "has hedged that") {
 		t.Fatalf("%q", j)
 	}
+	// The computer may say again that it sleeps: what was filled then came before.
+	r.sleep(10 * time.Second)
+	if j := r.lines(); len(j) != 2 || strings.Contains(j[0], "it bought ") {
+		t.Fatalf("%q", j)
+	}
 	r.b.Woke()
-	r.until("word about the fill", func(*State) bool { return len(r.lines()) == 3 })
+	r.until("word about the fill", func(*State) bool { return len(r.lines()) == 4 })
 	if j := r.lines(); !strings.HasPrefix(j[0], "As the computer went to sleep, orders of the bot were filled") {
 		t.Fatalf("%q", j)
 	}

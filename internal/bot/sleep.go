@@ -91,12 +91,16 @@ func (b *Bot) Sleep(ctx context.Context) {
 	}
 	// After a wake in the dark the bot knows that it sleeps, and then it sends nothing.
 	var awake bool
+	var was missed // fills of an earlier sleep that the journal has not heard of yet
 	err := b.takeDown(try, func() {
 		awake = !b.e.Asleep
 		b.sleptAt, b.mayRest = time.Now(), false
 		// The books of what is filled begin here: an order can be filled on its way down.
 		if b.mem.Mode == Live && b.missed == nil {
 			b.missed = &missed{}
+		}
+		if b.missed != nil {
+			was = *b.missed
 		}
 		b.power(true)
 	}, func() bool { return b.e.Asleep })
@@ -111,7 +115,7 @@ func (b *Bot) Sleep(ctx context.Context) {
 	written := make(chan struct{})
 	go func() {
 		defer close(written)
-		if e := b.do(context.Background(), func() error { b.slept(err, sent, checked); return nil }); e != nil {
+		if e := b.do(context.Background(), func() error { b.slept(err, was, sent, checked); return nil }); e != nil {
 			slog.Warn("cannot write down that the computer sleeps", "err", e)
 		}
 	}()
@@ -194,7 +198,7 @@ func (b *Bot) bare() float64 {
 }
 
 // slept writes down what became of the orders and the hedge. It runs in the loop.
-func (b *Bot) slept(err error, sent, checked bool) {
+func (b *Bot) slept(err error, was missed, sent, checked bool) {
 	switch {
 	case !b.e.Asleep:
 	case b.mem.Mode != Live || b.acc == nil:
@@ -217,10 +221,11 @@ func (b *Bot) slept(err error, sent, checked bool) {
 		}
 		bare := b.bare()
 		m.down, m.hedged = true, checked && bare == 0
-		filled := m.bought+m.sold > 0
+		bought, sold := m.bought-was.bought, m.sold-was.sold
+		filled := bought+sold > 0
 		l, text := store.Notice, "The computer goes to sleep, so the bot has taken its orders down. Hyperliquid shows none."
 		if filled {
-			text += fmt.Sprintf(" While they came down, it bought %.2f HXMR and sold %.2f.", m.bought, m.sold)
+			text += fmt.Sprintf(" While they came down, it bought %.2f HXMR and sold %.2f.", bought, sold)
 		}
 		switch {
 		case bare > 0 && checked:
@@ -243,7 +248,7 @@ func (b *Bot) slept(err error, sent, checked bool) {
 		default:
 			text += " The HXMR and its hedge stay as they are."
 		}
-		if checked && !filled {
+		if checked && m.bought+m.sold == 0 {
 			b.missed = nil // nothing to say after the wake
 		}
 		b.note(l, "bot", "trouble", text)
