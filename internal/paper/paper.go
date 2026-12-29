@@ -26,6 +26,7 @@ type order struct {
 	core.Order
 	from  int64   // active for trades at or after this exchange time
 	until int64   // not active for trades at or after this exchange time, 0 = open end
+	last  int64   // no trade after this exchange time fills it, though it stays; 0 = none
 	ahead float64 // size in front of us, valid once queued
 	went  []gone  // size that a book already showed as gone, most recent last
 	ready bool    // checked against the book and queued
@@ -304,7 +305,7 @@ func (a *Account) crossed(coin string) []core.Event {
 	a.taken[coin] = taken
 	var active []*order
 	for _, o := range a.orders {
-		if o.Coin == coin && o.ready && b.Time >= o.from && (o.until == 0 || b.Time < o.until) {
+		if o.Coin == coin && o.ready && b.Time >= o.from && (o.until == 0 || b.Time < o.until) && (o.last == 0 || b.Time <= o.last) {
 			active = append(active, o)
 		}
 	}
@@ -350,7 +351,7 @@ func (a *Account) trade(t core.TradeEvent) []core.Event {
 	for left > 1e-12 {
 		var best *order
 		for _, o := range a.orders {
-			if o.Coin != t.Coin || o.Side == t.Side || !o.ready || t.Time < o.from || o.until != 0 && t.Time >= o.until || o.Sz <= 0 {
+			if o.Coin != t.Coin || o.Side == t.Side || !o.ready || t.Time < o.from || o.until != 0 && t.Time >= o.until || o.last != 0 && t.Time > o.last || o.Sz <= 0 {
 				continue
 			}
 			if o.Side.F()*(t.Px-o.Px) > 1e-9 {
