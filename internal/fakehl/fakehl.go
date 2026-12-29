@@ -55,6 +55,7 @@ type Account struct {
 
 	fills    []map[string]any
 	fundings []map[string]any
+	sent     []map[string]any // transfers to other accounts
 	used     int64
 	volume   float64
 }
@@ -495,7 +496,7 @@ func (e *Exchange) info(w http.ResponseWriter, r *http.Request) {
 		u[224] = map[string]any{"name": "XMR", "szDecimals": 3, "maxLeverage": 5}
 		out = map[string]any{"universe": u}
 	case "spotClearinghouseState":
-		out = map[string]any{"balances": []any{map[string]any{"coin": "USDC", "token": 0, "total": num(round(a.USDC+upnl, 8)), "hold": "0"}, map[string]any{"coin": "HXMR", "token": 1339, "total": num(round(a.HXMR, 10)), "hold": "0"}}}
+		out = map[string]any{"balances": []any{map[string]any{"coin": "USDC", "token": 0, "total": num(round(a.USDC+upnl, 8)), "hold": "0"}, map[string]any{"coin": "HXMR", "token": 1339, "total": num(round(a.HXMR, 10)), "hold": num(a.offered())}}}
 	case "clearinghouseState":
 		pos := []any{}
 		if a.Perp != 0 {
@@ -514,6 +515,12 @@ func (e *Exchange) info(w http.ResponseWriter, r *http.Request) {
 		out = rows
 	case "userFillsByTime":
 		out = since(a.fills)
+	case "userNonFundingLedgerUpdates":
+		rows := []any{}
+		for _, f := range since(a.sent) {
+			rows = append(rows, map[string]any{"time": f["time"], "hash": "0x0", "delta": f})
+		}
+		out = rows
 	case "userFunding":
 		rows := []any{}
 		for _, f := range since(a.fundings) {
@@ -652,6 +659,9 @@ func (e *Exchange) act(raw json.RawMessage, nonce, expires uint64, sig hl.Signat
 		u.Agents[strings.ToLower(ap.AgentAddress)] = true
 		return nil, nil
 	}
+	if a.Type == "spotSend" {
+		return nil, e.spotSend(raw, nonce, sig)
+	}
 	now := uint64(e.clock().UnixMilli())
 	if expires != 0 && now > expires {
 		return nil, fmt.Errorf("Action expired")
@@ -730,6 +740,54 @@ func (e *Exchange) act(raw json.RawMessage, nonce, expires uint64, sig hl.Signat
 		return nil, fmt.Errorf("unknown action %s", a.Type)
 	}
 	return out, nil
+}
+
+// offered is the HXMR that rests in offers and so cannot be sent.
+func (a *Account) offered() (n float64) {
+	for _, o := range a.Orders {
+		if o.Coin == core.HXMR && o.Side == core.Sell {
+			n += o.Sz
+		}
+	}
+	return round(n, 10)
+}
+
+// spotSend moves HXMR to another address, when the wallet of the account itself signed
+// that. A first send to an address costs 1 USDC, as at the real exchange.
+func (e *Exchange) spotSend(raw json.RawMessage, nonce uint64, sig hl.Signature) error {
+	var t hl.SpotSend
+	if err := json.Unmarshal(raw, &t); err != nil {
+		return err
+	}
+	who, err := t.Signer(sig)
+	if err != nil {
+		return err
+	}
+	u := e.users[who]
+	if u == nil {
+		return fmt.Errorf("Must deposit before performing actions. User: %s", who)
+	}
+	amount, err := strconv.ParseFloat(t.Amount, 64)
+	switch {
+	case err != nil || t.Time != nonce || t.Token != "HXMR:"+core.HXMRToken || amount <= 0:
+		return fmt.Errorf("Invalid spot send")
+	case slices.Contains(e.nonces[who], nonce):
+		return fmt.Errorf("Invalid nonce: duplicate nonce %d", nonce)
+	case amount > u.HXMR-u.offered()+1e-9:
+		return fmt.Errorf("Insufficient balance for token transfer")
+	}
+	e.nonces[who] = append(e.nonces[who], nonce)
+	e.Actions[t.Type]++
+	to := strings.ToLower(t.Destination)
+	fee := 0.0
+	if e.users[to] == nil {
+		e.users[to] = &Account{Mode: "default"}
+		fee = 1
+	}
+	u.HXMR, u.USDC = round(u.HXMR-amount, 10), u.USDC-fee
+	e.users[to].HXMR = round(e.users[to].HXMR+amount, 10)
+	u.sent = append(u.sent, map[string]any{"time": e.now(), "type": "spotTransfer", "token": "HXMR", "amount": t.Amount, "user": who, "destination": to, "fee": num(fee)})
+	return nil
 }
 
 func (e *Exchange) marketOf(coin string) hl.Market {

@@ -54,6 +54,15 @@ func (a ApproveAgent) Sign(k *Key) (Signature, error) {
 	return k.sign(digest), nil
 }
 
+// Sign signs a transfer as a wallet does. Only the tests and the demo need it.
+func (a SpotSend) Sign(k *Key) (Signature, error) {
+	digest, err := a.digest()
+	if err != nil {
+		return Signature{}, err
+	}
+	return k.sign(digest), nil
+}
+
 // SignPersonal signs a text as a wallet does with personal_sign. Only the tests and the
 // demo need it.
 func (k *Key) SignPersonal(text string) string {

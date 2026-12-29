@@ -234,13 +234,9 @@ func (b *Bot) Approve(ctx context.Context, signature string) error {
 	if p == nil {
 		return errors.New("there is no key that waits for a signature; begin again")
 	}
-	raw, err := hex.DecodeString(strings.TrimPrefix(strings.TrimSpace(signature), "0x"))
-	if err != nil || len(raw) != 65 {
+	sig, err := hl.WalletSignature(signature)
+	if err != nil {
 		return errors.New("this wallet signs in a way that Hyperliquid cannot check; use an ordinary wallet, or paste an API key")
-	}
-	sig := hl.Signature{R: "0x" + hex.EncodeToString(raw[:32]), S: "0x" + hex.EncodeToString(raw[32:64]), V: int(raw[64])}
-	if sig.V < 27 {
-		sig.V += 27
 	}
 	if who, err := p.action.Signer(sig); err != nil || who != p.account {
 		return errors.New("the signature is from another account than the one you chose; select the right account in your wallet")
