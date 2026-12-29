@@ -37,6 +37,9 @@ const (
 	xmrPlaces = 8 // HXMR moves in 1e-8
 	// The bridge takes no less than this, in 1e-8 XMR.
 	leastXMR = 500_000
+	// A deposit for a call is worth no less than this in USD, as with a swap, so that the
+	// HXMR that arrives can be sold again.
+	leastDeposit = 20
 	// Below this value in USD the 1 USDC makes a withdrawal dear.
 	dearUnder = 50
 	// newAccountFee is what Hyperliquid takes for a first send to an address, and Wagyu
@@ -613,6 +616,15 @@ func (s *Service) Cancel(id int64) (View, error) {
 	return s.View(), nil
 }
 
+// leastIn is the least XMR that a deposit for a call may be now.
+func (s *Service) leastIn(held Holdings) float64 {
+	least := max(float64(leastXMR)/1e8, s.o.BridgeTakes())
+	if held.Worth > 0 {
+		least = max(least, math.Ceil(leastDeposit/held.Worth*1e4)/1e4)
+	}
+	return least
+}
+
 // InRequest is what a person types to send Monero for a call.
 type InRequest struct {
 	Amount  string `json:"amount"`
@@ -636,6 +648,10 @@ func (s *Service) In(ctx context.Context, q InRequest) (View, error) {
 	}
 	if xmrFloat(n.String()) > most+1e-9 {
 		return View{}, fmt.Errorf("the call asks for %s XMR at most", strconv.FormatFloat(most, 'f', -1, 64))
+	}
+	if least := s.leastIn(s.o.Holds()); xmrFloat(n.String()) < least-1e-9 {
+		return View{}, fmt.Errorf("send at least %s XMR: a deposit must be worth $%d or more, and no less than Wagyu takes now",
+			strconv.FormatFloat(least, 'f', -1, 64), leastDeposit)
 	}
 	back, err := monero(q.Address)
 	if err != nil {

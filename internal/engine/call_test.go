@@ -74,6 +74,8 @@ func TestCallAtItsBorders(t *testing.T) {
 		{"withdrawals alone are off", func(w *world, _ *Trader) { w.e.Market.Bridge.CanWithdraw = false }, true},
 		{"terms of ten minutes ago", func(w *world, _ *Trader) { w.e.Market.BridgeAt = w.e.Market.Now - termsOld }, true},
 		{"older terms", func(w *world, _ *Trader) { w.e.Market.BridgeAt = w.e.Market.Now - termsOld - 1 }, false},
+		{"the bridge takes no less than the room", func(w *world, _ *Trader) { w.e.Market.Bridge.MinXMR = 1 }, true},
+		{"the bridge takes no less than more than the room", func(w *world, _ *Trader) { w.e.Market.Bridge.MinXMR = 2 }, false},
 		{"a fee on deposits", func(w *world, _ *Trader) { w.e.Market.Bridge.DepositFee = 0.02 }, false},
 		{"no terms", func(w *world, _ *Trader) { w.e.Market.Bridge = nil }, false},
 		{"one-sided book", func(w *world, _ *Trader) { w.e.Market.Spot.Bids = nil }, false},

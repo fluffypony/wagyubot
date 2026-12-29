@@ -77,7 +77,7 @@ func (r *rig) start() {
 			return nil
 		},
 		Changed: func(context.Context) {}, Least: 100,
-		Exchange: r.exchange(), Holds: r.holds, Call: r.asked, Stands: r.stillStands, Stand: r.stand, Resume: r.resume, MustSell: r.why, Moved: r.money})
+		Exchange: r.exchange(), Holds: r.holds, Call: r.asked, BridgeTakes: r.bridgeTakes, Stands: r.stillStands, Stand: r.stand, Resume: r.resume, MustSell: r.why, Moved: r.money})
 	r.must(err)
 	r.db, r.s = db, s
 }

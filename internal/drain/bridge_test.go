@@ -28,6 +28,7 @@ type bridged struct {
 	noStand  error
 	sell     string // why a standstill has to end
 	call     float64
+	takes    float64     // the least that the bridge takes, in XMR
 	changed  error       // why the bot asks for no address after all
 	moved    []bool      // money left, or came in
 	blind    atomic.Bool // the ledger cannot be read
@@ -86,6 +87,8 @@ func (r *rig) holds() Holdings {
 }
 
 func (r *rig) asked() float64 { r.mu.Lock(); defer r.mu.Unlock(); return r.call }
+
+func (r *rig) bridgeTakes() float64 { r.mu.Lock(); defer r.mu.Unlock(); return r.takes }
 
 func (r *rig) stillStands(context.Context, string, float64) error {
 	r.mu.Lock()

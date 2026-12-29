@@ -51,6 +51,14 @@ func (b *Bot) asked() float64 {
 	return 0
 }
 
+// bridgeTakes is the least XMR that Wagyu's bridge takes now, or 0 while unknown.
+func (b *Bot) bridgeTakes() float64 {
+	if g := b.State().Market.Bridge; g != nil {
+		return g.Least
+	}
+	return 0
+}
+
 // stillAsks says why the bot asks Wagyu for no Monero after all, or nil. It asks in the
 // loop, so that going back to paper money either has happened or finds the deposit coming.
 func (b *Bot) stillAsks(ctx context.Context, account string, xmr float64) error {

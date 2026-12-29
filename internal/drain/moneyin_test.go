@@ -249,3 +249,32 @@ func TestNoAddressForAnAccountThatTheBotLeft(t *testing.T) {
 		t.Fatalf("the address is shown: %+v", o.Deposit)
 	}
 }
+
+// A deposit is worth $20 or more, and no less than the bridge takes now, so that what
+// arrives can be sold again. The page is told the least before anybody types.
+func TestTheLeastDeposit(t *testing.T) {
+	r := newRig(t)
+	r.fund(0, 1000) // HXMR is worth $300 here, so $20 is 0.0667
+	r.call = 1
+	refuse := func(amount, least string) {
+		t.Helper()
+		if _, err := r.s.In(ctx, InRequest{amount, sub}); err == nil || !strings.Contains(err.Error(), "at least "+least+" XMR") {
+			t.Errorf("%s: %v", amount, err)
+		}
+	}
+	refuse("0.005", "0.0667")
+	refuse("0.0666", "0.0667")
+	if v := r.s.View(); v.Least != 0.0667 {
+		t.Error(v.Least)
+	}
+	r.takes = 0.2
+	refuse("0.19", "0.2")
+	if v := r.s.View(); v.Least != 0.2 {
+		t.Error(v.Least)
+	}
+	if r.w.Count(fakewagyu.Create) != 0 {
+		t.Fatal("an order was made")
+	}
+	_, err := r.s.In(ctx, InRequest{"0.2", sub})
+	r.must(err)
+}

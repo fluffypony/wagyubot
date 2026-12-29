@@ -45,6 +45,9 @@ type Options struct {
 	Holds func() Holdings
 	// Call is the most Monero that a standing call asks for, or 0.
 	Call func() float64
+	// BridgeTakes is the least XMR that Wagyu's bridge takes now, or 0 when that is not
+	// known.
+	BridgeTakes func() float64
 	// Stands says why the bot asks Wagyu for no address after all for this much Monero and
 	// this account, or nil. It is asked once the order is on the disk.
 	Stands func(ctx context.Context, account string, xmr float64) error
@@ -437,6 +440,8 @@ type View struct {
 	// call asks for.
 	HXMR string  `json:"hxmr,omitempty"`
 	Call float64 `json:"call,omitempty"`
+	// Least is the least XMR that a deposit for the call may be now.
+	Least float64 `json:"least,omitempty"`
 }
 
 // View returns what the page shows now.
@@ -457,7 +462,7 @@ func (s *Service) View() View {
 	v := View{Account: to, Live: live, Chains: chains, Coins: listed, Orders: []Shown{}, Down: s.down, Busy: s.creating}
 	if live {
 		v.HXMR = strconv.FormatFloat(math.Floor(held.HXMR*1e8+0.01)/1e8, 'f', -1, 64)
-		v.Call = call
+		v.Call, v.Least = call, s.leastIn(held)
 	}
 	for _, r := range slices.Backward(s.orders) {
 		v.Orders = append(v.Orders, r.show(now, liveAccount, held.Worth, s.trouble[r.ID]))

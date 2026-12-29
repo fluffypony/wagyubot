@@ -114,7 +114,8 @@ func wants(m *market.Market, t *Trader, r CallRule, stands bool) bool {
 		m.Slow >= premium && m.Fast >= premium
 }
 
-// amount is how much XMR a call asks for, or 0 when that is too little to ask. It is
+// amount is how much XMR a call asks for, or 0 when that is too little to ask, or less than
+// Wagyu's bridge takes. It is
 // the room below the HXMR limit, but no more than the account can hedge: with the
 // short on the perp grown by it, Room must still be hedgeRoom.
 func amount(m *market.Market, t *Trader) float64 {
@@ -123,7 +124,7 @@ func amount(m *market.Market, t *Trader) float64 {
 	collateral := b.USDC + b.Perp*(price-b.PerpEntry)
 	hedge := collateral/(price*(maintenance+(1+maintenance)*hedgeRoom)) - b.HXMR
 	xmr := math.Floor(math.Min(room, hedge)*100) / 100
-	if xmr*price < MinCall {
+	if xmr*price < MinCall || xmr < m.Bridge.MinXMR {
 		return 0
 	}
 	return xmr

@@ -165,7 +165,8 @@ type Market struct {
 type Bridge struct {
 	Deposit  bool    `json:"deposit"`
 	Withdraw bool    `json:"withdraw"`
-	Fee      float64 `json:"fee"` // to withdraw, as a fraction
+	Fee      float64 `json:"fee"`   // to withdraw, as a fraction
+	Least    float64 `json:"least"` // the least XMR that it takes
 }
 
 // Quote is one of our resting orders.
@@ -330,7 +331,7 @@ func (b *Bot) build(now int64) *State {
 		Bids: levels(m.Spot.Bids), Asks: levels(m.Spot.Asks),
 	}
 	if g := m.Bridge; g != nil {
-		s.Market.Bridge = &Bridge{Deposit: g.CanDeposit, Withdraw: g.CanWithdraw, Fee: g.WithdrawFee}
+		s.Market.Bridge = &Bridge{Deposit: g.CanDeposit, Withdraw: g.CanWithdraw, Fee: g.WithdrawFee, Least: g.MinXMR}
 	}
 
 	s.Orders = []Quote{}
