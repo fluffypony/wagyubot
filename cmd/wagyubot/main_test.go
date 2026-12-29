@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,6 +32,7 @@ import (
 	"github.com/fluffypony/wagyubot/internal/news"
 	"github.com/fluffypony/wagyubot/internal/service"
 	"github.com/fluffypony/wagyubot/internal/store"
+	"github.com/fluffypony/wagyubot/internal/wagyu"
 )
 
 // The test binary is also the program: started with this variable, it runs main
@@ -65,6 +67,7 @@ func TestMain(m *testing.M) {
 		ws := "ws" + strings.TrimPrefix(api, "http") + "/ws"
 		tune = func(o *bot.Options) {
 			o.API, o.WS = api, ws
+			o.Wagyu = wagyu.At("http://127.0.0.1:1", http.DefaultClient) // nobody answers there
 			o.Feeds = func(ctx context.Context, b *bot.Bot, user string) { go feed.Hyperliquid(ctx, ws, user, nil, b.Put) }
 			o.Newest = nil
 			if os.Getenv(withAgent) == "" {

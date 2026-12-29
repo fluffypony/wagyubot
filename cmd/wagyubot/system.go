@@ -20,6 +20,7 @@ import (
 	"github.com/fluffypony/wagyubot/internal/bot"
 	"github.com/fluffypony/wagyubot/internal/client"
 	"github.com/fluffypony/wagyubot/internal/core"
+	"github.com/fluffypony/wagyubot/internal/drain"
 	"github.com/fluffypony/wagyubot/internal/harness"
 	"github.com/fluffypony/wagyubot/internal/mcp"
 	"github.com/fluffypony/wagyubot/internal/release"
@@ -659,39 +660,43 @@ func (c *cli) setUpAgain(exe, v string) error {
 	return nil
 }
 
-// held says why it may be wrong to leave a live account alone, or "".
-func (c *cli) held(ctx context.Context) string {
+// held says why it may be wrong to leave a live account alone, or "", and whether an
+// order at Wagyu still goes on or needs the user.
+func (c *cli) held(ctx context.Context) (account string, order bool) {
+	ordered := func(d *drain.Summary) bool { return d != nil && (d.Open || d.Needs) }
 	if _, ok := service.Running(c.dir); ok {
 		_, s, err := c.connect(ctx)
 		switch {
 		case err != nil:
-			return "the bot does not answer, so it is unknown what the account holds"
+			return "the bot does not answer, so it is unknown what the account holds", false
 		case s.Mode != bot.Live:
-			return ""
 		case s.Phase == bot.Starting || s.Phase == bot.Blind:
-			return "the bot is not sure what the real account holds right now"
+			account = "the bot is not sure what the real account holds right now"
 		case s.Money.HXMRUSD > core.MinOrderUSD || s.Money.Perp*s.Market.XMR > core.MinOrderUSD || -s.Money.Perp*s.Market.XMR > core.MinOrderUSD:
-			return fmt.Sprintf("the real account still holds HXMR (%s) and its hedge", usd(s.Money.HXMRUSD))
+			account = fmt.Sprintf("the real account still holds HXMR (%s) and its hedge", usd(s.Money.HXMRUSD))
 		}
-		return ""
+		return account, ordered(s.Drain)
 	}
 	db := filepath.Join(c.dir, dbName)
 	if _, err := os.Stat(db); errors.Is(err, fs.ErrNotExist) {
-		return ""
+		return "", false
 	}
 	var memory struct{ Mode string }
+	var orders *drain.Service
 	s, err := store.Open(db)
 	if err == nil {
 		defer s.Close()
-		_, err = s.Get("bot", &memory)
+		if _, err = s.Get("bot", &memory); err == nil {
+			orders, err = drain.New(drain.Options{Store: s, Now: func() int64 { return time.Now().UnixMilli() }})
+		}
 	}
-	switch {
-	case err != nil:
-		return "the bot's data cannot be read, so it is unknown whether it trades with real money"
-	case memory.Mode == bot.Live:
-		return "the bot is live but does not run, so it is unknown what the account holds"
+	if err != nil {
+		return "the bot's data cannot be read, so it is unknown whether it trades with real money", false
 	}
-	return ""
+	if memory.Mode == bot.Live {
+		account = "the bot is live but does not run, so it is unknown what the account holds"
+	}
+	return account, ordered(orders.Summary())
 }
 
 func (c *cli) uninstallCmd(f *flag.FlagSet) func(context.Context, []string) error {
@@ -703,11 +708,18 @@ func (c *cli) uninstallCmd(f *flag.FlagSet) func(context.Context, []string) erro
 		if other := service.Dir(); other != "" && !service.Serves(c.dir) {
 			return fmt.Errorf("the background service runs the bot in %s. Run this with WAGYUBOT_DIR=%s", other, other)
 		}
-		if why := c.held(ctx); why != "" && !*sure {
-			return ask(why + ". Run wagyubot stop --sell and wait until it has sold, or add --yes to uninstall and look after the account yourself at Hyperliquid")
+		if account, order := c.held(ctx); !*sure && (account != "" || order) {
+			var why []string
+			if account != "" {
+				why = append(why, sentence(account)+" Run wagyubot stop --sell and wait until it has sold, or look after the account yourself at Hyperliquid.")
+			}
+			if order {
+				why = append(why, "An order at Wagyu has not ended, and only this bot follows it. Wait until the dashboard says how it ended.")
+			}
+			return ask(strings.Join(why, " ") + " To uninstall all the same, add --yes")
 		}
 		if *purge {
-			if err := c.agree(ctx, *sure, "Delete "+c.dir+" with the journal, the trades and the bot's key?", "--purge deletes all data"); err != nil {
+			if err := c.agree(ctx, *sure, "Delete "+c.dir+" with the journal, the trades, the bot's key and the record of the orders at Wagyu?", "--purge deletes all data"); err != nil {
 				return err
 			}
 		}

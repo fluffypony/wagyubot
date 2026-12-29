@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fluffypony/wagyubot/internal/bot"
 	"github.com/fluffypony/wagyubot/internal/mcp"
 	"github.com/fluffypony/wagyubot/internal/service"
 	"github.com/fluffypony/wagyubot/internal/store"
@@ -277,6 +278,44 @@ func TestStartsAgainAfterAFailedCancel(t *testing.T) {
 			}
 			w.until("the bot again", trading)
 		})
+	}
+}
+
+// Only the bot follows an order at Wagyu, so it is not removed by accident while one goes on.
+func TestUninstallWithAnOrder(t *testing.T) {
+	w := newWorld(t)
+	w.start()
+	w.until("a bot that trades", trading)
+	w.must(done, "service", "stop")
+	save := func(id int64, state string) int64 {
+		t.Helper()
+		db, err := store.Open(filepath.Join(w.dir, dbName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		now := time.Now().UnixMilli()
+		id, err = db.SaveOrder(context.Background(), id, map[string]any{"state": state, "made": now, "since": now, "expires": now + 3_600_000, "orderId": "1", "sessionId": "2"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	const warning = "An order at Wagyu has not ended"
+	id := save(0, "processing")
+	if out := w.must(needsYes, "uninstall"); !strings.Contains(out, warning) || strings.Contains(out, "stop --sell") {
+		t.Fatal(out)
+	}
+	w.start()
+	w.until("the order", func(s *bot.State) bool { return s.Drain != nil && s.Drain.Open })
+	if out := w.must(needsYes, "uninstall"); !strings.Contains(out, warning) {
+		t.Fatal(out)
+	}
+	// One that has ended keeps nobody.
+	w.must(done, "service", "stop")
+	save(id, "completed")
+	if account, order := (&cli{dir: w.dir}).held(context.Background()); account != "" || order {
+		t.Fatal(account, order)
 	}
 }
 
