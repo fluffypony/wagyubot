@@ -101,8 +101,9 @@ func run(args []string, out io.Writer) error {
 		return err
 	}
 	// Only what the real key signs goes to users. A test signs with its own.
+	var commit string
 	if builtKey != "" && builtKey == release.Key {
-		if err := atTag(root, *version); err != nil {
+		if commit, err = atTag(root, *version); err != nil {
 			return err
 		}
 	}
@@ -119,7 +120,7 @@ func run(args []string, out io.Writer) error {
 	}
 	defer os.RemoveAll(work)
 
-	m := release.Manifest{Version: *version, Date: *date, Files: map[string]release.File{}}
+	m := release.Manifest{Version: *version, Date: *date, Commit: commit, Go: toolchain, Files: map[string]release.File{}}
 	for _, t := range targets {
 		program := filepath.Join(work, t.os+"-"+t.arch)
 		if err := build(root, program, t.os, t.arch, *version, public, toolchain); err != nil {
@@ -224,27 +225,28 @@ func moduleRoot() (string, error) {
 	return filepath.Dir(mod), nil
 }
 
-// atTag refuses to release anything but the source that the tag of the version names.
-func atTag(root, version string) error {
+// atTag refuses to release anything but the source that the tag of the version names,
+// and returns its commit.
+func atTag(root, version string) (string, error) {
 	tag := "v" + version
 	at, err := git(root, "rev-parse", "--verify", "-q", tag+"^{commit}")
 	if err != nil {
-		return fmt.Errorf("there is no tag %s. Commit, then run: git tag %s", tag, tag)
+		return "", fmt.Errorf("there is no tag %s. Commit, then run: git tag %s", tag, tag)
 	}
 	head, err := git(root, "rev-parse", "HEAD")
 	if err != nil {
-		return err
+		return "", err
 	}
 	changed, err := git(root, "status", "--porcelain")
 	switch {
 	case err != nil:
-		return err
+		return "", err
 	case head != at:
-		return fmt.Errorf("this folder is not at the tag %s; run: git checkout %s", tag, tag)
+		return "", fmt.Errorf("this folder is not at the tag %s; run: git checkout %s", tag, tag)
 	case changed != "":
-		return fmt.Errorf("this folder has changes that %s does not have, so nobody could build the same program:\n%s", tag, changed)
+		return "", fmt.Errorf("this folder has changes that %s does not have, so nobody could build the same program:\n%s", tag, changed)
 	}
-	return nil
+	return at, nil
 }
 
 func git(dir string, args ...string) (string, error) {
@@ -257,7 +259,23 @@ func git(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(out.String()), nil
 }
 
-var goLine = regexp.MustCompile(`(?m)^go (\S+)$`)
+var (
+	goLine  = regexp.MustCompile(`(?m)^go (\S+)$`)
+	keyLine = regexp.MustCompile(`(?m)^const Key = "([^"]+)"$`)
+)
+
+// keyOf is the key that a release of the source in root trusts.
+func keyOf(root string) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(root, "internal", "release", "release.go"))
+	if err != nil {
+		return "", err
+	}
+	m := keyLine.FindSubmatch(raw)
+	if m == nil {
+		return "", errors.New("internal/release/release.go names no release key")
+	}
+	return string(m[1]), nil
+}
 
 // toolchainOf is the Go that the source in root asks for, such as go1.27.1.
 func toolchainOf(root string) (string, error) {

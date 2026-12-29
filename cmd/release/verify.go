@@ -85,7 +85,7 @@ func verify(args []string, out io.Writer) error {
 	fmt.Fprintf(out, "Source:    tag v%s, commit %s\n", found, commit)
 	fmt.Fprintf(out, "Built:     %s\n", sum(built))
 	note(root, found, commit, out)
-	return judge(t, built, found, out)
+	return judge(t, built, found, commit, out)
 }
 
 // read looks at the file without running it.
@@ -211,8 +211,12 @@ func rebuild(root, dir, version string, t *target, out io.Writer) (program []byt
 	if err := haveGo(source, t); err != nil {
 		return nil, "", err
 	}
+	key, err := keyOf(source) // a later version may trust another one
+	if err != nil {
+		return nil, "", err
+	}
 	to := filepath.Join(dir, "program")
-	if err := build(source, to, t.goos, t.goarch, version, builtKey, t.goVersion); err != nil {
+	if err := build(source, to, t.goos, t.goarch, version, key, t.goVersion); err != nil {
 		return nil, "", err
 	}
 	program, err = os.ReadFile(to)
@@ -252,10 +256,10 @@ func note(root, version, commit string, out io.Writer) {
 }
 
 // judge compares the three: the file, what the source gives, and what the website has.
-func judge(t *target, built []byte, version string, out io.Writer) error {
+func judge(t *target, built []byte, version, commit string, out io.Writer) error {
 	ctx, done := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer done()
-	site, err := published(ctx, version, t.goos, t.goarch)
+	site, listed, err := published(ctx, version, t.goos, t.goarch)
 	var old *release.NotListed
 	switch {
 	case errors.As(err, &old):
@@ -278,6 +282,9 @@ func judge(t *target, built []byte, version string, out io.Writer) error {
 	}
 	if site != nil && !bytes.Equal(site, t.data) {
 		return fmt.Errorf("NOT IDENTICAL: the file is what the source of v%s builds, but the website lists another program for that version. Do not install from the website", version)
+	}
+	if site != nil && listed != commit {
+		return fmt.Errorf("the program is what the source of v%s builds, but the signed list says that it was built from commit %q and the tag is at %s: somebody has moved the tag", version, listed, commit)
 	}
 	if site == nil {
 		fmt.Fprintf(out, "Identical: the file is what the source of v%s builds. It was not compared with the website.\n", version)

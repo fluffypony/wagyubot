@@ -46,7 +46,9 @@ var (
 type Manifest struct {
 	Version string          `json:"version"`
 	Date    string          `json:"date"`
-	Files   map[string]File `json:"files"` // by system and processor, as darwin-arm64
+	Commit  string          `json:"commit"` // the source that the files are built from
+	Go      string          `json:"go"`     // and the Go that built them
+	Files   map[string]File `json:"files"`  // by system and processor, as darwin-arm64
 }
 
 // File is the archive for one platform.
@@ -264,20 +266,21 @@ type NotListed struct{ Newest string }
 func (e *NotListed) Error() string { return "the website lists only version " + e.Newest }
 
 // Published is the program of a version for a platform as the website has it, checked
-// against the signed list. It is for "release verify".
-func Published(ctx context.Context, version, goos, goarch string) ([]byte, error) {
+// against the signed list, and the commit that the list names. It is for "release
+// verify".
+func Published(ctx context.Context, version, goos, goarch string) (program []byte, commit string, err error) {
 	m, err := latest(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if m.Version != version {
-		return nil, &NotListed{m.Version}
+		return nil, "", &NotListed{m.Version}
 	}
-	var program bytes.Buffer
-	if err := download(ctx, m, goos, goarch, "", &program); err != nil {
-		return nil, err
+	var b bytes.Buffer
+	if err := download(ctx, m, goos, goarch, "", &b); err != nil {
+		return nil, "", err
 	}
-	return program.Bytes(), nil
+	return b.Bytes(), m.Commit, nil
 }
 
 // versionOf runs "program version", which prints "wagyubot 1.2.3".

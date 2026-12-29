@@ -289,16 +289,16 @@ func TestPublished(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in archive is a tar.gz")
 	}
-	got, err := Published(ctx, "1.2.0", runtime.GOOS, runtime.GOARCH)
+	got, _, err := Published(ctx, "1.2.0", runtime.GOOS, runtime.GOARCH)
 	if err != nil || !bytes.Equal(got, program("1.2.0")) {
 		t.Fatal(string(got), err)
 	}
 	var old *NotListed
-	if _, err := Published(ctx, "1.1.0", runtime.GOOS, runtime.GOARCH); !errors.As(err, &old) || old.Newest != "1.2.0" {
+	if _, _, err := Published(ctx, "1.1.0", runtime.GOOS, runtime.GOARCH); !errors.As(err, &old) || old.Newest != "1.2.0" {
 		t.Fatal(err)
 	}
 	s.files["/releases/"+ArchiveName("1.2.0", runtime.GOOS, runtime.GOARCH)] = targz(t, map[string][]byte{"wagyubot": program("6.6.6")})
-	if _, err := Published(ctx, "1.2.0", runtime.GOOS, runtime.GOARCH); err == nil || !strings.Contains(err.Error(), "not the one") {
+	if _, _, err := Published(ctx, "1.2.0", runtime.GOOS, runtime.GOARCH); err == nil || !strings.Contains(err.Error(), "not the one") {
 		t.Fatal(err)
 	}
 }

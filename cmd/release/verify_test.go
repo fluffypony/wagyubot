@@ -12,13 +12,17 @@ import (
 	"github.com/fluffypony/wagyubot/internal/release"
 )
 
+// testKey is not the key of today, as in a version from before a change of keys.
+const testKey = "b2xk"
+
 // source is a small stand-in for this repository, with a tag v1.2.3.
 func source(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	for name, text := range map[string]string{
-		"go.mod":               "module github.com/fluffypony/wagyubot\n\ngo " + strings.TrimPrefix(runtime.Version(), "go") + "\n",
-		"cmd/wagyubot/main.go": "package main\n\nvar version = \"dev\"\n\nfunc main() { println(\"wagyubot\", version) }\n",
+		"go.mod":                      "module github.com/fluffypony/wagyubot\n\ngo " + strings.TrimPrefix(runtime.Version(), "go") + "\n",
+		"cmd/wagyubot/main.go":        "package main\n\nimport _ \"github.com/fluffypony/wagyubot/internal/release\"\n\nvar version = \"dev\"\n\nfunc main() { println(\"wagyubot\", version) }\n",
+		"internal/release/release.go": "package release\n\nconst Key = \"" + testKey + "\"\n\nvar key = Key\n\nfunc init() { println(key) }\n",
 	} {
 		put(t, filepath.Join(root, name), text)
 	}
@@ -55,18 +59,27 @@ func released(t *testing.T, root string) string {
 		t.Fatal(err)
 	}
 	to := filepath.Join(t.TempDir(), "wagyubot")
-	if err := build(root, to, runtime.GOOS, runtime.GOARCH, "1.2.3", builtKey, toolchain); err != nil {
+	if err := build(root, to, runtime.GOOS, runtime.GOARCH, "1.2.3", testKey, toolchain); err != nil {
 		t.Fatal(err)
 	}
 	return to
 }
 
-// website makes the website list what the file holds, or what the test says.
+// website makes the website list a program, built from the commit of the tag.
 func website(t *testing.T, program []byte, err error) {
+	t.Helper()
+	commit, e := git(".", "rev-parse", "v1.2.3^{commit}")
+	if e != nil {
+		t.Fatal(e)
+	}
+	lists(t, program, commit, err)
+}
+
+func lists(t *testing.T, program []byte, commit string, err error) {
 	t.Helper()
 	old := published
 	t.Cleanup(func() { published = old })
-	published = func(context.Context, string, string, string) ([]byte, error) { return program, err }
+	published = func(context.Context, string, string, string) ([]byte, string, error) { return program, commit, err }
 }
 
 func verified(t *testing.T, args ...string) (string, error) {
@@ -116,6 +129,10 @@ func TestVerify(t *testing.T) {
 	out, err = verified(t, file)
 	says(t, out, err, false, "the website lists another program")
 
+	lists(t, program, "0123456789", nil)
+	out, err = verified(t, file)
+	says(t, out, err, false, "somebody has moved the tag")
+
 	// What is changed or added here does not get into the build, and is pointed out.
 	website(t, program, nil)
 	put(t, filepath.Join(root, "cmd/wagyubot/extra.go"), "package main\n\nfunc init() { println(\"extra\") }\n")
@@ -158,13 +175,19 @@ func TestOtherGo(t *testing.T) {
 
 func TestReleaseOnlyFromItsTag(t *testing.T) {
 	root := source(t)
-	if err := atTag(root, "1.2.3"); err != nil {
-		t.Fatal(err)
+	commit, err := atTag(root, "1.2.3")
+	if head, _ := git(root, "rev-parse", "HEAD"); err != nil || len(commit) != 40 || commit != head {
+		t.Fatal(commit, err)
 	}
-	says(t, "", atTag(root, "1.2.4"), false, "there is no tag v1.2.4")
+	refuses := func(version string, words ...string) {
+		t.Helper()
+		_, err := atTag(root, version)
+		says(t, "", err, false, words...)
+	}
+	refuses("1.2.4", "there is no tag v1.2.4")
 	put(t, filepath.Join(root, "new.go"), "package new\n")
-	says(t, "", atTag(root, "1.2.3"), false, "has changes that v1.2.3 does not have", "new.go")
+	refuses("1.2.3", "has changes that v1.2.3 does not have", "new.go")
 	inGit(t, root, "add", ".")
 	inGit(t, root, "commit", "-q", "-m", "two")
-	says(t, "", atTag(root, "1.2.3"), false, "is not at the tag v1.2.3")
+	refuses("1.2.3", "is not at the tag v1.2.3")
 }
