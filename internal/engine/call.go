@@ -114,10 +114,9 @@ func wants(m *market.Market, t *Trader, r CallRule, stands bool) bool {
 		m.Slow >= premium && m.Fast >= premium
 }
 
-// amount is how much XMR a call asks for, or 0 when that is too little to ask, or less than
-// Wagyu's bridge takes. It is
-// the room below the HXMR limit, but no more than the account can hedge: with the
-// short on the perp grown by it, Room must still be hedgeRoom.
+// amount is how much XMR a call asks for, or 0 when that is too little to ask, or less
+// than Wagyu's bridge takes. It is the room below the HXMR limit, but no more than the
+// account can hedge: with the short on the perp grown by it, Room must still be hedgeRoom.
 func amount(m *market.Market, t *Trader) float64 {
 	price, b := m.Price(), t.Venue.Balance()
 	room := (t.Params.Cap*t.Params.Budget - b.HXMR*math.Max(m.Worth(), price)) / m.Worth()

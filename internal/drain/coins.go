@@ -125,10 +125,10 @@ func owned(chain int64, address, coin string) bool {
 	return n.BitLen() > 16 && !strings.EqualFold(address[2:], strings.Repeat("e", 40))
 }
 
-// mistyped says what is wrong with an address that a person typed for coins of the coin at
-// coin to go to, or "". Wagyu saves a
-// refund address once, so the form alone is not enough: a Solana address is 32 bytes, and
-// on chains like Ethereum the case of the letters checks the rest, where both are used.
+// mistyped says what is wrong with an address that a person typed for the coin at coin to
+// go to, or "". Wagyu saves a refund address once, so the form alone is not enough: a
+// Solana address is 32 bytes, and on chains like Ethereum the case of the letters checks
+// the rest, where both are used.
 func mistyped(chain int64, address, coin string) string {
 	if !formed(chain, address) || chain == wagyu.Solana && !bytes32(address) {
 		return "that is not an address on " + chainName(chain)

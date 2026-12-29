@@ -306,8 +306,7 @@ func (r *record) take(o *wagyu.Order, now int64) {
 	if d := o.Delivered; d != nil && !plainSymbol.MatchString(d.Symbol) {
 		d.Symbol = "another coin"
 	}
-	// Also of the read before: 0.10.0 kept no more than that.
-	r.Most = larger(larger(r.Most, r.arrived()), o.Arrived)
+	r.Most = larger(r.Most, o.Arrived)
 	r.Read, r.Problem = o, ""
 	switch o.State.Kind {
 	case processing, actionRequired, paused:
