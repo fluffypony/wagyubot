@@ -57,6 +57,10 @@ export function pay(o, said, words) {
       h("figcaption", { class: "quiet" }, words.caption || words.qr)));
 }
 
+/** What to do with the first order of a kind, as nobody can take one back. */
+export const firstTime = (orders, kind, words) =>
+  (orders.some((o) => o.kind === kind && o.state === "completed") ? "" : h("p", { class: "note" }, icon("info"), `The first time, ${words} has arrived.`));
+
 /** Hides what says where to send, once the dialog knows of news that it does not show
  * yet: an address may have been withdrawn. After a moment only, so that nothing flickers
  * when the answer comes as it should. */

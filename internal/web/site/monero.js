@@ -5,7 +5,7 @@ import { $, h, icon, text, changed } from "./dom.js";
 import { get, post } from "./api.js";
 import { clock, when, money } from "./format.js";
 import { wallets, lookForWallets } from "./wallets.js";
-import { short, link, failure, copy, number, pay, refund, late, countdown, setEnds, unchanging, enterMoves, veil, stale } from "./order.js";
+import { short, link, failure, copy, number, pay, refund, late, countdown, setEnds, unchanging, enterMoves, firstTime, veil, stale } from "./order.js";
 
 const BRIDGE = "https://wagyu.xyz/bridge";
 const QUIET = 700; // ms without typing before the bot asks Wagyu for a quote
@@ -311,7 +311,7 @@ export function monero(state, swaps) {
               row("Buying back the hedge costs about", `$${e.hedge} (${e.hedgePercent}%)`)),
             h("p", { class: "quiet" }, "The percentages are of the amount. Wagyu does not guarantee what arrives."),
             e.dear ? h("p", { class: "note" }, icon("info"), "Under $50, the fixed charge of 1 USDC makes this dear.") : "",
-            e.first ? h("p", { class: "note" }, icon("info"), "The first time, take out a small amount and wait until it has arrived.") : "");
+            firstTime(view.orders, "withdraw", "take out a small amount and wait until it"));
           decide.hidden = false;
         } catch (error) {
           if (flow && n === quoted) estimate.replaceChildren(failure(error.message));
@@ -334,7 +334,7 @@ export function monero(state, swaps) {
     const button = h("button", { type: "submit", class: "btn primary" }, words);
     const request = () => (amount.value.trim() && address.value.trim() ? { amount: amount.value.trim(), address: address.value.trim() } : null);
     return enterMoves(h("form", { novalidate: true, onsubmit: submit(button, words, out, "/api/drain/in", request, () => {}) },
-      amountLabel, amount, addressLabel, address, facts(IN),
+      amountLabel, amount, addressLabel, address, facts(IN), firstTime(view.orders, "deposit", "send a small amount and wait until it"),
       h("p", { class: "quiet" }, "The next step shows where to send the Monero. Nothing is sold until you send it. The bot buys no HXMR while it waits for yours."),
       out, h("div", { class: "buttons" }, button)), button);
   }

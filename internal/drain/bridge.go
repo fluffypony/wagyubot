@@ -116,7 +116,6 @@ type OutEstimate struct {
 	HedgePercent string `json:"hedgePercent"`
 	Value        string `json:"value"`          // USD of the amount
 	Dear         bool   `json:"dear,omitempty"` // under $50, where the 1 USDC weighs
-	First        bool   `json:"first,omitempty"`
 
 	atomic string
 }
@@ -155,15 +154,12 @@ func (s *Service) QuoteOut(ctx context.Context, q OutRequest) (*OutEstimate, err
 	}
 	value := xmrFloat(amount) * h.Worth
 	share := func(part float64) string { return strconv.FormatFloat(100*part, 'f', 1, 64) }
-	s.mu.Lock()
-	first := !slices.ContainsFunc(s.orders, func(r *record) bool { return r.Dir == wagyu.Withdraw && r.State == completed })
-	s.mu.Unlock()
 	return &OutEstimate{
 		Account: live, Out: quote.Net, Amount: wholes(amount, wagyu.XMRDecimals), Address: to,
 		Arrives: wholes(quote.Net, wagyu.XMRDecimals), Fee: wholes(quote.Fee, wagyu.XMRDecimals), FeePercent: share(xmrFloat(quote.Fee) / xmrFloat(amount)),
 		USDC: strconv.Itoa(newAccountFee), USDCPercent: share(newAccountFee / value),
 		Hedge: strconv.FormatFloat(value*h.Hedge, 'f', 2, 64), HedgePercent: share(h.Hedge),
-		Value: strconv.FormatFloat(value, 'f', 2, 64), Dear: value < dearUnder, First: first,
+		Value: strconv.FormatFloat(value, 'f', 2, 64), Dear: value < dearUnder,
 		atomic: amount,
 	}, nil
 }

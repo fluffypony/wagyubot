@@ -5,7 +5,7 @@ import { $, h, icon, text } from "./dom.js";
 import { get, post } from "./api.js";
 import { when } from "./format.js";
 import { wallets, lookForWallets } from "./wallets.js";
-import { short, link, failure, number, pay, refund, late, countdown, setEnds, unchanging, enterMoves, veil, stale } from "./order.js";
+import { short, link, failure, number, pay, refund, late, countdown, setEnds, unchanging, enterMoves, firstTime, veil, stale } from "./order.js";
 
 const POLICY = "https://docs.wagyu.xyz/compliance-policy";
 const QUIET = 700; // ms without typing before the bot asks Wagyu for a quote
@@ -396,6 +396,7 @@ export function drain(state, monero) {
           e.cost ? row("The swap costs about", `$${e.cost}, ${e.percent}%`) : ""),
         h("p", { class: "quiet" }, `The amount that arrives is an estimate that nobody guarantees. ${e.time}`),
         ...[e.dear, e.small].filter(Boolean).map((words) => h("p", { class: "note" }, icon("info"), words)),
+        e.dear || e.refuse ? "" : firstTime(view.orders, undefined, "send a small amount and wait until the USDC"),
         e.refuse ? failure(e.refuse) : "");
       decide.hidden = !!e.refuse;
       play.hidden = state()?.mode !== "paper";

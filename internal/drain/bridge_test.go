@@ -214,7 +214,7 @@ func TestOut(t *testing.T) {
 	r.fund(0.5, 100)
 	e, err := r.s.QuoteOut(ctx, out)
 	r.must(err)
-	if e.Arrives != "0.098" || e.Fee != "0.002" || e.FeePercent != "2.0" || e.USDC != "1" || e.USDCPercent != "3.3" || e.Value != "30.00" || !e.Dear || !e.First {
+	if e.Arrives != "0.098" || e.Fee != "0.002" || e.FeePercent != "2.0" || e.USDC != "1" || e.USDCPercent != "3.3" || e.Value != "30.00" || !e.Dear {
 		t.Fatalf("%+v", e)
 	}
 	if v := r.s.View(); v.HXMR != "0.5" || !v.Live {
@@ -269,9 +269,6 @@ func TestOut(t *testing.T) {
 	r.expect(s, completed, "Wagyu paid out the Monero", "Look for it in your Monero wallet", "budget does not change")
 	if s.PaysTo != standard || s.TxID != "f00d" || s.Expected != "0.098" || s.Support {
 		t.Fatalf("%+v", s)
-	}
-	if e, err := r.s.QuoteOut(ctx, out); err != nil || e.First {
-		t.Fatal("the first time is over", err)
 	}
 }
 
