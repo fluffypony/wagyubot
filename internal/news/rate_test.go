@@ -322,11 +322,16 @@ func TestThefts(t *testing.T) {
 			[]string{" $200M", " over $200 million in user funds", " 60,000 ETH", " funds"}, []string{" from "}, places, ends),
 		join([]string{"$200M stolen", "$200M was stolen", "$200M stolen by North Korean hackers", "User funds drained by hackers", "Bridge exploit drains $200M"}, []string{" from "}, places, ends),
 		join(places, []string{" loses $200M in bridge hack", " loses over $200 million to hackers", " suffers $200M exploit", " confirms a $200 million hack", " hack drains $200M", " exploited for $200M"}),
-		join([]string{"Hackers drain ", "$200M hack hits ", "Attack on "}, places, ends))
+		join([]string{"Hackers drain ", "Thieves empty ", "$200M hack hits ", "$200M exploit rocks ", "Attack on "}, places, ends),
+		[]string{"PLACE hack claims $200M", "PLACE bridge compromised: $90M stolen", "PLACE's bridge emptied in overnight attack", "PLACE's bridge is being drained",
+			"$200M vanishes from PLACE's bridge", "$200M in Monero missing from PLACE's reserves", "PLACE bridge funds were stolen"})
 	none := slices.Concat(
 		join([]string{"Rival takes market share", "$500M in TVL drained", "Trader takes $2M profit", "Hacker withdraws stolen $20M", "Drift attacker moves $20M in stolen funds",
 			"No funds stolen", "Hackers drain $5M from wallets, move funds", "Whale withdraws $50M"}, []string{" from "}, places, ends),
-		join([]string{"PLACE user", "PLACE trader"}, []string{" loses $21M in hack", " drained of $21M", " hacked for $5M"}))
+		join([]string{"PLACE user", "PLACE trader"}, []string{" loses $21M in hack", " drained of $21M", " hacked for $5M"}),
+		[]string{"Rival steals $700M from PLACE", "PLACE hack claims are baseless, team says", "PLACE hack claims spark record outflows", "PLACE hack reports are nonsense",
+			"PLACE hack scare: $256M leaves in a day", "No PLACE hack, team says", "PLACE confirms theft did not affect its bridge", "PLACE's hack-proof bridge draws praise",
+			"No funds missing from PLACE's bridge", "PLACE bridge receives stolen $20M", "PLACE bridge funds not stolen"})
 	for place, kind := range map[string]string{"Hyperliquid": hlTrouble, "Wagyu": wagyu} {
 		for _, l := range thefts {
 			title := strings.ReplaceAll(l, "PLACE", place)
