@@ -248,8 +248,13 @@ func TestCheck(t *testing.T) {
 	list = strings.TrimSuffix(list, ",") + `],"total":8}]},"code":0}`
 	post := ""
 	for i := range 8 {
+		// The last two posts have the same title.
+		title := i
+		if i == 6 {
+			title = 7
+		}
 		post += fmt.Sprintf(`<div class="tgme_widget_message" data-post="example/%d"><div class="tgme_widget_message_photo_wrap" style="x"></div>`+
-			`<div class="tgme_widget_message_text js-message_text">Story %d<br/><b>%s</b> %s</div><time datetime="2026-12-23T10:00:00+00:00"></time></div>`, i, i, long, long)
+			`<div class="tgme_widget_message_text js-message_text">Story %d<br/><b>%s</b> %s</div><time datetime="2026-12-23T10:00:00+00:00"></time></div>`, i, title, long, long)
 	}
 
 	var looks int

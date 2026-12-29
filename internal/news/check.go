@@ -78,7 +78,8 @@ func check(ctx context.Context, file string, w io.Writer, pause time.Duration) e
 		}
 		fmt.Fprintf(w, "Closed for Monero: %s.\n", closed)
 	}
-	ids := map[string]string{}
+	// A channel may give several posts one title, such as a weekly one.
+	ids := map[string][]string{}
 	for _, it := range items {
 		title := it.title
 		if title == "" {
@@ -94,7 +95,7 @@ func check(ctx context.Context, file string, w io.Writer, pause time.Duration) e
 		}
 		j := rate(about, it.title, it.body)
 		fmt.Fprintf(w, "%s  %-19s %-13s %.100s\n", at, j.kind, weightNames[j.weight], title)
-		ids[title] = f.id(it.guid)
+		ids[title] = append(ids[title], f.id(it.guid))
 	}
 
 	select {
@@ -112,8 +113,8 @@ func check(ctx context.Context, file string, w io.Writer, pause time.Duration) e
 		if title == "" {
 			title, _, _ = strings.Cut(it.body, "\n")
 		}
-		if id, ok := ids[title]; ok {
-			if id != f.id(it.guid) {
+		if known, ok := ids[title]; ok {
+			if !slices.Contains(known, f.id(it.guid)) {
 				return fmt.Errorf("the ID of %q changed from one look to the next: the bot would take it for news each time", title)
 			}
 			same++
