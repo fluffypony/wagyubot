@@ -44,11 +44,11 @@
 .chart-title { margin: 0 0 0.5rem; }
 .chart { position: relative; }
 .chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.chart text { font: 500 13px var(--text); fill: var(--ink-2); }
+.chart text { font: 500 0.8125rem var(--text); fill: var(--ink-2); }
 .chart .strong { fill: var(--ink); font-weight: 600; }
 .closeup { height: clamp(260px, 44vh, 400px); }
-.overview { height: 120px; }
-.account { height: 140px; }
+.overview { height: 7.5rem; }
+.account { height: 8.75rem; }
 .overview, .account { cursor: ew-resize; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 
 .chart .line { fill: none; stroke-linejoin: round; stroke-linecap: round; }

@@ -111,15 +111,20 @@ async function live({ budget, risk }) {
   connect();
   let n = 0;
   let last = Date.now();
+  let begun = last; // 0 once the first books are here
   setInterval(() => {
     const now = Date.now();
     // A tab that slept has missed the market. What it kept is old.
     const slept = now - last > 10_000;
     last = now;
     if (slept) heard = now;
+    if (slept && begun) begun = now;
+    // The candles came but no live price does: something on the way blocks the socket.
+    if (begun && now - begun > 20_000) return postMessage({ type: "error", what: "exchange", message: "no live prices" });
     if ((slept || now - heard > 15_000) && ws.onclose) lost();
     if (++n % 80 === 0 && ws.readyState === WebSocket.OPEN) ws.send('{"method":"ping"}');
     const out = b.tick(now);
+    if (out.frames.length) begun = 0;
     send("live", 0, out, { problem: out.problem, fills: out.fills });
   }, 250);
 }

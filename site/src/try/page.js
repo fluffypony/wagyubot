@@ -1,4 +1,4 @@
-import { WIDTH, F, chart, closeup, overview, account, dollars, clock } from "/try/chart.js";
+import { WIDTH, F, chart, closeup, overview, account, left, dollars, clock } from "/try/chart.js";
 
 const $ = (s) => document.querySelector(s);
 const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -47,9 +47,11 @@ const NAMES = {
   signers: "Keys of the reserve changed",
 };
 const nameOf = (key) => NAMES[key] ?? key;
+// The program has a button that clears this rule.
+const textOf = (e) => e.text + (e.key === "drawdown" ? " This page has no button for that." : "");
 
 function line(e) {
-  if (e.k === "on") return [`${nameOf(e.key)}. ${e.text}`, "rule"];
+  if (e.k === "on") return [`${nameOf(e.key)}. ${textOf(e)}`, "rule"];
   if (e.k === "off") return [`${nameOf(e.key)}: over.`, "rule over"];
   const coins = e.sz.toLocaleString("en-US", { maximumFractionDigits: e.coin === "XMR" ? 3 : 2 });
   if (e.coin === "XMR") return [e.side < 0 ? `Hedged: sold ${coins} XMR short at ${dollars(e.px)}` : `Bought back ${coins} XMR of the hedge at ${dollars(e.px)}`, "hedge"];
@@ -58,29 +60,29 @@ function line(e) {
 
 const item = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text, className: cls ?? "" });
 
-/** Fills the list of rules in force and the log, up to time t. */
-function lists(rulesBox, logBox, events, t, key, seek) {
-  let n = 0;
-  while (n < events.length && events[n].t <= t) n++;
-  const state = `${key} ${n}`;
+/** Brings the rules in force up to date with what happened next. */
+function follow(rules, events) {
+  for (const e of events) {
+    if (e.k === "on") rules.set(e.key, e);
+    else if (e.k === "off") rules.delete(e.key);
+  }
+  return rules;
+}
+
+/** Fills the list of rules in force and the log, unless they show this state already. */
+function lists(rulesBox, logBox, state, inForce, events, seek) {
   if (logBox.dataset.state === state) return;
   logBox.dataset.state = state;
 
-  const active = new Map();
-  for (const e of events.slice(0, n)) {
-    if (e.k === "on") active.set(e.key, e);
-    else if (e.k === "off") active.delete(e.key);
-  }
-  const rules = [...active.values()].map((e) => {
+  const rules = [...inForce().values()].map((e) => {
     const li = document.createElement("li");
-    li.append(item("b", nameOf(e.key)), ` since ${clock(e.t)}. ${e.text}`);
+    li.append(item("b", nameOf(e.key)), ` since ${clock(e.t)}. ${textOf(e)}`);
     return li;
   });
   rulesBox.replaceChildren(...(rules.length ? rules : [item("li", "None.", "empty")]));
 
   const rows = [];
-  for (let i = n - 1; i >= Math.max(0, n - 200); i--) {
-    const e = events[i];
+  for (const e of events.slice(-200).reverse()) {
     const [text, cls] = line(e);
     const li = item("li", "", cls);
     const when = item("time", clock(e.t));
@@ -167,7 +169,11 @@ function draw() {
 
   set("#now-bids", frame ? orders(frame, "bids").text : "–");
   set("#now-asks", frame ? orders(frame, "asks").text : "–");
-  lists($("#rules"), $("#log"), run?.events ?? [], frame ? t : 0, run?.key, goTo);
+  const events = run?.events ?? [];
+  let n = 0;
+  while (frame && n < events.length && events[n].t <= t) n++;
+  const past = events.slice(0, n);
+  lists($("#rules"), $("#log"), `${run?.key} ${n}`, () => follow(new Map(), past), past, goTo);
 
   set("#play", playing ? "Pause" : over ? "Play again" : "Play");
   drawClose();
@@ -228,6 +234,7 @@ function play(on) {
  * is not computed yet shows as soon as it is. */
 function goTo(t) {
   if (!run) return;
+  run.autoplay = false;
   play(false);
   const frames = Math.min(FRAMES, Math.max(0, Math.ceil((t - MARK) / EVERY)));
   position = pace[frames];
@@ -265,10 +272,7 @@ function replayWorker() {
     for (const b of ["#seek", "#to-fall", "#to-end", "#play", "#table-button"]) $(b).disabled = !run.count;
     if (run.done) ready();
     // With less motion nothing plays by itself: it shows the fall, and waits.
-    if (run.autoplay && run.count && still.matches && run.count * EVERY + MARK >= FALL_TO) {
-      run.autoplay = false;
-      goTo(MARK + 15 * 3600 + 12 * 60);
-    }
+    if (run.autoplay && still.matches && run.count * EVERY + MARK >= FALL_TO) goTo(MARK + 15 * 3600 + 12 * 60);
     redraw();
   };
   return worker;
@@ -321,10 +325,7 @@ $("#setup").addEventListener("submit", (e) => {
 });
 // The bot is fetched when the visitor is about to start, not with the page.
 for (const kind of ["pointerenter", "focus", "touchstart"]) $("#start").addEventListener(kind, replayWorker, { once: true, passive: true });
-$("#setup").addEventListener("change", () => {
-  if (started) choose();
-  if (liveWorker) startLive();
-});
+$("#setup").addEventListener("change", () => started && choose());
 $("#retry").addEventListener("click", () => (run && started ? (choose(), still.matches || play(true)) : start()));
 $("#play").addEventListener("click", () => {
   if (!playing && frameAt() === FRAMES - 1) position = 0;
@@ -334,18 +335,33 @@ $("#to-fall").addEventListener("click", () => goTo(MARK + 15 * 3600 + 12 * 60));
 $("#to-end").addEventListener("click", () => goTo(MARK + 86_400));
 $("#seek").addEventListener("input", (e) => goTo(MARK + e.target.value * 60));
 
-// A finger or a mouse on the day's charts moves in time.
+// A finger or a mouse on the day's charts moves in time. A finger may also be about to
+// scroll the page, so it must move sideways first, or tap.
 for (const box of [$("#overview"), $("#account")]) {
+  let down; // where a finger went down that has not moved sideways yet
   const move = (e) => {
     const rect = box.getBoundingClientRect();
-    goTo(MARK + Math.max(0, Math.min(1, (e.clientX - rect.left - 46) / (rect.width - 46))) * 86_400);
+    goTo(MARK + Math.max(0, Math.min(1, (e.clientX - rect.left - left()) / (rect.width - left()))) * 86_400);
+  };
+  const take = (e) => {
+    down = undefined;
+    box.setPointerCapture(e.pointerId);
+    move(e);
   };
   box.addEventListener("pointerdown", (e) => {
     if (!run?.count) return;
-    box.setPointerCapture(e.pointerId);
-    move(e);
+    if (e.pointerType === "touch") down = e.isPrimary ? e.clientX : undefined;
+    else take(e);
   });
-  box.addEventListener("pointermove", (e) => box.hasPointerCapture(e.pointerId) && move(e));
+  box.addEventListener("pointermove", (e) => {
+    if (box.hasPointerCapture(e.pointerId)) move(e);
+    else if (down !== undefined && Math.abs(e.clientX - down) > 8) take(e);
+  });
+  box.addEventListener("pointerup", (e) => {
+    if (down !== undefined) move(e);
+    down = undefined;
+  });
+  box.addEventListener("pointercancel", () => (down = undefined)); // it scrolls
 }
 
 /** The numbers behind the charts, hour by hour. */
@@ -376,7 +392,7 @@ $("#table-button").addEventListener("click", () => table(true));
 
 const LIVE = 600; // seconds that the live chart shows
 let liveWorker;
-let live; // {frames, count, events, budget, fills, problem}
+let live; // {frames, count, events, heard, rules, budget, risk, fills, problem}
 const liveView = { id: "live" };
 
 const drawLive = chart($("#live-chart"), (s, w, h) => {
@@ -390,7 +406,7 @@ const drawLive = chart($("#live-chart"), (s, w, h) => {
 function showLive() {
   const frame = live.count ? live.frames.subarray((live.count - 1) * WIDTH, live.count * WIDTH) : null;
   let text = "Loading the bot and the last two days of prices…";
-  if (frame) text = live.problem ? `Not quoting: ${live.problem}.` : "Quoting on live prices, with play money.";
+  if (frame) text = live.problem ? `Not quoting: ${live.problem}.` : `Quoting on live prices with ${dollars(live.budget, 0)} of play money and the ${live.risk} setting.`;
   set("#live-status", text);
   set("#l-value", frame ? dollars(frame[F.value]) : "–");
   set("#l-value-note", `started with ${dollars(live.budget, 0)}`);
@@ -400,7 +416,7 @@ function showLive() {
     set(`#l-${side}`, o?.n ? dollars(o.first) : "–");
     set(`#l-${side}-note`, o ? (o.n ? `${side === "bids" ? "highest" : "lowest"} of ${o.n}` : o.why || "none") : "\u00a0");
   }
-  lists($("#live-rules"), $("#live-log"), live.events, frame ? frame[F.t] : 0, `live ${live.id}`);
+  lists($("#live-rules"), $("#live-log"), `${live.id} ${live.heard}`, () => live.rules, live.events);
   drawLive();
 }
 
@@ -415,7 +431,7 @@ let lives = 0;
 function startLive() {
   stopLive("");
   const { budget, risk } = settings();
-  live = { id: ++lives, frames: new Float64Array(LIVE * WIDTH), count: 0, events: [], budget };
+  live = { id: ++lives, frames: new Float64Array(LIVE * WIDTH), count: 0, events: [], heard: 0, rules: new Map(), budget, risk };
   liveWorker = new Worker("/try/worker.js");
   const gone = "The bot could not be loaded. Check the connection and that your browser has WebAssembly, then try again.";
   liveWorker.onerror = (e) => {
@@ -433,8 +449,9 @@ function startLive() {
         live.frames.set(m.frames, live.count * WIDTH);
         live.count += n;
       }
-      live.events.push(...m.events);
-      live.events.splice(0, live.events.length - 500);
+      follow(live.rules, m.events);
+      live.heard += m.events.length;
+      live.events = [...live.events, ...m.events].slice(-500);
       Object.assign(live, { problem: m.problem, fills: m.fills });
     }
     showLive();

@@ -7,6 +7,12 @@ export const PAUSED = 2;
 export const dollars = (x, digits = 2) => (x < 0 ? "\u2212$" : "$") + Math.abs(x).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 export const clock = (t) => new Date(t * 1000).toISOString().slice(11, 16);
 
+// The charts' words grow with the visitor's text size, and so does the room for them.
+let size = 1;
+const grown = (px) => px * size;
+/** The room for the prices at the left of a chart, px. */
+export const left = () => grown(46);
+
 function svg(tag, attrs = {}, text) {
   const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
@@ -20,6 +26,7 @@ export function chart(box, draw) {
     const w = box.clientWidth;
     const h = box.clientHeight;
     if (!w) return;
+    size = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
     const s = svg("svg", { viewBox: `0 0 ${w} ${h}` });
     draw(s, w, h);
     box.querySelector("svg")?.remove();
@@ -72,11 +79,11 @@ function steps(n, x, y) {
  * price range between two drawings, so that it moves smoothly while the day plays.
  */
 export function closeup(s, w, h, { frames, end, events, span, start, every, view, smooth }) {
-  const [left, right, top, foot] = [46, 8, 10, 22];
+  const [side, right, top, foot, up, half] = [left(), 8, 10, grown(22), grown(4), grown(18)];
   const t = end >= 0 ? frames[end * WIDTH + F.t] : start;
   const t1 = Math.max(t, start + span);
   const t0 = t1 - span;
-  const x = (at) => left + ((at - t0) / span) * (w - left - right);
+  const x = (at) => side + ((at - t0) / span) * (w - side - right);
   let first = end;
   while (first > 0 && frames[(first - 1) * WIDTH + F.t] >= t0) first--;
   const n = end < 0 ? 0 : end - first + 1;
@@ -103,17 +110,17 @@ export function closeup(s, w, h, { frames, end, events, span, start, every, view
   [low, high] = [view.low, view.high];
   const y = (v) => top + ((high - v) / (high - low)) * (h - top - foot);
 
-  const step = nice(high - low, Math.max(2, Math.floor((h - top - foot) / 52)));
+  const step = nice(high - low, Math.max(2, Math.floor((h - top - foot) / grown(52))));
   for (let v = Math.ceil(low / step) * step; v < high; v += step) {
-    s.append(svg("line", { x1: left, x2: w - right, y1: y(v), y2: y(v), class: "grid" }), svg("text", { x: 0, y: y(v) + 4 }, dollars(v, step < 1 ? 2 : 0)));
+    s.append(svg("line", { x1: side, x2: w - right, y1: y(v), y2: y(v), class: "grid" }), svg("text", { x: 0, y: y(v) + up }, dollars(v, step < 1 ? 2 : 0)));
   }
   const tick = every(w);
   for (let v = Math.ceil(t0 / tick) * tick; v <= t1; v += tick) {
-    if (x(v) < w - right - 18) s.append(svg("text", { x: Math.max(x(v), left + 18), y: h - 4, "text-anchor": "middle" }, clock(v)));
+    if (x(v) < w - right - half) s.append(svg("text", { x: Math.max(x(v), side + half), y: h - up, "text-anchor": "middle" }, clock(v)));
   }
 
   const clip = svg("clipPath", { id: "clip-" + view.id });
-  clip.append(svg("rect", { x: left, y: 0, width: w - left - right, height: h - foot }));
+  clip.append(svg("rect", { x: side, y: 0, width: w - side - right, height: h - foot }));
   const g = svg("g", { "clip-path": `url(#clip-${view.id})` });
   s.append(clip, g);
 
@@ -139,8 +146,8 @@ export function closeup(s, w, h, { frames, end, events, span, start, every, view
     if (at(i, F.low) > 0) traded += `M${tx(i).toFixed(1)} ${y(at(i, F.low)).toFixed(1)}V${y(at(i, F.high)).toFixed(1)}`;
   }
   g.append(svg("path", { d: traded, class: "traded" }));
-  for (const [f, side] of [[F.bids, "bids"], [F.asks, "asks"]]) {
-    for (let level = 2; level >= 0; level--) g.append(svg("path", { d: steps(n, tx, price(f + level)), class: `order ${side}` + (level ? " far" : "") }));
+  for (const [f, kind] of [[F.bids, "bids"], [F.asks, "asks"]]) {
+    for (let level = 2; level >= 0; level--) g.append(svg("path", { d: steps(n, tx, price(f + level)), class: `order ${kind}` + (level ? " far" : "") }));
   }
   for (const e of events) {
     if (e.k !== "fill" || e.coin === "XMR" || e.t < t0 || e.t > t) continue;
@@ -163,10 +170,10 @@ function columns(n, total, w, low, high, last) {
 
 /** The whole day's prices, with the part that the close-up shows. */
 export function overview(s, w, h, { frames, count, total, end, span, start }) {
-  const [left, top, foot] = [46, 6, 20];
-  const x = (at) => left + ((at - start) / 86_400) * (w - left);
-  for (const hour of [6, 12, 18]) s.append(svg("line", { x1: x(start + hour * 3600), x2: x(start + hour * 3600), y1: top, y2: h - foot, class: "grid" }), svg("text", { x: x(start + hour * 3600), y: h - 4, "text-anchor": "middle" }, clock(hour * 3600)));
-  s.append(svg("line", { x1: left, x2: w, y1: h - foot, y2: h - foot, class: "axis" }));
+  const [side, top, foot, up] = [left(), 6, grown(20), grown(4)];
+  const x = (at) => side + ((at - start) / 86_400) * (w - side);
+  for (const hour of [6, 12, 18]) s.append(svg("line", { x1: x(start + hour * 3600), x2: x(start + hour * 3600), y1: top, y2: h - foot, class: "grid" }), svg("text", { x: x(start + hour * 3600), y: h - up, "text-anchor": "middle" }, clock(hour * 3600)));
+  s.append(svg("line", { x1: side, x2: w, y1: h - foot, y2: h - foot, class: "axis" }));
   if (count < 2) return;
   const v = (i, f) => frames[i * WIDTH + f];
   let low = Infinity;
@@ -179,14 +186,14 @@ export function overview(s, w, h, { frames, count, total, end, span, start }) {
     }
   }
   const y = (p) => top + ((high - p) / (high - low)) * (h - top - foot - 4);
-  s.append(svg("text", { x: 0, y: y(high) + 10 }, dollars(high, 0)), svg("text", { x: 0, y: y(low) }, dollars(low, 0)));
-  const wide = Math.floor(w - left);
+  s.append(svg("text", { x: 0, y: y(high) + grown(10) }, dollars(high, 0)), svg("text", { x: 0, y: y(low) }, dollars(low, 0)));
+  const wide = Math.floor(w - side);
   const hx = columns(count, total, wide, (i) => v(i, F.low) || Infinity, (i) => v(i, F.high) || -Infinity, (i) => v(i, F.last));
   const xm = columns(count, total, wide, (i) => v(i, F.xmr), (i) => v(i, F.xmr), (i) => v(i, F.xmr));
-  const cx = (list) => (i) => left + list[i].c + 0.5;
+  const cx = (list) => (i) => side + list[i].c + 0.5;
   s.append(svg("path", { d: path(xm.length, cx(xm), (i) => y(xm[i].last)), class: "line xmr" }));
   const range = hx.filter((c) => c.low <= c.high);
-  s.append(svg("path", { d: path(range.length, cx(range), (i) => y(range[i].high)) + range.map((c) => `L${left + c.c + 0.5} ${y(c.low).toFixed(1)}`).reverse().join("") + "z", class: "range" }));
+  s.append(svg("path", { d: path(range.length, cx(range), (i) => y(range[i].high)) + range.map((c) => `L${side + c.c + 0.5} ${y(c.low).toFixed(1)}`).reverse().join("") + "z", class: "range" }));
   s.append(svg("path", { d: path(hx.length, cx(hx), (i) => (hx[i].last > 0 ? y(hx[i].last) : NaN)), class: "line hxmr" }));
   if (end >= 0) {
     const t = v(end, F.t);
@@ -198,11 +205,11 @@ export function overview(s, w, h, { frames, count, total, end, span, start }) {
 
 /** What the account gained or lost up to frame end, and its largest fall. */
 export function account(s, w, h, { frames, count, total, end, start, base }) {
-  const [left, top, foot] = [46, 18, 20];
-  const x = (at) => left + ((at - start) / 86_400) * (w - left);
-  for (const hour of [6, 12, 18]) s.append(svg("line", { x1: x(start + hour * 3600), x2: x(start + hour * 3600), y1: top, y2: h - foot, class: "grid" }), svg("text", { x: x(start + hour * 3600), y: h - 4, "text-anchor": "middle" }, clock(hour * 3600)));
+  const [side, top, foot, up] = [left(), 18, grown(20), grown(4)];
+  const x = (at) => side + ((at - start) / 86_400) * (w - side);
+  for (const hour of [6, 12, 18]) s.append(svg("line", { x1: x(start + hour * 3600), x2: x(start + hour * 3600), y1: top, y2: h - foot, class: "grid" }), svg("text", { x: x(start + hour * 3600), y: h - up, "text-anchor": "middle" }, clock(hour * 3600)));
   if (count < 2) {
-    s.append(svg("line", { x1: left, x2: w, y1: h - foot, y2: h - foot, class: "axis" }));
+    s.append(svg("line", { x1: side, x2: w, y1: h - foot, y2: h - foot, class: "axis" }));
     return;
   }
   const v = (i) => frames[i * WIDTH + F.value] - base;
@@ -217,12 +224,12 @@ export function account(s, w, h, { frames, count, total, end, start, base }) {
   const y = (p) => top + ((high - p) / (high - low)) * (h - top - foot);
   const step = nice(high - low, 3);
   for (let p = Math.ceil(low / step) * step; p <= high; p += step) {
-    s.append(svg("line", { x1: left, x2: w, y1: y(p), y2: y(p), class: Math.abs(p) < step / 2 ? "axis" : "grid" }), svg("text", { x: 0, y: y(p) + 4 }, dollars(p, step < 1 ? 2 : 0)));
+    s.append(svg("line", { x1: side, x2: w, y1: y(p), y2: y(p), class: Math.abs(p) < step / 2 ? "axis" : "grid" }), svg("text", { x: 0, y: y(p) + up }, dollars(p, step < 1 ? 2 : 0)));
   }
   if (end < 0) return;
-  const cols = columns(end + 1, total, Math.floor(w - left), v, v, v);
-  const cx = (i) => left + cols[i].c + 0.5;
-  s.append(svg("path", { d: path(cols.length, cx, (i) => y(cols[i].low)) + [...cols].reverse().map((c) => `L${left + c.c + 0.5} ${y(c.high).toFixed(1)}`).join("") + "z", class: "range strong" }));
+  const cols = columns(end + 1, total, Math.floor(w - side), v, v, v);
+  const cx = (i) => side + cols[i].c + 0.5;
+  s.append(svg("path", { d: path(cols.length, cx, (i) => y(cols[i].low)) + [...cols].reverse().map((c) => `L${side + c.c + 0.5} ${y(c.high).toFixed(1)}`).join("") + "z", class: "range strong" }));
   s.append(svg("path", { d: path(cols.length, cx, (i) => y(cols[i].last)), class: "line hxmr" }));
   const fall = frames[end * WIDTH + F.fall];
   const at = frames[end * WIDTH + F.fallAt];
@@ -233,7 +240,8 @@ export function account(s, w, h, { frames, count, total, end, start, base }) {
     const px = x(at);
     const [a, b] = [y(Math.min(bottom + fall, high)), y(bottom)];
     s.append(svg("path", { d: `M${px - 5} ${a}H${px + 5}M${px} ${a}V${b}M${px - 5} ${b}H${px + 5}`, class: "fall" }));
-    const rightward = px < w - 150;
-    s.append(svg("text", { x: px + (rightward ? 9 : -9), y: Math.max(a + 10, 12), "text-anchor": rightward ? "start" : "end", class: "strong halo" }, `Fell ${dollars(fall, fall < 100 ? 2 : 0)}`));
+    // Beside its lower end, where the line does not stay for long.
+    const rightward = px < w - grown(150);
+    s.append(svg("text", { x: px + (rightward ? 9 : -9), y: b - 1, "text-anchor": rightward ? "start" : "end", class: "strong halo" }, `Fell ${dollars(fall, fall < 100 ? 2 : 0)}`));
   }
 }
