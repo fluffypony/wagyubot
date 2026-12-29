@@ -174,6 +174,7 @@ func newWorld(scene string, now time.Time, every time.Duration) *world {
 		w.mode, w.controls = bot.Live, engine.Controls{Budget: 2000, Risk: "steady", News: "balanced"}
 		w.full = ms + 15*hour
 		w.key = "desk-9c1e"
+		w.controls.Calls = strings.HasPrefix(scene, "call")
 	case "badday":
 		age = 6 * day
 		w.mode, w.controls = bot.Live, engine.Controls{Budget: 1500, Risk: "steady", News: "balanced"}

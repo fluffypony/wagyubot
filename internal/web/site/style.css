@@ -191,7 +191,7 @@ main > section, .pair, .hero { transition: opacity 200ms ease; }
 
 /* Sections */
 
-main > section:not(.hero):not(#needs), .pair { border-top: 1px solid var(--line); padding: 40px 0 44px; }
+main > section:not(.hero):not(#needs):not(#call), .pair { border-top: 1px solid var(--line); padding: 40px 0 44px; }
 .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; min-height: 44px; }
 .lead { max-width: 68ch; color: var(--ink-2); }
 .empty { padding: 32px 0; color: var(--ink-3); }
@@ -483,11 +483,11 @@ dialog .buttons.start { justify-content: flex-start; margin: 12px 0; }
 .drain-top { display: flex; gap: 16px; align-items: flex-start; }
 .drain-top h2 { margin: 0 0 8px; }
 .drain-icon { width: 44px; height: 44px; margin-top: 2px; flex: none; fill: none; stroke: var(--ink-2); stroke-width: 2.4; stroke-linecap: round; }
-#drain label { display: block; margin: 14px 0 6px; font-weight: 550; }
-#drain h3 { margin: 20px 0 8px; outline: none; }
+#drain label, #monero label { display: block; margin: 14px 0 6px; font-weight: 550; }
+#drain h3, #monero h3 { margin: 20px 0 8px; outline: none; }
 .to { margin-top: 12px; }
 .btn.another { margin-left: -19px; }
-.flushing .facts { margin-top: 16px; border-top: 1px solid var(--line); }
+.flushing .facts, #monero .facts { margin-top: 16px; border-top: 1px solid var(--line); }
 .flush { flex: 1; }
 .swap { margin-top: 16px; padding-top: 4px; border-top: 1px solid var(--line); }
 .countdown { font-weight: 650; font-variant-numeric: tabular-nums; }
@@ -505,6 +505,19 @@ dialog .buttons.start { justify-content: flex-start; margin: 12px 0; }
 .support .btn.copy { min-height: 36px; padding-block: 4px; }
 .past { border-top: 1px solid var(--line); }
 .past summary { padding: 11px 0; }
+#monero-title { margin-top: 0; }
+#monero ol { list-style: decimal; padding-left: 20px; }
+#monero ol li { margin-bottom: 6px; }
+/* The letters that a person compares stand out, in the ink of the sell side. */
+mark { background: var(--sell-wash); color: inherit; font-weight: 750; border-radius: 3px; }
+.sign .buttons .btn.primary { flex: 1 1 12em; }
+#call { margin-top: 24px; padding: 20px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); }
+#call h2 { margin-bottom: 8px; }
+#call .rows { max-width: 34em; }
+#call .buttons { margin-top: 16px; }
+.calls { margin-top: 24px; max-width: 34em; }
+.calls .choice input { width: 18px; height: 18px; accent-color: var(--accent); }
+#calls-missing { margin-top: 8px; }
 /* On a narrow screen the heading needs the whole width. */
 @media (max-width: 520px) {
   .drain-top { display: block; }

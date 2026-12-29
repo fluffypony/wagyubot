@@ -37,6 +37,7 @@
   <p id="swap-line" class="banner calm" hidden><span id="swap-line-text"></span><button type="button" class="btn" id="swap-open">Show it</button></p>
 
   <section id="needs" aria-label="Needs you" hidden></section>
+  <section id="call" aria-labelledby="h-call" hidden></section>
 
   <section class="hero" aria-label="Now">
     <div class="hero-text">
@@ -90,6 +91,7 @@
       <dl id="holdings" class="rows"></dl>
       <div class="money-in">
         <button type="button" class="btn" id="add-money" hidden>Add money</button>
+        <button type="button" class="btn" id="take-monero" hidden>Take out Monero</button>
         <button type="button" class="btn quiet-btn" id="your-swaps" hidden>Your swaps</button>
       </div>
       <h3>Loss limits</h3>
@@ -156,6 +158,11 @@
           <div id="news" class="choices"></div>
           <p class="quiet">News can only make the bot more careful, and only for a limited time. It acts on news only when two publishers report it. What it measures itself, such as Wagyu's reserve, it acts on at once.</p>
         </fieldset>
+      </div>
+      <div class="calls">
+        <label class="choice"><input type="checkbox" name="calls" id="calls" aria-describedby="calls-words">
+          <span><strong>Calls for Monero</strong><span id="calls-words" class="words">When HXMR trades far above Monero and the bot has little to sell, it asks on this page whether you want to sell some Monero. Only you decide, each time.</span></span></label>
+        <ul id="calls-missing" class="quiet" hidden></ul>
       </div>
       <div id="apply" class="apply" hidden>
         <p id="apply-note"></p>
@@ -232,6 +239,15 @@
   </div>
   <h2 id="live-title" tabindex="-1"></h2>
   <div id="live-body"></div>
+</dialog>
+
+<dialog id="monero" class="wide" aria-labelledby="monero-title">
+  <div class="dialog-head">
+    <p class="quiet">Wagyu's Monero bridge</p>
+    <button type="button" class="btn quiet-btn" id="monero-close">Close</button>
+  </div>
+  <h2 id="monero-title" tabindex="-1"></h2>
+  <div id="monero-body"></div>
 </dialog>
 
 <dialog id="drain" class="wide" aria-labelledby="drain-title">

@@ -39,6 +39,7 @@ export function settings() {
     const c = current();
     if (!keepTyping) budget.value = String(c.budget);
     for (const name of ["risk", "news"]) form.elements[name].value = c[name];
+    form.elements.calls.checked = c.calls;
     meanings(c.budget);
     $("apply").hidden = !differs();
     text($("budget-note"), problem(c) || `From ${round(MIN_BUDGET)} to ${round(MAX_BUDGET)}.`);
@@ -64,6 +65,7 @@ export function settings() {
   budget.addEventListener("input", () => edit({ budget: budget.valueAsNumber || 0 }, true));
   form.addEventListener("change", (e) => {
     if (e.target.type === "radio") edit({ [e.target.name]: e.target.value });
+    if (e.target.type === "checkbox") edit({ [e.target.name]: e.target.checked });
   });
   $("undo").addEventListener("click", () => {
     draft = {};
@@ -127,9 +129,19 @@ export function settings() {
       prune();
       paint(document.activeElement === budget && "budget" in draft);
     }
+    missing(state);
     agent(state.agent, harness, state.time);
     helpers(state);
   };
+}
+
+// What keeps the user's account from being called, while the setting is on.
+function missing(state) {
+  const lines = state.controls.calls ? state.calls.missing : [];
+  if (!changed("calls-missing", lines)) return;
+  const el = $("calls-missing");
+  el.hidden = !lines.length;
+  el.replaceChildren(...lines.map((l) => h("li", null, l)));
 }
 
 function choice(name, value, label, words) {

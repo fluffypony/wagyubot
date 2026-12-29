@@ -15,6 +15,7 @@ import { ladder } from "./ladder.js";
 import { record } from "./record.js";
 import { golive } from "./golive.js";
 import { drain } from "./drain.js";
+import { monero } from "./monero.js";
 
 let state; // the last one that arrived
 let received = 0; // when it did, by this computer's clock
@@ -23,9 +24,10 @@ let stream; // ends the open stream
 let again; // the timer for the next try
 let retry = 1000;
 
-const swaps = drain(() => state);
+const coins = monero(() => state, () => swaps);
+const swaps = drain(() => state, coins);
 const live = golive(() => state, swaps);
-const parts = [hero(live), power(), sheet(), history(), book(), balance(), news(), settings(live), holds(live, swaps), ladder(), record(), swaps.part];
+const parts = [hero(live), power(), sheet(), history(), book(), balance(), news(), settings(live), holds(live, swaps, coins), ladder(), record(), swaps.part, coins.part];
 
 function show(next) {
   state = next;

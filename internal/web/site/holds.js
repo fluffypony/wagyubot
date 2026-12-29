@@ -9,9 +9,9 @@ const TITLES = { clear: "An alarm waits for you", key: "The key needs renewing",
 const WHO = { rule: "A safety rule", you: "You", agent: "Your AI agent", news: "A news item" };
 const DOES = { careful: "Trades carefully", no_buying: "Buys no HXMR", pause: "No orders", sell: "Sells and stops" };
 
-export function holds(live, swaps) {
+export function holds(live, swaps, coins) {
   return (state) => {
-    needs(state, live, swaps);
+    needs(state, live, swaps, coins);
     limits(state, live);
   };
 }
@@ -30,12 +30,14 @@ function clearButton() {
   }, "Check and clear");
 }
 
-function action(need, state, live, swaps) {
+function action(need, state, live, swaps, coins) {
   switch (need.kind) {
     case "clear":
       return clearButton();
-    case "swap":
-      return h("button", { type: "button", class: "btn", onclick: () => swaps.open() }, "Show the swap");
+    case "swap": {
+      const kind = state.drain?.kind;
+      return h("button", { type: "button", class: "btn", onclick: () => (kind ? coins.open(kind) : swaps.open()) }, kind ? "Show it" : "Show the swap");
+    }
     case "key":
     case "account":
       return state.mode === "live" && h("button", { type: "button", class: "btn", onclick: () => live.renew(state.money.account) }, "Approve a new key");
@@ -50,15 +52,15 @@ function action(need, state, live, swaps) {
   }
 }
 
-function needs(state, live, swaps) {
+function needs(state, live, swaps, coins) {
   const el = $("needs");
   el.hidden = !state.needs.length;
-  if (!changed("needs", [state.needs, state.mode])) return;
+  if (!changed("needs", [state.needs, state.mode, state.drain?.kind])) return;
   el.replaceChildren(h("ul", null, state.needs.map((n) =>
     h("li", { class: n.kind === "upgrade" ? "need calm" : "need" },
       icon(n.kind === "upgrade" ? "info" : "alert"),
-      h("div", null, h("h2", null, TITLES[n.kind] || "Needs you"), h("p", null, n.text)),
-      action(n, state, live, swaps)))));
+      h("div", null, h("h2", null, n.kind === "swap" && state.drain?.kind ? "Your Monero needs you" : TITLES[n.kind] || "Needs you"), h("p", null, n.text)),
+      action(n, state, live, swaps, coins)))));
 }
 
 function limits(state) {

@@ -1,12 +1,12 @@
 // The drain: a coin that a person has becomes USDC on their Hyperliquid account, by a swap
 // at Wagyu. The bot follows each order itself, whether this page is open or not; the page
 // shows what the bot says of it. Money moves only when the person sends the coins.
-import { $, h, svg, icon, text } from "./dom.js";
+import { $, h, icon, text } from "./dom.js";
 import { get, post } from "./api.js";
-import { clock, when } from "./format.js";
+import { when } from "./format.js";
 import { wallets, lookForWallets } from "./wallets.js";
+import { short, link, failure, number, pay, refund, countdown, setEnds, unchanging } from "./order.js";
 
-const SUPPORT = "https://t.me/wagyu_support";
 const POLICY = "https://docs.wagyu.xyz/compliance-policy";
 const QUIET = 700; // ms without typing before the bot asks Wagyu for a quote
 
@@ -20,13 +20,11 @@ const AT = {
   paused: "A swap is paused.",
 };
 
-const short = (a) => `${a.slice(0, 6)}\u2026${a.slice(-4)}`;
 // A coin that is not on the list has only the words of its maker.
 const named = (c) => (c.listed ? c.symbol : `\u201c${c.symbol}\u201d`);
-const link = (href, words) => h("a", { href, target: "_blank", rel: "noopener noreferrer" }, words);
-const failure = (message) => h("p", { class: "error", role: "alert" }, icon("alert"), message);
 
-export function drain(state) {
+// monero is the dialog of the bridge, whose orders the line at the top also names.
+export function drain(state, monero) {
   const dialog = $("drain");
   const body = $("drain-body");
   let flow = null; // what the dialog was opened for; null while it is closed
@@ -44,7 +42,11 @@ export function drain(state) {
     body.replaceChildren();
     back?.();
   });
-  $("swap-open").addEventListener("click", () => open());
+  $("swap-open").addEventListener("click", () => {
+    const kind = state()?.drain?.kind;
+    if (kind) monero.open(kind);
+    else open();
+  });
   $("add-money").addEventListener("click", () => open());
   $("your-swaps").addEventListener("click", () => open());
   // A computer that slept did not count the seconds, so the bot is asked again.
@@ -57,7 +59,7 @@ export function drain(state) {
     body.replaceChildren(h("p", { class: "quiet" }, "Looking\u2026"));
     dialog.showModal();
     $("drain-title").focus();
-    ticking = setInterval(countdown, 1000);
+    ticking = setInterval(tick, 1000);
     refresh();
   }
 
@@ -74,16 +76,16 @@ export function drain(state) {
     }
   }
 
+  const tick = () => countdown(body, refresh);
+
   function show(answer) {
-    view = answer;
+    // The orders of the Monero bridge have a dialog of their own.
+    view = { ...answer, orders: answer.orders.filter((o) => !o.kind) };
     if (!parts) build();
     account();
     orders();
-    for (const o of view.orders) {
-      const el = o.deposit && body.querySelector(`[data-order="${o.id}"]`);
-      if (el) el.dataset.until = performance.now() + o.deposit.left * 1000;
-    }
-    countdown();
+    setEnds(body, view.orders);
+    tick();
   }
 
   // The regions stay while the dialog is open, so that what somebody types stays too.
@@ -170,9 +172,7 @@ export function drain(state) {
   function orders() {
     const [newest, ...older] = view.orders;
     parts.down.hidden = !view.down;
-    // The seconds left are not in it: a card is built again only when it says something else,
-    // so that it does not take the keyboard away for nothing.
-    const key = JSON.stringify([view.orders, view.live], (name, value) => (name === "left" ? undefined : value));
+    const key = unchanging([view.orders, view.live]);
     if (parts.newest.dataset.key !== key) {
       parts.newest.dataset.key = key;
       // What is rebuilt must not take the keyboard away with it.
@@ -186,7 +186,7 @@ export function drain(state) {
         ...older.filter((o) => !o.open).map((o) => h("details", { class: "past", "data-id": o.id, open: open.has(String(o.id)) },
           h("summary", null, `${when(o.made)}, ${o.amount} ${named(o.coin)}: ${o.title}`),
           o.text.map((t) => h("p", null, t)),
-          number(o))));
+          number(o, parts.said))));
       if (held) parts.newest.querySelector("h3")?.focus();
       if (newest) text(parts.said, newest.title);
     }
@@ -197,6 +197,12 @@ export function drain(state) {
     text(parts.another.firstChild, newest?.state === "completed" || newest?.state === "refunded" ? "Flush another coin" : "Start again");
   }
 
+  // Whether the dialog that asked is still the one that is open.
+  function current() {
+    const mine = flow;
+    return () => flow === mine;
+  }
+
   function card(o) {
     const done = o.state === "completed";
     return h("article", { class: "swap" },
@@ -204,9 +210,9 @@ export function drain(state) {
       h("p", { class: "quiet" }, `${when(o.made)}, ${o.amount} ${named(o.coin)}${o.expected ? `, about ${o.expected} USDC expected` : ""}`),
       !o.coin.listed && h("p", { class: "quiet" }, `It calls itself \u201c${o.coin.name}\u201d. Anyone can give a coin any name.`),
       o.text.map((t) => h("p", null, t)),
-      o.deposit && pay(o),
-      o.refund && refund(o),
-      number(o),
+      o.deposit && pay(o, parts.said, { amount: "Send exactly", qr: "The address as a QR code" }),
+      o.refund && refund(o, flow, current(), show),
+      number(o, parts.said),
       done && view.live && h("div", { class: "buttons start" }, h("button", {
         type: "button", class: "btn", onclick: () => {
           dialog.close();
@@ -215,88 +221,6 @@ export function drain(state) {
         },
       }, "Open the settings")),
       done && flow.back && h("div", { class: "buttons start" }, h("button", { type: "button", class: "btn primary", onclick: () => dialog.close() }, "Continue going live")));
-  }
-
-  // Wagyu's number of an order, which its support asks for.
-  function number(o) {
-    if (!o.order) return null;
-    return h("div", { class: "support" },
-      h("p", { class: "quiet" }, "Order number ", h("code", null, o.order), " ", copy(o.order, "the order number")),
-      o.support && h("p", null, link(SUPPORT, "Write to Wagyu support")));
-  }
-
-  function copy(value, what) {
-    const button = h("button", { type: "button", class: "btn copy", "aria-label": `Copy ${what}` }, "Copy");
-    button.addEventListener("click", async () => {
-      const worked = await navigator.clipboard?.writeText(value).then(() => true, () => false);
-      text(button, worked ? "Copied" : "Select it");
-      text(parts.said, worked ? `Copied ${what}.` : "Select it and copy it by hand.");
-      setTimeout(() => text(button, "Copy"), 2000);
-    });
-    return button;
-  }
-
-  // What to send and where. The address is here only while something can be sent to it.
-  function pay(o) {
-    const d = o.deposit;
-    const value = (label, shown, copied, what) => [
-      h("dt", null, label),
-      h("dd", null, h("span", { class: "value" }, shown), copy(copied, what)),
-    ];
-    return h("div", { class: "pay" },
-      h("p", { class: "countdown", "data-order": o.id, "data-ends": d.ends }),
-      h("dl", null,
-        value("Send exactly", `${d.grouped} ${d.symbol}`, d.amount, "the amount"),
-        value(`To this address, on ${d.chain}`, h("code", null, d.address), d.address, "the address"),
-        d.contract ? value(`The coin is ${d.symbol} with this contract`, h("code", null, d.contract), d.contract, "the contract") : null),
-      h("ul", { class: "rules" }, d.rules.map((r) => h("li", null, r))),
-      h("figure", { class: "qr" },
-        svg("svg", { viewBox: `-4 -4 ${d.size + 8} ${d.size + 8}`, role: "img", "aria-label": "The address as a QR code", "shape-rendering": "crispEdges" },
-          svg("rect", { x: -4, y: -4, width: d.size + 8, height: d.size + 8, fill: "#fff" }),
-          svg("path", { d: d.qr, fill: "#000" })),
-        h("figcaption", { class: "quiet" }, "The address as a QR code")));
-  }
-
-  // The time left is the bot's, and only what passes here is counted on top of it.
-  function countdown() {
-    for (const el of body.querySelectorAll("[data-until]")) {
-      const left = (Number(el.dataset.until) - performance.now()) / 1000;
-      if (left <= 0) {
-        el.removeAttribute("data-until"); // once
-        refresh();
-        continue;
-      }
-      const minutes = Math.floor(left / 60);
-      const rest = minutes < 1 ? "less than a minute" : `${minutes} minute${minutes === 1 ? "" : "s"}`;
-      const ends = Number(el.dataset.ends);
-      text(el, `Send before ${clock(ends - 15 * 60 * 1000)}, in ${rest}. The order ends at ${clock(ends)}; a deposit that arrives after that needs Wagyu's support.`);
-    }
-  }
-
-  function refund(o) {
-    const id = `refund-${o.id}`;
-    const out = h("div", { "aria-live": "polite" });
-    const input = h("input", { id, type: "text", autocomplete: "off", spellcheck: "false", value: flow.refunds[o.id] || "", oninput: (e) => (flow.refunds[o.id] = e.target.value) });
-    const save = h("button", { type: "submit", class: "btn primary" }, "Save the refund address");
-    return h("form", {
-      novalidate: true, class: "refund", onsubmit: async (e) => {
-        e.preventDefault();
-        const mine = flow;
-        save.disabled = true;
-        out.replaceChildren();
-        try {
-          const answer = await post("/api/drain/refund", { id: o.id, address: input.value.trim() });
-          if (flow === mine) show(answer);
-        } catch (error) {
-          if (flow !== mine) return;
-          out.replaceChildren(failure(error.message));
-          save.disabled = false;
-        }
-      },
-    },
-    h("label", { for: id }, `Your address on ${o.refund}`), input,
-    h("p", { class: "quiet" }, "Check every character before you save it."),
-    out, h("div", { class: "buttons" }, save));
   }
 
   // The form for a new order: the coin, the amount, what it would bring, and the decision.
@@ -459,7 +383,7 @@ export function drain(state) {
     part(s) {
       const d = s.drain;
       $("swap-line").hidden = !d?.open || s.needs.some((n) => n.kind === "swap");
-      if (d?.open) text($("swap-line-text"), AT[d.state] || "A swap is under way.");
+      if (d?.open) text($("swap-line-text"), d.kind ? monero.line(d) : AT[d.state] || "A swap is under way.");
       $("add-money").hidden = s.mode !== "live";
       $("your-swaps").hidden = !d;
       if (flow && d && d.rev !== seen) {
