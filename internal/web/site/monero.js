@@ -387,7 +387,7 @@ export function monero(state, swaps) {
     const percent = (bps) => `${(bps / 100).toFixed(2)}%`;
     el.replaceChildren(
       h("h2", { id: "h-call" }, "The bot would take Monero now"),
-      h("p", null, `If you want to sell some Monero anyway, it can take up to ${now.xmr.toFixed(2)} XMR.`),
+      h("p", null, `If you want to sell some Monero anyway, it can take up to ${now.xmr.toFixed(2)} XMR. While this stands, the bot buys no HXMR.`),
       h("dl", { class: "rows" },
         row("HXMR above Monero now", percent(now.premium)),
         row("Usually", percent(now.usual)),

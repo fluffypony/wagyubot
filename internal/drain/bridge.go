@@ -343,22 +343,15 @@ func (s *Service) withdraw(op *withdrawal, r record) {
 		return
 	case err == nil:
 		s.work.Lock()
+		defer s.work.Unlock()
 		s.left(ctx, r, s.o.Now())
-		s.work.Unlock()
 		return
 	}
 	slog.Warn("sending HXMR", "err", err)
 	// Nobody knows whether it was sent. The ledger does, and the standstill holds until
 	// it says, or for as long as a late transfer could take.
 	for {
-		s.work.Lock()
-		now, ok := s.get(r.ID)
-		if ok && now.State == sending {
-			s.look(ctx, now)
-			now, ok = s.get(r.ID)
-		}
-		s.work.Unlock()
-		if !ok || now.State != sending {
+		if s.lookAgain(ctx, r.ID) {
 			return
 		}
 		select {
@@ -367,6 +360,19 @@ func (s *Service) withdraw(op *withdrawal, r record) {
 		case <-time.After(step * 5):
 		}
 	}
+}
+
+// lookAgain looks for a transfer that is still being looked for, and says whether it is
+// known by now.
+func (s *Service) lookAgain(ctx context.Context, id int64) (known bool) {
+	s.work.Lock()
+	defer s.work.Unlock()
+	r, ok := s.get(id)
+	if ok && r.State == sending {
+		s.look(ctx, r)
+		r, ok = s.get(id)
+	}
+	return !ok || r.State != sending
 }
 
 // close ends the chance to sign or cancel, and says false when a signature came first.
