@@ -755,3 +755,18 @@ func TestInToAnAccountThatWasLeft(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// A state that the program does not know is not headed as a request of Wagyu's.
+func TestUnknownState(t *testing.T) {
+	r := newRig(t)
+	r.fund(0.5, 100)
+	r.sign(r.startOut().ID)
+	r.over()
+	r.expect(r.see(kind("something_new")), unknown, "a state that the bot does not know")
+	r = newRig(t)
+	r.fund(0, 1000)
+	r.call = 1
+	_, err := r.s.In(ctx, back)
+	r.must(err)
+	r.expect(r.see(kind("something_new")), unknown, "a state that the bot does not know")
+}

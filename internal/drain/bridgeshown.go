@@ -20,6 +20,9 @@ type Signing struct {
 // reviewing is Wagyu's status for an order that a person of theirs has to look at.
 const reviewing = "needs_review"
 
+// strange heads an order in a state that this program has no words for.
+const strange = "Wagyu gives a state that the bot does not know"
+
 func (r *record) needsReview() bool { return r.Read != nil && r.Read.Status == reviewing }
 
 // bridgeShown is shown for an order of the bridge. worth is the USD value of one HXMR.
@@ -141,7 +144,7 @@ func (r *record) outShown(s *Shown, now int64) {
 	case wrong:
 		support("Wagyu's order changed", "It no longer matches what the bot asked for: "+r.Problem+".", "Wagyu has your "+hxmr+".", withNumber)
 	default:
-		support("Wagyu asks for something", "Wagyu has your "+hxmr+". This program does not know the state of the order.", withNumber)
+		support(strange, "Wagyu has your "+hxmr+". This program does not know the state of the order.", withNumber)
 	}
 }
 
@@ -247,7 +250,7 @@ func (r *record) inShown(s *Shown, now int64, live string, worth float64) {
 	case locked:
 		support("Only Wagyu support can help with this order", r.Problem, withNumber)
 	default:
-		support("Wagyu asks for something", "Wagyu says this order is in a state that this program does not know.", withNumber)
+		support(strange, "Wagyu says this order is in a state that this program does not know.", withNumber)
 	}
 	if r.needsReview() && r.State != completed && r.State != refunded {
 		support("Wagyu is looking at this order", "Wagyu holds what you sent. A person at Wagyu has to look at it.", withNumber)
