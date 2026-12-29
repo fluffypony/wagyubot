@@ -1,3 +1,5 @@
+//go:build !js
+
 // Package hl is a small Hyperliquid client: signing, order wires, REST and WebSocket.
 package hl
 

@@ -1,3 +1,5 @@
+//go:build !js
+
 package feed
 
 import (
@@ -115,49 +117,15 @@ func (s socket) session(ctx context.Context, out Sink) error {
 	}
 }
 
-func splitHL(msg []byte) (string, json.RawMessage) {
-	var m struct {
-		Channel string
-		Data    json.RawMessage
-	}
-	if json.Unmarshal(msg, &m) != nil {
-		return "", nil
-	}
-	switch m.Channel {
-	case "pong", "subscriptionResponse":
-		return "", nil
-	case "error":
-		slog.Error("hyperliquid feed error", "msg", string(m.Data))
-		return "", nil
-	}
-	return "hl." + m.Channel, m.Data
-}
-
 func whole(src string) func([]byte) (string, json.RawMessage) {
 	return func(b []byte) (string, json.RawMessage) { return src, b }
-}
-
-func sub(kv ...string) any {
-	m := map[string]string{}
-	for i := 0; i+1 < len(kv); i += 2 {
-		m[kv[i]] = kv[i+1]
-	}
-	return map[string]any{"method": "subscribe", "subscription": m}
 }
 
 // Hyperliquid streams both books, trades and funding, the transfers of the watched
 // accounts and, when user is set, that account's own orders, fills and funding.
 func Hyperliquid(ctx context.Context, wsURL, user string, watched []string, out Sink) {
-	s := socket{name: "hyperliquid", url: wsURL, ping: map[string]string{"method": "ping"}, quiet: 15 * time.Second, split: splitHL}
-	for _, c := range []string{core.HXMR, core.XMR} {
-		s.hello = append(s.hello, sub("type", "l2", "c", c), sub("type", "bbo", "coin", c), sub("type", "trades", "coin", c), sub("type", "activeAssetCtx", "coin", c))
-	}
-	for _, a := range watched {
-		s.hello = append(s.hello, sub("type", "userNonFundingLedgerUpdates", "user", a))
-	}
-	if user != "" {
-		s.hello = append(s.hello, sub("type", "orderUpdates", "user", user), sub("type", "userFills", "user", user), sub("type", "userFundings", "user", user))
-	}
+	s := socket{name: "hyperliquid", url: wsURL, ping: map[string]string{"method": "ping"}, quiet: 15 * time.Second, split: Split,
+		hello: Subscriptions(user, watched)}
 	s.run(ctx, out)
 }
 

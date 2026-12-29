@@ -1,3 +1,5 @@
+//go:build !js
+
 package hl
 
 // The struct field order below is part of the protocol: the exchange hashes the

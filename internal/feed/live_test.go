@@ -36,7 +36,7 @@ func TestSocketReconnects(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var got []string
-	s := socket{name: "hyperliquid", url: "ws" + srv.URL[4:], hello: []any{sub("type", "bbo", "coin", "XMR")}, quiet: 5 * time.Second, split: splitHL}
+	s := socket{name: "hyperliquid", url: "ws" + srv.URL[4:], hello: []any{sub("type", "bbo", "coin", "XMR")}, quiet: 5 * time.Second, split: Split}
 	s.run(ctx, func(r Raw) {
 		got = append(got, r.Src+string(r.Data)[:12])
 		if len(got) == 6 {
@@ -59,7 +59,7 @@ func TestSocketWatchdog(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	s := socket{url: "ws" + srv.URL[4:], hello: []any{1}, quiet: 200 * time.Millisecond, split: splitHL}
+	s := socket{url: "ws" + srv.URL[4:], hello: []any{1}, quiet: 200 * time.Millisecond, split: Split}
 	start := time.Now()
 	if err := s.session(context.Background(), func(Raw) {}); err == nil || time.Since(start) > 3*time.Second {
 		t.Fatalf("watchdog did not fire: %v after %v", err, time.Since(start))

@@ -6,6 +6,23 @@ import (
 	"strings"
 )
 
+// Num is a number that the API sends as a JSON string.
+type Num float64
+
+func (n *Num) UnmarshalJSON(b []byte) error {
+	s := strings.Trim(string(b), `"`)
+	if s == "null" || s == "" {
+		*n = 0
+		return nil
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	*n = Num(f)
+	return err
+}
+
+// F returns the plain float.
+func (n Num) F() float64 { return float64(n) }
+
 // Market describes one order book and its price and size grid.
 type Market struct {
 	Coin       string // name in the info and WebSocket APIs: "@1193" or "XMR"

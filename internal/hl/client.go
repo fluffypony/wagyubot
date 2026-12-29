@@ -1,3 +1,5 @@
+//go:build !js
+
 package hl
 
 import (
@@ -8,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -19,23 +20,6 @@ const (
 	MainnetURL = "https://api.hyperliquid.xyz"
 	TestnetURL = "https://api.hyperliquid-testnet.xyz"
 )
-
-// Num is a number that the API sends as a JSON string.
-type Num float64
-
-func (n *Num) UnmarshalJSON(b []byte) error {
-	s := strings.Trim(string(b), `"`)
-	if s == "null" || s == "" {
-		*n = 0
-		return nil
-	}
-	f, err := strconv.ParseFloat(s, 64)
-	*n = Num(f)
-	return err
-}
-
-// F returns the plain float.
-func (n Num) F() float64 { return float64(n) }
 
 // Client talks to the REST API.
 type Client struct {
@@ -309,26 +293,6 @@ func (c *Client) OpenOrders(ctx context.Context, user string) (o []OpenOrder, er
 	return
 }
 
-// Fill is one execution. A positive fee on a spot buy is charged in the base
-// token; on a sell it is charged in USDC. Rebates are paid the other way round.
-type Fill struct {
-	Coin     string
-	Px       Num
-	Sz       Num
-	Side     string // "B" or "A"
-	Time     int64
-	Oid      int64
-	Tid      int64
-	Cloid    string
-	Crossed  bool
-	Fee      Num
-	FeeToken string
-	Hash     string
-	Dir      string // "Buy", "Close Short", "Auto-Deleveraging" and others
-	// Liquidation is there when somebody was liquidated with this trade.
-	Liquidation *struct{ LiquidatedUser string }
-}
-
 // FillsSince returns all fills from a time in Unix ms, oldest first. The exchange
 // remembers the last 10,000 and hands out 2,000 at a time.
 func (c *Client) FillsSince(ctx context.Context, user string, ms int64) ([]Fill, error) {
@@ -344,13 +308,6 @@ func (c *Client) FillsSince(ctx context.Context, user string, ms int64) ([]Fill,
 		}
 		ms = f[len(f)-1].Time // the last block may be cut, so it comes twice; readers drop doubles
 	}
-}
-
-// UserFunding is one funding payment to the account; negative means it paid.
-type UserFunding struct {
-	Time int64
-	Coin string
-	USDC Num
 }
 
 // FundingSince returns the account's funding payments from a time in Unix ms.
@@ -435,18 +392,6 @@ type Funding struct {
 func (c *Client) FundingHistory(ctx context.Context, coin string, ms int64) (f []Funding, err error) {
 	err = c.info(ctx, &f, "fundingHistory", "coin", coin, "startTime", ms)
 	return
-}
-
-// Candle is one OHLCV bar.
-type Candle struct {
-	T int64 `json:"t"`
-	// End must be declared, or Go would read "T" into the field above.
-	End int64 `json:"T"`
-	O   Num   `json:"o"`
-	H   Num   `json:"h"`
-	L   Num   `json:"l"`
-	C   Num   `json:"c"`
-	V   Num   `json:"v"`
 }
 
 // Candles returns bars of an interval such as "1m" since a time in Unix ms.
