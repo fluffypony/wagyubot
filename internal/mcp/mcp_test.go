@@ -310,8 +310,10 @@ func TestNews(t *testing.T) {
 	r.refused("judge_news", map[string]any{"id": "nope", "verdict": "harmless", "note": "x"}, "no news item")
 	r.refused("judge_news", map[string]any{"id": "r1", "verdict": "fine", "note": "x"}, "the verdict must be")
 	r.ok("judge_news", map[string]any{"id": "r1", "verdict": "harmless", "note": "No explorer shows it."}, "does not hold the bot back")
+	// Judging either report of the event harmless ends nothing.
+	r.ok("judge_news", map[string]any{"id": "o1", "verdict": "harmless", "note": "x"}, "It ends no hold and the report still counts. Only the user can end this hold early: the bot buys no HXMR until")
 	r.ok("judge_news", map[string]any{"id": "o2", "verdict": "harmless", "note": "x"}, "Only the user can end this hold early: the bot buys no HXMR until")
-	r.ok("judge_news", map[string]any{"id": "o2", "verdict": "real", "note": "Their page says so."}, "The bot trades carefully until", "The item's own hold goes on: the bot buys no HXMR until")
+	r.ok("judge_news", map[string]any{"id": "o2", "verdict": "real", "note": "Their page says so."}, "The bot trades carefully until", "The hold for this event goes on: the bot buys no HXMR until")
 	r.ok("news", nil, "verdict: harmless. No explorer shows it.", "verdict: real. Their page says so.")
 	secret(t, "history after the verdict", r.ok("history", nil, "Judged as harmless: A rumour (monero.town). No explorer shows it."))
 	secret(t, "status after the verdict", r.ok("status", nil))

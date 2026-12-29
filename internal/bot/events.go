@@ -259,3 +259,40 @@ func (b *Bot) confirmed(now int64, n *store.News, event *store.Event, h heard, k
 		b.mem.Events[key] = heard{Event: event.ID, At: now, Grade: grade, Told: true}
 	}
 }
+
+// holdsOf returns the holds that the news caused for the event of an item.
+func (b *Bot) holdsOf(id string) (out []engine.Hold, err error) {
+	item, err := b.store.Report(b.ctx, id)
+	if err != nil || item.Event == "" {
+		return nil, err
+	}
+	for _, h := range b.e.Holds {
+		if h.From != engine.News {
+			continue
+		}
+		r, err := b.store.Report(b.ctx, h.News)
+		if err != nil {
+			return nil, err
+		}
+		if r.Event == item.Event {
+			out = append(out, h)
+		}
+	}
+	return out, nil
+}
+
+// disown makes a report that the user judged harmless count for its publisher no more.
+func (b *Bot) disown(id string) error {
+	r, err := b.store.Report(b.ctx, id)
+	if err != nil || r.ID == "" {
+		return err
+	}
+	b.store.Disown(id)
+	event, err := b.store.Event(b.ctx, r.Event)
+	if err != nil {
+		return err
+	}
+	event.Status, event.Until = "You judged it harmless.", 0
+	b.store.SetEvent(event)
+	return nil
+}

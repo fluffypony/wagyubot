@@ -1218,7 +1218,7 @@ func TestRealNews(t *testing.T) {
 	for range 3 { // again and again changes nothing
 		res, err := r.b.Judge(ctx, engine.Agent, "f", Real, "Hyperliquid confirmed it.")
 		r.must(err)
-		if !strings.Contains(res, "trades carefully until") || !strings.Contains(res, "own hold goes on: the bot places no orders until") {
+		if !strings.Contains(res, "trades carefully until") || !strings.Contains(res, "The hold for this event goes on: the bot places no orders until") {
 			t.Fatal(res)
 		}
 	}
@@ -1241,7 +1241,7 @@ func TestRealNews(t *testing.T) {
 		t.Fatal(k)
 	}
 	res, err = r.b.Judge(ctx, engine.Agent, "old", Harmless, "It was another coin.")
-	if r.must(err); !strings.Contains(res, "something else still does") {
+	if r.must(err); !strings.Contains(res, "something else still holds the bot back") {
 		t.Fatal(res)
 	}
 

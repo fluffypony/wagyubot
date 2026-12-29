@@ -263,3 +263,63 @@ func TestEventsSurviveARestart(t *testing.T) {
 		t.Fatalf("%+v %s", n, r.kinds())
 	}
 }
+
+// Whoever writes an article must not be able to talk an agent out of the hold that it
+// causes. Only a person ends one early.
+func TestAVerdict(t *testing.T) {
+	d := newsDesk(t, "balanced")
+	judge := func(who, id, verdict, want string) {
+		t.Helper()
+		res, err := d.b.Judge(ctx, who, id, verdict, "Looked at it.")
+		if d.must(err); !strings.Contains(res, want) {
+			t.Fatalf("%s %s %s: %q, want %q", who, id, verdict, res, want)
+		}
+	}
+	// Judged before the second publisher reports it, the event still counts.
+	d.tell(report("a", "One", Press, Critical, "outage", 0, "A"))
+	judge(engine.Agent, "a", Harmless, "a second publisher can still confirm it")
+	d.tell(report("b", "Two", Press, Critical, "outage", 0, "B"))
+	if k := d.kinds(); k != "news:pause" {
+		t.Fatal(k)
+	}
+	until := d.b.State().Limits[0].Until
+	// Judged after, on every report of it, the hold stays and ends when it would have.
+	for _, id := range []string{"a", "b"} {
+		judge(engine.Agent, id, Harmless, "Only the user can end this hold early: the bot places no orders until")
+	}
+	d.tell(report("c", "Three", Press, Critical, "outage", 0, "C"))
+	judge(engine.Agent, "c", Harmless, "Only the user")
+	if k := d.kinds(); k != "news:pause" || d.b.State().Limits[0].Until != until || d.item("a").Verdict != Harmless {
+		t.Fatal(k, d.item("a"))
+	}
+	judge(engine.Agent, "a", Real, "The hold for this event goes on: the bot places no orders until")
+	judge(engine.Agent, "a", Harmless, "Only the user can end this hold early")
+	if k := d.kinds(); k != "news:pause" {
+		t.Fatal("the agent takes back only its own", k)
+	}
+	// A person ends it, through any report of the event, and it does not come again.
+	judge(engine.You, "a", Harmless, "trades normally again")
+	d.tell(report("d", "Four", Press, Critical, "outage", 0, "D"))
+	if k := d.kinds(); k != "" {
+		t.Fatal(k)
+	}
+
+	// A report that a person judged harmless counts no more.
+	d.tell(report("e", "One", Press, Critical, "hack", 0, "E"))
+	judge(engine.You, "e", Harmless, "does not hold the bot back")
+	if n := d.item("e"); n.Status != "You judged it harmless." {
+		t.Fatalf("%+v", n)
+	}
+	d.tell(report("f", "Two", Press, Critical, "hack", 0, "F"))
+	if n := d.item("f"); n.Status != waiting || d.kinds() != "" {
+		t.Fatalf("%+v", n)
+	}
+
+	// Releasing the hold on the dashboard is as good: the event stays answered.
+	d.tell(report("g", "One", Press, Critical, "bridge", 0, "G"), report("h", "Two", Press, Critical, "bridge", 0, "H"))
+	d.must(d.b.Release(ctx, engine.You, d.b.State().Limits[0].ID))
+	d.tell(report("i", "Three", Press, Critical, "bridge", 0, "I"))
+	if k := d.kinds(); k != "" {
+		t.Fatal(k)
+	}
+}

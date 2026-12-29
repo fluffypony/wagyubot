@@ -203,7 +203,7 @@ func newServer(o Options) *mcp.Server {
 		readOnly("Wait for an event"), s.wait)
 	add(m, s, "news", "Recent news with its rating, what the bot did and the verdict. Use it when a news item holds the bot back or needs judgement.",
 		readOnly("News"), s.news)
-	add(m, s, "judge_news", "Record your verdict on a news item after you checked its source. harmless ends the hold that the item caused; real keeps the bot careful for four hours, which count as your own hold; unsure changes nothing.",
+	add(m, s, "judge_news", "Record your verdict on a news item after you checked its source. harmless is noted for the user and ends no hold that the news caused: only the user can do that. real keeps the bot careful for four hours, which count as your own hold; unsure changes nothing.",
 		writes("Judge a news item", true), s.judge)
 	add(m, s, "forecast", "Say whether Monero will rise or fall in the next 24 hours. The bot scores it with play money against the real price and shows the user your record. It moves no money. One at a time; it cannot be taken back.",
 		writes("Make a forecast", false), s.forecast)

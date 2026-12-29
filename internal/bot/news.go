@@ -86,9 +86,10 @@ const (
 	Unsure   = "unsure"
 )
 
-// Judge records what somebody thinks of a news item. "harmless" ends the holds that the
-// item caused. "real" keeps the bot careful for four hours, which count as a hold of
-// whoever judges. The item's own hold ends when it would have.
+// Judge records what somebody thinks of a news item. Only a person ends the hold that the
+// news caused: whoever writes an article must not be able to talk an agent out of it. So an
+// agent's "harmless" is noted for the user and takes nothing back. "real" keeps the bot
+// careful for four hours, which count as a hold of whoever judges.
 func (b *Bot) Judge(ctx context.Context, who, id, verdict, note string) (result string, err error) {
 	err = b.change(ctx, func() error {
 		item, err := b.store.NewsItem(ctx, id)
@@ -98,34 +99,52 @@ func (b *Bot) Judge(ctx context.Context, who, id, verdict, note string) (result 
 		if verdict != Harmless && verdict != Real && verdict != Unsure {
 			return fmt.Errorf("the verdict must be %s, %s or %s", Harmless, Real, Unsure)
 		}
+		news, err := b.holdsOf(id)
+		if err != nil {
+			return err
+		}
 		now := b.now()
-		var own engine.Hold // the item's own hold, when it stays
-		n := len(b.e.Holds)
-		b.e.Holds = slices.DeleteFunc(b.e.Holds, func(h engine.Hold) bool {
-			switch {
-			case h.News != id || verdict == Unsure:
-				return false
-			case h.From != engine.News: // from an earlier verdict
-				return h.From == who || who == engine.You
-			case verdict == Real || who != engine.You:
-				own = h
-				return false
-			}
-			return true
-		})
-		ended := n - len(b.e.Holds)
+		// What somebody said before about this item, the new verdict replaces.
+		before := len(b.e.Holds)
+		if verdict != Unsure {
+			b.e.Holds = slices.DeleteFunc(b.e.Holds, func(h engine.Hold) bool {
+				return h.News == id && h.From != engine.News && (h.From == who || who == engine.You)
+			})
+		}
 		switch verdict {
 		case Harmless:
+			// Only a person ends what the news caused.
+			if who == engine.You {
+				b.e.Holds = slices.DeleteFunc(b.e.Holds, func(h engine.Hold) bool {
+					return slices.ContainsFunc(news, func(x engine.Hold) bool { return x.ID == h.ID })
+				})
+			}
+			ended := before - len(b.e.Holds)
 			b.forget(id)
+			counts := false
+			if who == engine.You {
+				if err := b.disown(id); err != nil {
+					return err
+				}
+				news = nil
+			} else {
+				r, err := b.store.Report(b.ctx, id)
+				if err != nil {
+					return err
+				}
+				counts = r.Witness
+			}
 			switch {
-			case own.ID != 0:
-				result = "Noted. Only the user can end this hold early: the bot " + inForce(own) + ". Report it if the user should do that."
-			case ended == 0:
-				result = "Noted. This item does not hold the bot back."
-			case len(b.e.Holds) > 0:
-				result = "Noted. This item no longer holds the bot back, but something else still does."
-			default:
+			case len(news) > 0:
+				result = "Noted, and the user sees it. It ends no hold and the report still counts. Only the user can end this hold early: the bot " + inForce(news[0]) + ". Report it if the user should do that."
+			case ended > 0 && len(b.e.Holds) > 0:
+				result = "Noted. That hold has ended, but something else still holds the bot back."
+			case ended > 0:
 				result = "Noted. The bot trades normally again."
+			case counts:
+				result = "Noted, and the user sees it. The report still counts: a second publisher can still confirm it."
+			default:
+				result = "Noted. This item does not hold the bot back."
 			}
 		case Real:
 			length := int64(4 * hour)
@@ -137,8 +156,8 @@ func (b *Bot) Judge(ctx context.Context, who, id, verdict, note string) (result 
 			} else {
 				result = "Noted. The bot " + inForce(b.hold(who, KindCareful, now+length, "Judged real: "+subject(item), id)) + "."
 			}
-			if own.ID != 0 {
-				result += " The item's own hold goes on: the bot " + inForce(own) + "."
+			if len(news) > 0 {
+				result += " The hold for this event goes on: the bot " + inForce(news[0]) + "."
 			}
 		case Unsure:
 			result = "Noted. Nothing changes."
