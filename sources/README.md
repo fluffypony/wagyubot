@@ -37,7 +37,7 @@ In the `[json]` section, fields must be indicated by their keys and numbers sepa
 
 ```sh
 go run ./cmd/source sources/coingape.toml
-go test ./internal/news/
+go test -short ./internal/news/
 ```
 
 Use the first command to fetch the source twice, display how the bot will interpret the items and save a short sample to `testdata/`. Commit the sample. Use the second command to validate all files. If anything is missing, it will tell you what to do.
