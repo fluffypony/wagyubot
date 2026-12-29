@@ -532,6 +532,25 @@ func TestAwakeInTheDark(t *testing.T) {
 	}
 }
 
+// The switch that the bot set would fire while the computer sleeps again, and cancel the
+// orders that the user has placed by hand.
+func TestAwakeInTheDarkTakesTheSwitchBack(t *testing.T) {
+	t.Parallel()
+	var full atomic.Bool
+	full.Store(true)
+	r, _ := sleeper(t, func(o *Options) { o.Full = full.Load })
+	r.x.Hand(wallet, core.XMR, core.Buy, 350, 1500) // as much trading as the exchange asks
+	r.x.Hand(wallet, core.XMR, core.Sell, 350, 1500)
+	at := func() (ms int64) {
+		r.x.See(wallet, func(a *fakehl.Account) { ms = a.Switch })
+		return ms
+	}
+	r.must(r.b.do(ctx, func() error { r.b.wire.Check(); return nil }))
+	r.until("the switch", func(*State) bool { return at() != 0 })
+	full.Store(false)
+	r.until("no switch", func(*State) bool { return at() == 0 && r.resting() == 0 })
+}
+
 // The computer slept, and nobody had said so: the clock on the wall has moved on.
 func TestSleepWithoutAWord(t *testing.T) {
 	t.Parallel()

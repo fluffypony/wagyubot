@@ -221,6 +221,7 @@ func (b *Bot) mind() {
 		// without a word to us. What rests then would rest until the next time.
 		b.sleptAt, b.mayRest = now, false
 		b.power(true)
+		go b.darken()
 	case gap > gapMost:
 		b.client.Rebase()
 		b.power(false)
@@ -232,6 +233,14 @@ func (b *Bot) mind() {
 			b.note(store.Notice, "bot", "trouble", "The clock of this computer has jumped by "+gap.Round(time.Second).String()+". It slept without a warning, or somebody has set the clock. The bot reads the account before it trades.")
 		}
 	}
+}
+
+// darken sees to it that nothing rests after a wake in the dark, and then takes back the
+// dead man's switch, as before any other sleep: it would fire while the computer sleeps.
+func (b *Bot) darken() {
+	ctx, stop := context.WithTimeout(b.ctx, downIn)
+	defer stop()
+	_ = b.takeDown(ctx, func() {}, func() bool { return b.e.Asleep })
 }
 
 // Woke ends the pause after a sleep. The bot reads the account again before it trades.
