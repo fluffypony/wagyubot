@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fluffypony/wagyubot/internal/drain"
 	"github.com/fluffypony/wagyubot/internal/engine"
+	"github.com/fluffypony/wagyubot/internal/fakewagyu"
 	"github.com/fluffypony/wagyubot/internal/feed"
 	"github.com/fluffypony/wagyubot/internal/store"
 )
@@ -116,7 +118,10 @@ func TestCalls(t *testing.T) {
 	x.SetStill(true)
 	var mu sync.Mutex
 	var alerts []string
+	w := fakewagyu.New()
+	t.Cleanup(w.Close)
 	heard := func(o *Options) {
+		o.Wagyu = w.Client()
 		o.Alert = func(text string) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -238,4 +243,31 @@ func TestCalls(t *testing.T) {
 	if lines() != 2 {
 		t.Fatal(lines())
 	}
+
+	// Once Monero is on its way for a call, the bot asks for no more, also after a
+	// restart.
+	on.Calls = true
+	r.must(r.b.Set(ctx, on, true))
+	r.must(r.b.do(ctx, func() error { r.b.mem.Call.At = 0; return nil }))
+	r.until("a call", func(s *State) bool { return s.Calls.Now != nil })
+	_, err := r.b.Drain().In(ctx, drain.InRequest{Amount: "0.5", Address: moneroAt})
+	r.must(err)
+	r.until("the call withdrawn", func(s *State) bool { return s.Calls.Now == nil && s.Drain != nil && s.Drain.Kind == "deposit" })
+	r.stop()
+	r = run(t, x, dir, heard)
+	quick()
+	r.until("the market", func(s *State) bool { return s.Market.Ready && s.Mode == Live && s.Money.Known })
+	r.terms()
+	r.must(r.b.do(ctx, func() error {
+		r.b.e.Market.Seed(60)
+		r.b.mem.Call.At = 0
+		return nil
+	}))
+	time.Sleep(3 * time.Second)
+	r.must(r.b.do(ctx, func() error {
+		if !r.b.mem.Call.Coming || r.b.mem.Call.Stands() {
+			t.Errorf("after a restart: %+v", r.b.mem.Call)
+		}
+		return nil
+	}))
 }

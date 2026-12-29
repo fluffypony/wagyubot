@@ -166,3 +166,39 @@ func TestASaleEndsTheStandstill(t *testing.T) {
 	}
 	r.until("the offer of the sale", func(s *State) bool { return s.Phase == Leaving && r.resting() > 0 })
 }
+
+// What was lost before HXMR left must not pass the smaller limits of a smaller budget.
+func TestLossLimitsAfterMoneyLeft(t *testing.T) {
+	t.Parallel()
+	x := exchange(t)
+	x.SetStill(true)
+	x.AddUser(wallet, "0xnobody", 500)
+	x.See(wallet, func(a *fakehl.Account) { a.HXMR = 2 })
+	w := fakewagyu.New()
+	t.Cleanup(w.Close)
+	r := run(t, x, t.TempDir(), func(o *Options) { o.Wagyu = w.Client() })
+	r.live(1000)
+	r.must(r.b.do(ctx, func() error {
+		r.b.mem.LiveAt = 0 // past the first day, which uses a quarter
+		return nil
+	}))
+	r.until("all of the budget", func(s *State) bool { return s.Money.Budget > 900 && math.Abs(s.Money.HXMR+s.Money.Perp) < 0.1 })
+	// 15 dollars lost: under the day's limit of 1000 dollars, over that of about 500.
+	r.must(r.b.do(ctx, func() error {
+		r.b.e.Main.Score.USD += 15
+		return nil
+	}))
+	time.Sleep(1500 * time.Millisecond)
+	if n := r.b.State().Needs; len(n) != 0 {
+		t.Fatal(n)
+	}
+	_, err := r.b.Drain().Out(ctx, drain.OutRequest{Amount: "1.8", Address: moneroAt})
+	r.must(err)
+	r.until("something to sign", func(*State) bool { return r.newest().State == "signing" })
+	r.sign(r.newest().ID)
+	r.until("a smaller budget", func(s *State) bool { return s.Money.Budget < 700 && s.Money.HXMR < 0.3 })
+	time.Sleep(3 * time.Second)
+	if s := r.b.State(); len(s.Needs) != 0 || s.Phase != Trading || s.Controls.Budget != 1000 {
+		t.Fatal(s.Phase, s.Headline, s.Needs, s.Controls)
+	}
+}
