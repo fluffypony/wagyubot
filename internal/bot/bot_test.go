@@ -599,7 +599,8 @@ func TestLive(t *testing.T) {
 		return s.Phase == Stopped && s.Money.HXMRUSD < 10 && math.Abs(s.Money.Perp) < 1e-9
 	})
 	r.must(r.b.GoPaper(ctx, false))
-	s = r.until("paper", func(s *State) bool { return s.Mode == Paper && trading(s) })
+	// In this wild market the paper account may hold so much that it buys nothing for a minute.
+	s = r.until("paper", func(s *State) bool { return s.Mode == Paper && (trading(s) || s.Phase == Careful) })
 	if _, err := os.Stat(r.b.keyPath()); !os.IsNotExist(err) {
 		t.Fatal("the key is still there")
 	}
