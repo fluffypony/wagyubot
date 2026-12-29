@@ -728,7 +728,7 @@ func (s *Service) Order(ctx context.Context, q Request) (View, error) {
 	case errors.As(err, &refusal) && refusal.Refused():
 		r.Problem = plainly(err, s.o.Plain).Error() + "."
 		r.enter(refused, now)
-	case err != nil || !made.Valid() || !formed(e.swap.FromChain, made.DepositAddress):
+	case err != nil || !made.Valid() || !owned(e.swap.FromChain, made.DepositAddress, e.swap.FromToken):
 		r.enter(lost, now)
 	default:
 		r.OrderID, r.Session, r.Address = made.OrderID, made.Session, made.DepositAddress
@@ -767,7 +767,9 @@ func (s *Service) Refund(ctx context.Context, id int64, address string) (View, e
 		if address, err = monero(address); err != nil {
 			return View{}, err
 		}
-	} else if what := mistyped(r.refundChain(), address); what != "" {
+	} else if chain := r.refundChain(); chain == 0 {
+		return View{}, errors.New("this program does not know the chain that Wagyu wants the address on; write to Wagyu support with the order number")
+	} else if what := mistyped(chain, address, r.Swap.FromToken); what != "" {
 		return View{}, errors.New(what)
 	}
 	address = strings.TrimSpace(address)

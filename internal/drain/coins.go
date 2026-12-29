@@ -105,15 +105,39 @@ func formed(chain int64, address string) bool {
 	return evmForm.MatchString(address)
 }
 
-// mistyped says what is wrong with an address that a person typed, or "". Wagyu saves a
+// The programs of Solana that hold coins or accounts and are nobody's wallet.
+var solanaPrograms = []string{nativeSOL, // also the system program
+	"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+	"ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"}
+
+// owned says whether a wallet can own an address on a chain, of an order of the coin at
+// coin. Money that is sent to any other, or back to it, is gone.
+func owned(chain int64, address, coin string) bool {
+	if !formed(chain, address) || sameAddress(chain, address, coin) {
+		return false
+	}
+	if chain == wagyu.Solana {
+		return bytes32(address) && !slices.Contains(solanaPrograms, address)
+	}
+	// Zero and the first addresses above it are the chain's own, among them 0x…dEaD. The
+	// one of e's stands for the coin that the chain runs on.
+	n, _ := new(big.Int).SetString(address[2:], 16)
+	return n.BitLen() > 16 && !strings.EqualFold(address[2:], strings.Repeat("e", 40))
+}
+
+// mistyped says what is wrong with an address that a person typed for coins of the coin at
+// coin to go to, or "". Wagyu saves a
 // refund address once, so the form alone is not enough: a Solana address is 32 bytes, and
 // on chains like Ethereum the case of the letters checks the rest, where both are used.
-func mistyped(chain int64, address string) string {
+func mistyped(chain int64, address, coin string) string {
 	if !formed(chain, address) || chain == wagyu.Solana && !bytes32(address) {
 		return "that is not an address on " + chainName(chain)
 	}
 	if hex := address[2:]; chain != wagyu.Solana && hex != strings.ToLower(hex) && hex != strings.ToUpper(hex) && address != hl.Checksummed(address) {
 		return "that address has a mistake in it; copy it again from your wallet"
+	}
+	if !owned(chain, address, coin) {
+		return "no wallet can have that address; copy one from your own wallet"
 	}
 	return ""
 }

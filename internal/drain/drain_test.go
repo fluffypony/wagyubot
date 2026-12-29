@@ -1090,7 +1090,7 @@ func TestOneReadThatDiffers(t *testing.T) {
 	if o.Deposit != nil || !r.s.Summary().Needs {
 		t.Fatalf("%+v", o)
 	}
-	_, err := r.s.Refund(ctx, o.ID, "0x00000000000000000000000000000000000000aa")
+	_, err := r.s.Refund(ctx, o.ID, "0x00000000000000000000000000000000000100aa")
 	r.must(err)
 	r.w.See(func(o *wagyu.Order) { o.State, o.Output = wagyu.State{Kind: completed}, "2731000000" })
 	r.after(followEvery)

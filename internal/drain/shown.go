@@ -197,6 +197,10 @@ func (r *record) shown(now int64, live string, trouble bool) Shown {
 	case actionRequired:
 		switch o.State.Action {
 		case "refund_address":
+			if r.refundChain() == 0 {
+				support("Wagyu asks for something", "Wagyu asks for a refund address on a chain that this program does not know.", withNumber)
+				break
+			}
 			s.Refund = chainName(r.refundChain())
 			say("Wagyu needs an address for the refund", "The swap did not go through. Give an address of your own on "+s.Refund+
 				", and Wagyu sends the deposit back there. Wagyu saves it only once.")
@@ -275,12 +279,16 @@ func (r *record) shown(now int64, live string, trouble bool) Shown {
 	return s
 }
 
-// refundChain is the chain of the address that Wagyu asks for.
+// refundChain is the chain of the address that Wagyu asks for, or 0 when it is one that
+// this program does not know.
 func (r *record) refundChain() int64 {
-	if r.Read != nil && r.Read.Recovery != nil && chainName(r.Read.Recovery.ChainID) != "" {
-		return r.Read.Recovery.ChainID
+	if r.Read == nil || r.Read.Recovery == nil || r.Read.Recovery.ChainID == 0 {
+		return r.Swap.FromChain
 	}
-	return r.Swap.FromChain
+	if id := r.Read.Recovery.ChainID; chainName(id) != "" {
+		return id
+	}
+	return 0
 }
 
 // news is what the journal is told about an order: a key that changes when there is

@@ -1,6 +1,7 @@
 package drain
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -107,5 +108,59 @@ func TestAMinimumThatRoseAboveWhatWasChosen(t *testing.T) {
 			continue
 		}
 		r.expect(o, o.State, "needs at least 0.7 XMR", "more than the 0.5 XMR that you chose", "send nothing more")
+	}
+}
+
+// An address that no wallet can own is never one to pay, and never one for a refund.
+func TestAnAddressThatNoWalletCanOwn(t *testing.T) {
+	const (
+		bonk    = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"
+		tokens  = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+		tokens2 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+		thirty3 = "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" // 33 bytes
+	)
+	evm := []string{native, "0x" + strings.Repeat("0", 39) + "1", "0x" + strings.Repeat("0", 36) + "ffff",
+		"0x000000000000000000000000000000000000dEaD", "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE", pepe, strings.ToLower(pepe)}
+	sol := []string{nativeSOL, tokens, tokens2, "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", bonk, thirty3}
+	for chain, c := range map[int64]struct {
+		coin string
+		bad  []string
+	}{wagyu.Ethereum: {pepe, evm}, wagyu.Solana: {bonk, sol}} {
+		for _, bad := range c.bad {
+			r := newRig(t)
+			r.w.Change(func(o *wagyu.Order) { o.DepositAddress = bad })
+			r.w.Answer(func(o map[string]any) { o["depositAddress"] = bad })
+			q := Request{Chain: chain, Address: c.coin, Amount: "80000000"}
+			v, err := r.s.Order(ctx, r.asSeen(q))
+			r.must(err)
+			if o := v.Orders[0]; o.Deposit != nil {
+				t.Errorf("shown to pay: %s", bad)
+			}
+			if mistyped(chain, bad, c.coin) == "" {
+				t.Errorf("taken for a refund: %s", bad)
+			}
+		}
+	}
+	// The first address above the reserved ones is one like any other.
+	if what := mistyped(wagyu.Base, "0x"+strings.Repeat("0", 35)+"10000", pepe); what != "" {
+		t.Error(what)
+	}
+}
+
+// A refund on a chain that the program does not know: it cannot tell what an address there
+// looks like, so it asks for none.
+func TestARefundOnAChainThatIsNotKnown(t *testing.T) {
+	r := newRig(t)
+	r.order()
+	o := r.see(func(o *wagyu.Order) {
+		r.must(json.Unmarshal([]byte(`{"refundRecovery":{"chainId":137}}`), o))
+		o.State = wagyu.State{Kind: actionRequired, Action: "refund_address"}
+	})
+	r.expect(o, actionRequired, "a chain that this program does not know", "Write to Wagyu support with the order number.")
+	if o.Refund != "" || !o.Support {
+		t.Errorf("asks for an address on %q, support %v", o.Refund, o.Support)
+	}
+	if _, err := r.s.Refund(ctx, o.ID, r.mine); err == nil || len(r.w.Returns()) != 0 {
+		t.Error("an address was taken:", err, r.w.Returns())
 	}
 }
