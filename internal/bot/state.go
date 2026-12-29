@@ -561,7 +561,7 @@ func (b *Bot) needs(now int64) []Need {
 		out = append(out, Need{"key", text})
 	}
 	if d := b.drain.Summary(); d != nil && d.Needs {
-		out = append(out, Need{"swap", s.Drain.Need()})
+		out = append(out, Need{"swap", d.Need()})
 	}
 	if b.newer != "" {
 		out = append(out, Need{"upgrade", fmt.Sprintf("Version %s is out. Run: wagyubot upgrade", b.newer)})
