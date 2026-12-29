@@ -235,8 +235,8 @@ func TestNewer(t *testing.T) {
 	order := []string{"0.9.0", "1.0.0-rc.2", "1.0.0-rc.10", "1.0.0", "1.0.1", "1.2.0", "1.10.0", "2.0.0"}
 	for i, a := range order {
 		for j, b := range order {
-			if newer(a, b) != (i > j) {
-				t.Errorf("newer(%s, %s) = %v", a, b, newer(a, b))
+			if Newer(a, b) != (i > j) {
+				t.Errorf("Newer(%s, %s) = %v", a, b, Newer(a, b))
 			}
 		}
 	}
@@ -278,5 +278,27 @@ func TestUnpackZip(t *testing.T) {
 		if err := unpack(f, n, &got, "wagyubot.exe"); err == nil {
 			t.Fatal("took", names)
 		}
+	}
+}
+
+func TestPublished(t *testing.T) {
+	pack := targz(t, map[string][]byte{"wagyubot": program("1.2.0")})
+	s := publish(t, "1.2.0", pack, nil)
+	ctx := context.Background()
+	// The stand-in website has this computer's platform, whose archive is a zip on Windows.
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in archive is a tar.gz")
+	}
+	got, err := Published(ctx, "1.2.0", runtime.GOOS, runtime.GOARCH)
+	if err != nil || !bytes.Equal(got, program("1.2.0")) {
+		t.Fatal(string(got), err)
+	}
+	var old *NotListed
+	if _, err := Published(ctx, "1.1.0", runtime.GOOS, runtime.GOARCH); !errors.As(err, &old) || old.Newest != "1.2.0" {
+		t.Fatal(err)
+	}
+	s.files["/releases/"+ArchiveName("1.2.0", runtime.GOOS, runtime.GOARCH)] = targz(t, map[string][]byte{"wagyubot": program("6.6.6")})
+	if _, err := Published(ctx, "1.2.0", runtime.GOOS, runtime.GOARCH); err == nil || !strings.Contains(err.Error(), "not the one") {
+		t.Fatal(err)
 	}
 }

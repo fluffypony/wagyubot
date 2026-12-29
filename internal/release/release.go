@@ -78,9 +78,9 @@ var versionForm = regexp.MustCompile(`^(\d{1,9})\.(\d{1,9})\.(\d{1,9})(-[0-9A-Za
 // Valid says whether a version has the form 1.2.3 or 1.2.3-rc.1.
 func Valid(version string) bool { return versionForm.MatchString(version) }
 
-// newer says whether a is a later version than b. A version with a suffix comes
+// Newer says whether a is a later version than b. A version with a suffix comes
 // before the same without one.
-func newer(a, b string) bool {
+func Newer(a, b string) bool {
 	x, y := versionForm.FindStringSubmatch(a), versionForm.FindStringSubmatch(b)
 	if x == nil || y == nil {
 		return false
@@ -176,7 +176,7 @@ func Newest(ctx context.Context, current string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, ok := m.Files[runtime.GOOS+"-"+runtime.GOARCH]; !ok || !newer(m.Version, current) {
+	if _, ok := m.Files[runtime.GOOS+"-"+runtime.GOARCH]; !ok || !Newer(m.Version, current) {
 		return "", nil
 	}
 	return m.Version, nil
@@ -200,42 +200,17 @@ func Upgrade(ctx context.Context, path string) (string, error) {
 		return "", err
 	}
 	// An old list with a good signature must not bring back an old version.
-	if Valid(current) && !newer(m.Version, current) {
+	if Valid(current) && !Newer(m.Version, current) {
 		return "", ErrNewest
 	}
-	f, ok := m.Files[runtime.GOOS+"-"+runtime.GOARCH]
-	if !ok {
-		return "", fmt.Errorf("version %s has no file for %s-%s", m.Version, runtime.GOOS, runtime.GOARCH)
-	}
-	// The name is part of an address, so it is not taken on trust.
-	if f.Name != ArchiveName(m.Version, runtime.GOOS, runtime.GOARCH) || f.Size <= 0 || f.Size > 200<<20 {
-		return "", errors.New("the list of releases describes a file that cannot be right")
-	}
-
 	dir := filepath.Dir(path)
-	archive, err := os.CreateTemp(dir, ".wagyubot-download-*")
-	if err != nil {
-		return "", fmt.Errorf("cannot write to %s: %w. Install again the way you installed it", dir, err)
-	}
-	defer os.Remove(archive.Name())
-	defer archive.Close()
-	sum := sha256.New()
-	down, done := context.WithTimeout(ctx, 10*time.Minute)
-	defer done()
-	if err := get(down, "/releases/"+f.Name, f.Size, io.MultiWriter(archive, sum)); err != nil {
-		return "", err
-	}
-	if st, err := archive.Stat(); err != nil || st.Size() != f.Size || !strings.EqualFold(hex.EncodeToString(sum.Sum(nil)), f.SHA256) {
-		return "", errors.New("the downloaded file is not the one that was released; nothing was changed")
-	}
-
 	// The name keeps .exe: Windows starts nothing else.
 	program, err := os.CreateTemp(dir, ".wagyubot-new-*"+filepath.Ext(ProgramName(runtime.GOOS)))
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("cannot write to %s: %w. Install again the way you installed it", dir, err)
 	}
 	defer os.Remove(program.Name()) // gone already when it took the old one's place
-	err = unpack(archive, f.Size, program, ProgramName(runtime.GOOS))
+	err = download(ctx, m, runtime.GOOS, runtime.GOARCH, dir, program)
 	if cerr := program.Close(); err == nil {
 		err = cerr
 	}
@@ -252,6 +227,57 @@ func Upgrade(ctx context.Context, path string) (string, error) {
 		return "", fmt.Errorf("the new file says that it is %q and not %s, so the old one stays", got, m.Version)
 	}
 	return m.Version, swap(program.Name(), path)
+}
+
+// download fetches the archive of one platform, checks that it is the one in the signed
+// list and writes the program in it to w. The archive waits in dir meanwhile.
+func download(ctx context.Context, m *Manifest, goos, goarch, dir string, w io.Writer) error {
+	f, ok := m.Files[goos+"-"+goarch]
+	if !ok {
+		return fmt.Errorf("version %s has no file for %s-%s", m.Version, goos, goarch)
+	}
+	// The name is part of an address, so it is not taken on trust.
+	if f.Name != ArchiveName(m.Version, goos, goarch) || f.Size <= 0 || f.Size > 200<<20 {
+		return errors.New("the list of releases describes a file that cannot be right")
+	}
+	archive, err := os.CreateTemp(dir, ".wagyubot-download-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(archive.Name())
+	defer archive.Close()
+	sum := sha256.New()
+	ctx, done := context.WithTimeout(ctx, 10*time.Minute)
+	defer done()
+	if err := get(ctx, "/releases/"+f.Name, f.Size, io.MultiWriter(archive, sum)); err != nil {
+		return err
+	}
+	if st, err := archive.Stat(); err != nil || st.Size() != f.Size || !strings.EqualFold(hex.EncodeToString(sum.Sum(nil)), f.SHA256) {
+		return errors.New("the downloaded file is not the one that was released; nothing was changed")
+	}
+	return unpack(archive, f.Size, w, ProgramName(goos))
+}
+
+// NotListed means that the website no longer lists a version, only a newer one.
+type NotListed struct{ Newest string }
+
+func (e *NotListed) Error() string { return "the website lists only version " + e.Newest }
+
+// Published is the program of a version for a platform as the website has it, checked
+// against the signed list. It is for "release verify".
+func Published(ctx context.Context, version, goos, goarch string) ([]byte, error) {
+	m, err := latest(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if m.Version != version {
+		return nil, &NotListed{m.Version}
+	}
+	var program bytes.Buffer
+	if err := download(ctx, m, goos, goarch, "", &program); err != nil {
+		return nil, err
+	}
+	return program.Bytes(), nil
 }
 
 // versionOf runs "program version", which prints "wagyubot 1.2.3".

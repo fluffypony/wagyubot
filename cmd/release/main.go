@@ -1,7 +1,12 @@
-// Release builds WagyuBot for every platform, packs and signs it.
+// Release builds WagyuBot for every platform, packs and signs it. It also checks a
+// released program against this source.
 //
 //	release keygen                           make a signing key
 //	release -version 1.2.3 [-date …] <dir>   build a release into dir
+//	release verify [-version 1.2.3] [file]   is that program built from this source?
+//
+// A release is built from a clean checkout of the tag of its version, v1.2.3, so
+// that anybody can build the same bytes again.
 //
 // WAGYUBOT_RELEASE_KEY names the file with the signing key. The folder that comes
 // out holds the archives, latest.json with its signature, and the two installers.
@@ -61,6 +66,9 @@ func main() {
 }
 
 func run(args []string, out io.Writer) error {
+	if len(args) > 0 && args[0] == "verify" {
+		return verify(args[1:], out)
+	}
 	f := flag.NewFlagSet("release", flag.ContinueOnError)
 	version := f.String("version", "", "the version, such as 1.2.3")
 	date := f.String("date", time.Now().UTC().Format(time.DateOnly), "the date of the release")
@@ -71,7 +79,7 @@ func run(args []string, out io.Writer) error {
 		return keygen(out)
 	}
 	if f.NArg() != 1 || !release.Valid(*version) {
-		return errors.New("usage: release keygen\n       release -version 1.2.3 <output folder>")
+		return errors.New("usage: release keygen\n       release -version 1.2.3 <output folder>\n       release verify [-version 1.2.3] [file]")
 	}
 	key, err := signingKey()
 	if err != nil {
@@ -87,6 +95,16 @@ func run(args []string, out io.Writer) error {
 	root, err := moduleRoot()
 	if err != nil {
 		return err
+	}
+	toolchain, err := toolchainOf(root)
+	if err != nil {
+		return err
+	}
+	// Only what the real key signs goes to users. A test signs with its own.
+	if builtKey != "" && builtKey == release.Key {
+		if err := atTag(root, *version); err != nil {
+			return err
+		}
 	}
 	dir, err := filepath.Abs(f.Arg(0))
 	if err != nil {
@@ -104,7 +122,7 @@ func run(args []string, out io.Writer) error {
 	m := release.Manifest{Version: *version, Date: *date, Files: map[string]release.File{}}
 	for _, t := range targets {
 		program := filepath.Join(work, t.os+"-"+t.arch)
-		if err := build(root, program, t.os, t.arch, *version, public); err != nil {
+		if err := build(root, program, t.os, t.arch, *version, public, toolchain); err != nil {
 			return err
 		}
 		data, err := os.ReadFile(program)
@@ -206,11 +224,66 @@ func moduleRoot() (string, error) {
 	return filepath.Dir(mod), nil
 }
 
-func build(root, to, goos, goarch, version, public string) error {
+// atTag refuses to release anything but the source that the tag of the version names.
+func atTag(root, version string) error {
+	tag := "v" + version
+	at, err := git(root, "rev-parse", "--verify", "-q", tag+"^{commit}")
+	if err != nil {
+		return fmt.Errorf("there is no tag %s. Commit, then run: git tag %s", tag, tag)
+	}
+	head, err := git(root, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	changed, err := git(root, "status", "--porcelain")
+	switch {
+	case err != nil:
+		return err
+	case head != at:
+		return fmt.Errorf("this folder is not at the tag %s; run: git checkout %s", tag, tag)
+	case changed != "":
+		return fmt.Errorf("this folder has changes that %s does not have, so nobody could build the same program:\n%s", tag, changed)
+	}
+	return nil
+}
+
+func git(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	var out, said bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &said
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git %s: %w %s", strings.Join(args, " "), err, strings.TrimSpace(said.String()))
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
+var goLine = regexp.MustCompile(`(?m)^go (\S+)$`)
+
+// toolchainOf is the Go that the source in root asks for, such as go1.27.1.
+func toolchainOf(root string) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return "", err
+	}
+	m := goLine.FindSubmatch(raw)
+	if m == nil {
+		return "", errors.New("go.mod does not say which Go it needs")
+	}
+	return "go" + string(m[1]), nil
+}
+
+// goEnv is the environment of a release build. Whatever changes the bytes is set
+// here, so that the settings of the computer that builds do not count.
+func goEnv(goos, goarch, toolchain string) []string {
+	return append(os.Environ(), "CGO_ENABLED=0", "GOOS="+goos, "GOARCH="+goarch, "GOTOOLCHAIN="+toolchain,
+		"GOENV=off", "GOFLAGS=", "GOWORK=off", "GOEXPERIMENT=", "GOFIPS140=off", "GOAMD64=v1", "GOARM64=v8.0")
+}
+
+func build(root, to, goos, goarch, version, public, toolchain string) error {
 	flags := "-s -w -X main.version=" + version + " -X github.com/fluffypony/wagyubot/internal/release.key=" + public
 	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", flags, "-o", to, "./cmd/wagyubot")
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+goos, "GOARCH="+goarch)
+	cmd.Env = goEnv(goos, goarch, toolchain)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("cannot build for %s-%s: %w\n%s", goos, goarch, err, out)
 	}
