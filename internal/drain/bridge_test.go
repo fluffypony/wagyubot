@@ -293,6 +293,12 @@ func TestOutRefusesBeforeAnything(t *testing.T) {
 }
 
 // Whatever goes wrong before the signature, nothing is sent and the bot trades again.
+// sendTo makes Wagyu name an address for the HXMR, in its answer and in the order.
+func sendTo(r *rig, a string) {
+	r.w.Change(func(o *wagyu.Order) { o.SendTo = a })
+	r.w.Answer(func(m map[string]any) { m["xmr1DepositAddress"] = a })
+}
+
 func TestOutEndsBeforeTheSignature(t *testing.T) {
 	cases := map[string]struct {
 		break_ func(*rig)
@@ -318,12 +324,12 @@ func TestOutEndsBeforeTheSignature(t *testing.T) {
 		"another asset":       {func(r *rig) { r.w.Change(func(o *wagyu.Order) { o.Asset = "btc" }) }, wrong, "the coin"},
 		"no address at all":   {func(r *rig) { r.w.Change(func(o *wagyu.Order) { o.SendTo = "" }) }, cancelled, "did not name an address"},
 		"the account itself": {func(r *rig) {
-			r.w.Change(func(o *wagyu.Order) { o.SendTo = strings.ToUpper(r.mine[2:]); o.SendTo = r.mine })
+			sendTo(r, r.mine)
 		}, wrong, "your own account"},
 		"the token's own address": {func(r *rig) {
-			r.w.Change(func(o *wagyu.Order) { o.SendTo = "0x200000000000000000000000000000000000053b" })
+			sendTo(r, "0x200000000000000000000000000000000000053b")
 		}, wrong, "Hyperliquid's own"},
-		"not an address":      {func(r *rig) { r.w.Change(func(o *wagyu.Order) { o.SendTo = "somewhere" }) }, wrong, "not an address"},
+		"not an address":      {func(r *rig) { sendTo(r, "somewhere") }, wrong, "not an address"},
 		"the bot has to sell": {func(r *rig) { r.sell = "The bot has to sell its HXMR now, so it stopped this." }, cancelled, "has to sell"},
 	}
 	defer func(d time.Duration) { sendAddressWithin = d }(sendAddressWithin)
@@ -347,6 +353,68 @@ func TestOutEndsBeforeTheSignature(t *testing.T) {
 				t.Fatalf("%+v", s)
 			}
 		})
+	}
+}
+
+// The order that is read back has to agree with the answer to the request, and the
+// earlier of their two deadlines counts.
+func TestOutReadsBackAnotherAnswer(t *testing.T) {
+	t.Run("address", func(t *testing.T) {
+		r := newRig(t)
+		r.fund(0.5, 100)
+		r.w.Change(func(o *wagyu.Order) { o.SendTo = "0x" + strings.Repeat("ab", 20) })
+		_, err := r.out(out)
+		r.must(err)
+		r.over()
+		if s := r.state(wrong); !strings.Contains(text(s), "the address for the HXMR") || s.Sign != nil {
+			t.Fatal(text(s))
+		}
+	})
+	ends := func(r *rig, in time.Duration) {
+		r.w.Change(func(o *wagyu.Order) {
+			o.ExpiresAt = time.UnixMilli(r.ms.Load()).Add(in).UTC().Format(time.RFC3339Nano)
+		})
+	}
+	t.Run("a little time", func(t *testing.T) {
+		r := newRig(t)
+		r.fund(0.5, 100)
+		ends(r, hideBefore+time.Minute)
+		s := r.startOut()
+		if s.Sign.Left != 60 {
+			t.Fatal(s.Sign.Left)
+		}
+	})
+	t.Run("none", func(t *testing.T) {
+		r := newRig(t)
+		r.fund(0.5, 100)
+		ends(r, 20*time.Second)
+		_, err := r.out(out)
+		r.must(err)
+		r.over()
+		r.state(cancelled)
+	})
+}
+
+// The deadline passes while the signed transfer is written down: nothing is sent.
+func TestOutTooLateToSend(t *testing.T) {
+	r := newRig(t)
+	r.fund(0.5, 100)
+	var passed atomic.Bool
+	r.s.o.Changed = func(context.Context) {
+		if v := r.s.View(); v.Orders[0].State == sending && !passed.Swap(true) {
+			r.ms.Add((time.Hour - hideBefore).Milliseconds())
+		}
+	}
+	r.sign(r.startOut().ID)
+	r.over()
+	s := r.state(cancelled)
+	if !strings.Contains(text(s), "Too little time") || !passed.Load() || r.x.Actions["spotSend"] != 0 {
+		t.Fatal(text(s), r.x.Actions["spotSend"])
+	}
+	kept, _ := r.s.get(s.ID)
+	r.restart()
+	if now, _ := r.s.get(s.ID); kept.Signed != nil || now.Signed != nil || now.State != cancelled {
+		t.Fatalf("%+v %+v", kept, now)
 	}
 }
 

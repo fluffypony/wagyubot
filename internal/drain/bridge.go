@@ -289,7 +289,8 @@ func (s *Service) withdraw(op *withdrawal, r record) {
 		write(lost, "")
 		return
 	}
-	r.OrderID, r.Session, r.Expires = made.OrderID, made.Session, made.Ends().UnixMilli()
+	// The order that is read back has to name the same address, when this answer has one.
+	r.OrderID, r.Session, r.Expires, r.Address = made.OrderID, made.Session, made.Ends().UnixMilli(), strings.ToLower(made.SendTo)
 	if !write(checking, "") {
 		return
 	}
@@ -302,6 +303,8 @@ func (s *Service) withdraw(op *withdrawal, r record) {
 		return
 	}
 	r.Read, r.Address = o, strings.ToLower(o.SendTo)
+	// The earlier deadline counts.
+	r.Expires = min(r.Expires, o.Ends().UnixMilli())
 	r.Time = uint64(s.o.Now())
 	// A signature that comes when the order is about to end would send HXMR to nowhere.
 	until := min(s.o.Now()+walletWithin.Milliseconds(), r.Expires-hideBefore.Milliseconds())
@@ -344,6 +347,13 @@ func (s *Service) withdraw(op *withdrawal, r record) {
 	}
 	s.set(r)
 	s.publish(ctx)
+	// Looked at last, because writing takes time: what arrives after the deadline needs
+	// Wagyu's support.
+	if r.late(s.o.Now()) {
+		r.Signed = nil
+		write(cancelled, "Too little time was left on Wagyu's order, so the bot sent nothing.")
+		return
+	}
 
 	within, cancel = context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 	err = s.o.Exchange.SendSpot(within, *r.Signed)

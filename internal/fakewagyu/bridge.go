@@ -83,6 +83,9 @@ func (s *Server) bridge(_ *http.Request, body []byte) (any, *Fault) {
 	if s.change != nil {
 		s.change(&o.Order)
 	}
+	if s.answer != nil {
+		s.answer(answer)
+	}
 	s.orders = append(s.orders, o)
 	return answer, nil
 }
