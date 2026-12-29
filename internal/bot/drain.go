@@ -43,8 +43,12 @@ func (b *Bot) asked() float64 {
 	return 0
 }
 
-func (b *Bot) drainNote(ctx context.Context, level store.Level, text string) {
-	_ = b.do(ctx, func() error { b.note(level, "bot", "swap", text); return nil })
+// drainNote writes a line in the journal and waits until the file has it.
+func (b *Bot) drainNote(ctx context.Context, level store.Level, text string) error {
+	if err := b.do(ctx, func() error { b.note(level, "bot", "swap", text); return nil }); err != nil {
+		return err
+	}
+	return b.store.Flush()
 }
 
 // drainChanged shows everybody the new state of the drain.

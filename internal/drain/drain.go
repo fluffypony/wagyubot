@@ -30,8 +30,8 @@ type Options struct {
 	Now func() int64
 	// Live returns the account of the live bot, or "".
 	Live func() string
-	// Note writes a line in the journal.
-	Note func(ctx context.Context, level store.Level, text string)
+	// Note writes a line in the journal and waits until the disk has it.
+	Note func(ctx context.Context, level store.Level, text string) error
 	// Changed is told that there is something new to show.
 	Changed func(ctx context.Context)
 
@@ -136,25 +136,33 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-// follow reads the orders that are due.
+// follow reads the orders that are due, and writes in the journal what is not there yet
+// because an earlier run ended first.
 func (s *Service) follow(ctx context.Context) {
-	now := s.o.Now()
-	var due []int64
+	now, live := s.o.Now(), s.o.Live()
+	var due, untold []int64
 	s.mu.Lock()
 	for _, r := range s.orders {
 		running := s.op != nil && s.op.id == r.ID
 		if every := r.interval(now); every > 0 && !running && (now >= s.quiet || r.held()) && now-r.checked >= every.Milliseconds() {
 			due = append(due, r.ID)
 		}
+		if key, _, _ := r.news(live); key != "" && key != r.Noted {
+			untold = append(untold, r.ID)
+		}
 	}
 	s.mu.Unlock()
+	for _, id := range untold {
+		s.attend(ctx, id, s.tell)
+	}
 	for _, id := range due {
-		s.attend(ctx, id)
+		s.attend(ctx, id, s.check)
 	}
 }
 
-// attend reads one order. The bot also trades, so a fault here must not end the program.
-func (s *Service) attend(ctx context.Context, id int64) {
+// attend does something with one order. The bot also trades, so a fault here must not end
+// the program.
+func (s *Service) attend(ctx context.Context, id int64, do func(context.Context, int64)) {
 	s.work.Lock()
 	defer s.work.Unlock()
 	defer func() {
@@ -162,7 +170,7 @@ func (s *Service) attend(ctx context.Context, id int64) {
 			slog.Error("following an order of the drain", "number", id, "fault", fault, "stack", string(debug.Stack()))
 		}
 	}()
-	s.check(ctx, id)
+	do(ctx, id)
 }
 
 // get returns a copy of an order.
@@ -284,26 +292,38 @@ func (s *Service) keep(ctx context.Context, r record) bool {
 			return false
 		}
 	}
-	key, line, urgent := r.news(s.o.Live())
-	tell := key != "" && key != r.Noted
-	if tell {
-		r.Noted = key
-		if err == nil {
-			if _, err := s.o.Store.SaveOrder(ctx, r.ID, r); err != nil {
-				slog.Warn("writing an order", "err", err)
-			}
-		}
-	}
 	s.set(r)
-	if tell {
-		level := store.Notice
-		if urgent {
-			level = store.Urgent
-		}
-		s.o.Note(ctx, level, line)
-	}
+	s.tell(ctx, r.ID)
 	s.publish(ctx)
 	return true
+}
+
+// tell writes in the journal what is new about an order. That it was told is written down
+// only once the journal has the line, so that a program which ends in between tells it
+// when it runs again. The caller holds work.
+func (s *Service) tell(ctx context.Context, id int64) {
+	r, ok := s.get(id)
+	if !ok {
+		return
+	}
+	key, line, urgent := r.news(s.o.Live())
+	if key == "" || key == r.Noted {
+		return
+	}
+	level := store.Notice
+	if urgent {
+		level = store.Urgent
+	}
+	ctx = context.WithoutCancel(ctx)
+	err := s.o.Note(ctx, level, line)
+	r.Noted = key
+	if err == nil {
+		_, err = s.o.Store.SaveOrder(ctx, r.ID, r)
+	}
+	if err != nil {
+		slog.Warn("telling the journal about an order", "err", err)
+	}
+	s.set(r)
 }
 
 func (s *Service) set(r record) {

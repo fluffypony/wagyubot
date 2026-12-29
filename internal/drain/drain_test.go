@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -38,6 +39,7 @@ type rig struct {
 	mu    sync.Mutex
 	live  string
 	notes []string
+	deaf  bool   // the journal takes nothing
 	mine  string // the proven account
 	k     *hl.Key
 	bridged
@@ -61,13 +63,17 @@ func (r *rig) start() {
 	r.must(err)
 	s, err := New(Options{Wagyu: r.w.Client(), Store: db, Plain: plain, Now: r.ms.Load,
 		Live: func() string { r.mu.Lock(); defer r.mu.Unlock(); return r.live },
-		Note: func(_ context.Context, l store.Level, text string) {
+		Note: func(_ context.Context, l store.Level, text string) error {
 			r.mu.Lock()
 			defer r.mu.Unlock()
+			if r.deaf {
+				return errors.New("the bot is shutting down")
+			}
 			if l == store.Urgent {
 				text = "URGENT " + text
 			}
 			r.notes = append(r.notes, text)
+			return nil
 		},
 		Changed:  func(context.Context) {},
 		Exchange: r.exchange(), Holds: r.holds, Call: r.asked, Stand: r.stand, Resume: r.resume, MustSell: r.why, Moved: r.money})
@@ -1211,11 +1217,39 @@ func TestAVeryLongRetryAfter(t *testing.T) {
 func TestAFaultWhileFollowing(t *testing.T) {
 	r := newRig(t)
 	r.order()
-	r.s.o.Note = func(context.Context, store.Level, string) { panic("a fault") }
+	r.s.o.Note = func(context.Context, store.Level, string) error { panic("a fault") }
 	r.w.See(kind(failed))
 	r.after(followEvery)
 	r.expect(r.newest(), failed)
 	r.w.See(kind(completed))
 	r.after(followLate)
 	r.expect(r.newest(), completed)
+}
+
+// A program that ends before the journal has the line tells it when it runs again. The
+// order is not read any more by then.
+func TestTheJournalHearsAfterARestart(t *testing.T) {
+	r := newRig(t)
+	r.order()
+	r.mu.Lock()
+	r.deaf = true
+	r.mu.Unlock()
+	r.see(func(o *wagyu.Order) { o.State, o.Output = wagyu.State{Kind: completed}, "2731000000" })
+	r.after(followEvery)
+	r.mu.Lock()
+	r.deaf = false
+	r.mu.Unlock()
+	if n := r.noted(); n != nil {
+		t.Fatal(n)
+	}
+	r.restart()
+	r.after(time.Second)
+	if n := r.noted(); len(n) != 1 || !strings.Contains(n[0], "arrived: 27.31 USDC") {
+		t.Fatal(n)
+	}
+	r.restart()
+	r.after(time.Second)
+	if n := r.noted(); n != nil {
+		t.Fatal("told twice:", n)
+	}
 }

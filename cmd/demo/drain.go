@@ -58,8 +58,9 @@ func openSwaps(w *world, path string) (*swaps, error) {
 			}
 			return ""
 		},
-		Note: func(_ context.Context, level store.Level, text string) {
+		Note: func(_ context.Context, level store.Level, text string) error {
 			w.note(now().UnixMilli(), level, "bot", "swap", text)
+			return nil
 		},
 		Changed: func(context.Context) {}}
 	d.bridge(w, &o)
