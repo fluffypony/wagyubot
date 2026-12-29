@@ -119,6 +119,8 @@ type request struct {
 	Signature string `json:"signature"`
 	Chain     int64  `json:"chain"`
 	Amount    string `json:"amount"`
+	SeenAt    string `json:"seenAccount"`
+	SeenOut   string `json:"seenOut"`
 }
 
 func (d *demo) handler(site string) http.Handler {
@@ -201,7 +203,11 @@ func (d *demo) handler(site string) http.Handler {
 	post("/api/agent", func(w *world, q request) (any, error) { return nil, w.setHarness(q.Harness) })
 	post("/api/live/check", func(w *world, q request) (any, error) {
 		w.swaps.Choose(q.Address) // as in the bot, a proof of another account ends here
-		return w.check(q.Address)
+		c, err := w.check(q.Address)
+		if err == nil {
+			w.swaps.Holds(c.Address, c.USDC+c.HXMRUSD)
+		}
+		return c, err
 	})
 	post("/api/live/approval", func(w *world, q request) (any, error) { return w.approval(q.Address, q.ChainID) })
 	post("/api/live/approve", func(w *world, q request) (any, error) { return nil, w.approve(q.Signature) })
@@ -210,7 +216,7 @@ func (d *demo) handler(site string) http.Handler {
 	post("/api/live/paper", func(w *world, q request) (any, error) { return nil, w.goPaper(q.Confirm) })
 
 	asked := func(q request) drain.Request {
-		return drain.Request{Chain: q.Chain, Address: q.Address, Amount: q.Amount}
+		return drain.Request{Chain: q.Chain, Address: q.Address, Amount: q.Amount, SeenAccount: q.SeenAt, SeenOut: q.SeenOut}
 	}
 	post("/api/drain/challenge", func(w *world, _ request) (any, error) { return w.swaps.challenge() })
 	post("/api/drain/prove", func(w *world, q request) (any, error) { return w.swaps.prove(q.Signature) })

@@ -169,7 +169,7 @@ func TestTheDrainIsForAPersonOnly(t *testing.T) {
 	ok("POST /api/drain/quote", map[string]any{"chain": 1, "address": stranger, "amount": "30"}, &e)
 	// Wagyu asks for a refund address at the first read already, so that nothing waits.
 	w.Change(func(o *wagyu.Order) { o.State = wagyu.State{Kind: "action_required", Action: "refund_address"} })
-	ok("POST /api/drain/order", map[string]any{"chain": 1, "address": stranger, "amount": "30"}, &v)
+	ok("POST /api/drain/order", map[string]any{"chain": 1, "address": stranger, "amount": "30", "seenAccount": e.Account, "seenOut": e.Out}, &v)
 	if len(v.Orders) != 1 || v.Orders[0].Refund != "Ethereum" || v.Orders[0].Coin.Listed {
 		t.Fatalf("%+v", v.Orders)
 	}

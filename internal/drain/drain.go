@@ -34,6 +34,8 @@ type Options struct {
 	Note func(ctx context.Context, level store.Level, text string) error
 	// Changed is told that there is something new to show.
 	Changed func(ctx context.Context)
+	// Least is what an account must hold before the bot can go live, in dollars.
+	Least int64
 
 	// What follows is for the bridge, where the HXMR of the live account is at stake.
 
@@ -71,7 +73,10 @@ type Service struct {
 	routes   []wagyu.Route
 	routesAt int64
 	rev      int64
-	op       *withdrawal // the one that runs, or nil
+	// The account that was looked at last, and what it held in dollars.
+	checked string
+	holds   *big.Rat
+	op      *withdrawal // the one that runs, or nil
 
 	ctx  context.Context // ends the withdrawal that runs
 	end  context.CancelFunc
@@ -457,30 +462,42 @@ type Request struct {
 	Chain   int64  `json:"chain"`
 	Address string `json:"address"`
 	Amount  string `json:"amount"`
+	// What the estimate showed the person, for an order: it is made only while that still
+	// holds. Neither says where the USDC goes.
+	SeenAccount string `json:"seenAccount,omitempty"`
+	SeenOut     string `json:"seenOut,omitempty"`
 }
 
 // Estimate is what a swap would bring, by a quote that nobody guarantees.
 type Estimate struct {
 	Coin    Coin   `json:"coin"`
+	Chain   string `json:"chain"`
 	Amount  string `json:"amount"` // as it would be sent
 	Account string `json:"account"`
 	USD     string `json:"usd,omitempty"` // what goes in is worth
 	USDC    string `json:"usdc"`          // about what arrives
+	Out     string `json:"out"`           // the same in the smallest unit, to send back with an order
 	Cost    string `json:"cost,omitempty"`
 	Percent string `json:"percent,omitempty"`
-	Dear    bool   `json:"dear,omitempty"` // it costs more than one part in twenty
+	Dear    string `json:"dear,omitempty"`  // why it costs more than one part in twenty
+	Small   string `json:"small,omitempty"` // why it is not enough to go live with
 	Time    string `json:"time"`
 	Refuse  string `json:"refuse,omitempty"` // why the bot makes no order for this
 
-	swap     wagyu.Swap
-	expected string
+	swap wagyu.Swap
 }
 
-const dearPercent = 5
+const (
+	dearPercent = 5  // above this share of the worth, the page says why it is dear
+	tooDear     = 50 // above this one, the bot makes no order
+	// fixedPart: a cost under this many dollars is mostly the fixed part that Wagyu takes.
+	// A higher one is lost in the trade itself.
+	fixedPart = 5
+)
 
 // Quote says what a swap would bring now.
 func (s *Service) Quote(ctx context.Context, q Request) (*Estimate, error) {
-	to, _ := s.to()
+	to, live := s.to()
 	if to == "" {
 		return nil, errNoAccount
 	}
@@ -497,12 +514,50 @@ func (s *Service) Quote(ctx context.Context, q Request) (*Estimate, error) {
 	if err != nil {
 		return nil, plainly(err, s.o.Plain)
 	}
-	e := &Estimate{Coin: coin, Amount: amount(swap.Amount, coin), Account: to, USDC: usdc(quote.ToAmount), swap: swap, expected: quote.ToAmount}
+	e := &Estimate{Coin: coin, Chain: chainName(coin.Chain), Amount: amount(swap.Amount, coin), Account: to,
+		USDC: usdc(quote.ToAmount), Out: quote.ToAmount, swap: swap}
 	if err := e.weigh(quote); err != nil {
 		return nil, err
 	}
+	if !live && e.Refuse == "" {
+		e.Small = s.small(to, e.Out)
+	}
 	e.Time = s.usual(ctx, swap)
 	return e, nil
+}
+
+// Holds is told what an account that was just looked at holds, in dollars, so that an
+// estimate can say when a swap is not enough to go live with.
+func (s *Service) Holds(account string, dollars float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cents := int64(math.Round(min(max(dollars, 0), 1e12) * 100))
+	s.checked, s.holds = strings.ToLower(strings.TrimSpace(account)), big.NewRat(cents, 100)
+}
+
+// small says that an account would still hold too little to go live after a swap that
+// brings out, or "".
+func (s *Service) small(account, out string) string {
+	s.mu.Lock()
+	holds := s.holds
+	if s.checked != account {
+		holds = nil
+	}
+	s.mu.Unlock()
+	sum := inUSDC(out)
+	if holds != nil {
+		sum.Add(sum, holds)
+	}
+	needs := fmt.Sprintf("The bot needs $%d on the account to go live.", s.o.Least)
+	switch {
+	case sum.Cmp(big.NewRat(s.o.Least, 1)) >= 0:
+		return ""
+	case holds == nil: // what it holds now is not known here
+		return needs
+	case holds.Sign() == 0:
+		return needs + " With about " + usdc(out) + " USDC, it still has too little."
+	}
+	return needs + " With the $" + holds.FloatString(2) + " that it holds and about " + usdc(out) + " USDC more, it still has too little."
 }
 
 // weigh adds what the swap costs, and whether the bot makes an order for it at all.
@@ -522,9 +577,17 @@ func (e *Estimate) weigh(q *wagyu.Quote) error {
 	}
 	percent := new(big.Rat).Quo(new(big.Rat).Mul(cost, big.NewRat(100, 1)), in)
 	e.USD, e.Cost, e.Percent = in.FloatString(2), cost.FloatString(2), percent.FloatString(1)
-	e.Dear = percent.Cmp(big.NewRat(dearPercent, 1)) > 0
-	if in.Cmp(least) < 0 {
+	if percent.Cmp(big.NewRat(dearPercent, 1)) > 0 {
+		e.Dear = "That is dear. Wagyu takes a fixed part of about $2.30 from every swap, which weighs more on a small one: some 9 to 10% of $25, and 2 to 3% of $100."
+		if cost.Cmp(big.NewRat(fixedPart, 1)) >= 0 {
+			e.Dear = "That is dear: you get much less than the coins are worth, perhaps because little of this coin is traded."
+		}
+	}
+	switch {
+	case in.Cmp(least) < 0:
 		e.Refuse = fmt.Sprintf("This is worth about $%s. Wagyu takes a deposit only when it is worth $%s or more.", e.USD, q.MinDepositUSD)
+	case percent.Cmp(big.NewRat(tooDear, 1)) > 0:
+		e.Refuse = fmt.Sprintf("Wagyu offers only about %s USDC for coins worth about $%s. The bot makes no order for such a swap.", e.USDC, e.USD)
 	}
 	return nil
 }
@@ -627,9 +690,16 @@ func (s *Service) Order(ctx context.Context, q Request) (View, error) {
 	if e.Refuse != "" {
 		return View{}, errors.New(e.Refuse)
 	}
+	// The order is made on what the person saw, or not at all.
+	if !strings.EqualFold(q.SeenAccount, e.Account) {
+		return View{}, errors.New("the account that the USDC goes to is not the one that was shown; look at the estimate again")
+	}
+	if muchLess(e.Out, q.SeenOut) {
+		return View{}, fmt.Errorf("Wagyu now gives less than was shown, about %s USDC; look at the estimate again", e.USDC)
+	}
 
 	// What is asked for is on the disk before Wagyu hears of it.
-	r := record{State: asking, Made: now, Since: now, Swap: e.swap, Coin: e.Coin, Expected: e.expected}
+	r := record{State: asking, Made: now, Since: now, Swap: e.swap, Coin: e.Coin, Expected: e.Out}
 	if err := s.add(ctx, &r); err != nil {
 		return View{}, err
 	}
@@ -655,6 +725,16 @@ func (s *Service) Order(ctx context.Context, q Request) (View, error) {
 	s.keep(ctx, r)
 	s.check(ctx, r.ID) // reads a new order back before anybody sees its address
 	return s.View(), nil
+}
+
+// fewer is how much less than the estimate showed an order may still bring, in percent.
+const fewer = 3
+
+// muchLess says that an amount is more than a little under the one that was seen.
+func muchLess(now, seen string) bool {
+	a, ok := new(big.Int).SetString(now, 10)
+	b, ok2 := new(big.Int).SetString(seen, 10)
+	return !ok || !ok2 || a.Mul(a, big.NewInt(100)).Cmp(b.Mul(b, big.NewInt(100-fewer))) < 0
 }
 
 // refundWithin is how long Wagyu gets to take a refund address.

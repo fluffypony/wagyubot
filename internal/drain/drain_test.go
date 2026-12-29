@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -75,7 +76,7 @@ func (r *rig) start() {
 			r.notes = append(r.notes, text)
 			return nil
 		},
-		Changed:  func(context.Context) {},
+		Changed: func(context.Context) {}, Least: 100,
 		Exchange: r.exchange(), Holds: r.holds, Call: r.asked, Stand: r.stand, Resume: r.resume, MustSell: r.why, Moved: r.money})
 	r.must(err)
 	r.db, r.s = db, s
@@ -122,9 +123,17 @@ func (r *rig) newest() Shown {
 	return v.Orders[0]
 }
 
+// asSeen is an order for what the person has just been shown.
+func (r *rig) asSeen(q Request) Request {
+	if e, err := r.s.Quote(ctx, q); err == nil {
+		q.SeenAccount, q.SeenOut = e.Account, e.Out
+	}
+	return q
+}
+
 func (r *rig) order() Shown {
 	r.t.Helper()
-	v, err := r.s.Order(ctx, flush)
+	v, err := r.s.Order(ctx, r.asSeen(flush))
 	r.must(err)
 	return v.Orders[0]
 }
@@ -170,7 +179,8 @@ func TestFromACoinToUSDC(t *testing.T) {
 	r := newRig(t)
 	e, err := r.s.Quote(ctx, flush)
 	r.must(err)
-	if e.USD != "30.00" || e.USDC != "27.64" || e.Cost != "2.36" || e.Percent != "7.9" || !e.Dear || e.Refuse != "" || e.Account != r.mine ||
+	if e.USD != "30.00" || e.USDC != "27.64" || e.Cost != "2.36" || e.Percent != "7.9" || !strings.Contains(e.Dear, "fixed part") || e.Refuse != "" || e.Account != r.mine ||
+		e.Chain != "Ethereum" || e.Out != "2764000000" ||
 		e.Amount != "8,000,000" || e.Time != "Swaps like this usually take about 2 minutes." {
 		t.Fatalf("%+v", e)
 	}
@@ -204,7 +214,7 @@ func TestFromACoinToUSDC(t *testing.T) {
 	if !r.s.View().Busy || !o.Open || o.Expected != "27.64" || o.OrderID != made.OrderID {
 		t.Fatalf("%+v", o)
 	}
-	if _, err := r.s.Order(ctx, flush); err == nil || !strings.Contains(err.Error(), "unfinished") || r.w.Count(fakewagyu.Create) != 1 {
+	if _, err := r.s.Order(ctx, r.asSeen(flush)); err == nil || !strings.Contains(err.Error(), "unfinished") || r.w.Count(fakewagyu.Create) != 1 {
 		t.Fatal("a second order", err)
 	}
 	if m := r.s.Summary(); m.State != awaitingDeposit || !m.Open || m.Needs {
@@ -281,7 +291,7 @@ func TestNoAccount(t *testing.T) {
 	}
 	for _, err := range []error{
 		func() error { _, err := r.s.Quote(ctx, flush); return err }(),
-		func() error { _, err := r.s.Order(ctx, flush); return err }(),
+		func() error { _, err := r.s.Order(ctx, r.asSeen(flush)); return err }(),
 	} {
 		if err == nil || !strings.Contains(err.Error(), "which account is yours") {
 			t.Fatal(err)
@@ -698,13 +708,13 @@ func TestASecondClick(t *testing.T) {
 		}
 	})
 	done := make(chan error)
-	go func() { _, err := r.s.Order(ctx, flush); done <- err }()
+	go func() { _, err := r.s.Order(ctx, r.asSeen(flush)); done <- err }()
 	<-held
 	if v := r.s.View(); !v.Busy || v.Orders[0].State != asking {
 		t.Fatalf("%+v", v.Orders)
 	}
 	second := make(chan error, 1)
-	go func() { _, err := r.s.Order(ctx, flush); second <- err }()
+	go func() { _, err := r.s.Order(ctx, r.asSeen(flush)); second <- err }()
 	select {
 	case err := <-second:
 		if err == nil || !strings.Contains(err.Error(), "being made") {
@@ -715,7 +725,7 @@ func TestASecondClick(t *testing.T) {
 	}
 	close(release)
 	r.must(<-done)
-	if _, err := r.s.Order(ctx, flush); err == nil || r.w.Count(fakewagyu.Create) != 1 {
+	if _, err := r.s.Order(ctx, r.asSeen(flush)); err == nil || r.w.Count(fakewagyu.Create) != 1 {
 		t.Fatal(err, r.w.Count(fakewagyu.Create))
 	}
 }
@@ -730,7 +740,7 @@ func TestAClosedPage(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 		}
 	})
-	_, err := r.s.Order(c, flush)
+	_, err := r.s.Order(c, r.asSeen(flush))
 	r.must(err)
 	r.expect(r.newest(), awaitingDeposit)
 }
@@ -751,7 +761,7 @@ func TestAFullDisk(t *testing.T) {
 		r.must(err)
 	}
 	lock()
-	if _, err := r.s.Order(ctx, flush); err == nil || !strings.Contains(err.Error(), "cannot write to its disk") || r.w.Count(fakewagyu.Create) != 0 {
+	if _, err := r.s.Order(ctx, r.asSeen(flush)); err == nil || !strings.Contains(err.Error(), "cannot write to its disk") || r.w.Count(fakewagyu.Create) != 0 {
 		t.Fatal(err, r.w.Count(fakewagyu.Create))
 	}
 	unlock()
@@ -797,28 +807,28 @@ func TestWhatNoOrderIsMadeFor(t *testing.T) {
 		q    Request
 		says string
 	}{
-		{Request{wagyu.Ethereum, pepe, "5000000"}, "worth about $18.75. Wagyu takes a deposit only when it is worth $20 or more."},
-		{Request{wagyu.Ethereum, free, "100"}, "Wagyu gives no price for this coin"},
+		{Request{Chain: wagyu.Ethereum, Address: pepe, Amount: "5000000"}, "worth about $18.75. Wagyu takes a deposit only when it is worth $20 or more."},
+		{Request{Chain: wagyu.Ethereum, Address: free, Amount: "100"}, "Wagyu gives no price for this coin"},
 	} {
 		e, err := r.s.Quote(ctx, c.q)
 		r.must(err)
 		if !strings.Contains(e.Refuse, c.says) {
 			t.Fatal(e.Refuse)
 		}
-		if _, err := r.s.Order(ctx, c.q); err == nil || !strings.Contains(err.Error(), c.says) {
+		if _, err := r.s.Order(ctx, r.asSeen(c.q)); err == nil || !strings.Contains(err.Error(), c.says) {
 			t.Fatal(err)
 		}
 	}
 	for q, says := range map[Request]string{
-		{wagyu.Ethereum, tiny, "100.5"}:                  "at most 0 decimals",
-		{wagyu.Ethereum, usdcIn, "25.1234567"}:           "at most 6 decimals",
-		{wagyu.Ethereum, usdcIn, "25,5"}:                 "digits only",
-		{wagyu.Ethereum, usdcIn, "0.000000"}:             "above zero",
-		{wagyu.Ethereum, usdcIn, "-25"}:                  "digits only",
-		{wagyu.Ethereum, usdcIn, "2e9"}:                  "digits only",
-		{wagyu.Ethereum, pepe, strings.Repeat("9", 100)}: "too large",
+		{Chain: wagyu.Ethereum, Address: tiny, Amount: "100.5"}:                  "at most 0 decimals",
+		{Chain: wagyu.Ethereum, Address: usdcIn, Amount: "25.1234567"}:           "at most 6 decimals",
+		{Chain: wagyu.Ethereum, Address: usdcIn, Amount: "25,5"}:                 "digits only",
+		{Chain: wagyu.Ethereum, Address: usdcIn, Amount: "0.000000"}:             "above zero",
+		{Chain: wagyu.Ethereum, Address: usdcIn, Amount: "-25"}:                  "digits only",
+		{Chain: wagyu.Ethereum, Address: usdcIn, Amount: "2e9"}:                  "digits only",
+		{Chain: wagyu.Ethereum, Address: pepe, Amount: strings.Repeat("9", 100)}: "too large",
 	} {
-		if _, err := r.s.Order(ctx, q); err == nil || !strings.Contains(err.Error(), says) {
+		if _, err := r.s.Order(ctx, r.asSeen(q)); err == nil || !strings.Contains(err.Error(), says) {
 			t.Error(q.Amount, err)
 		}
 	}
@@ -826,14 +836,14 @@ func TestWhatNoOrderIsMadeFor(t *testing.T) {
 		t.Fatal("an order was made")
 	}
 	// A whole number of a coin without decimals, and one that costs little.
-	e, err := r.s.Quote(ctx, Request{wagyu.Ethereum, tiny, "1000"})
+	e, err := r.s.Quote(ctx, Request{Chain: wagyu.Ethereum, Address: tiny, Amount: "1000"})
 	r.must(err)
 	if e.Amount != "1,000" || e.swap.Amount != "1000" || e.Time != "Wagyu has no figure for how long this takes." {
 		t.Fatalf("%+v", e)
 	}
-	e, err = r.s.Quote(ctx, Request{wagyu.Ethereum, usdcIn, "100"})
+	e, err = r.s.Quote(ctx, Request{Chain: wagyu.Ethereum, Address: usdcIn, Amount: "100"})
 	r.must(err)
-	if e.Dear || e.swap.Amount != "100000000" || e.Percent != "0.4" {
+	if e.Dear != "" || e.swap.Amount != "100000000" || e.Percent != "0.4" {
 		t.Fatalf("%+v", e)
 	}
 	r.w.Fail(fakewagyu.Quote, fakewagyu.Fault{Status: 400, Code: "no_route", Message: "No route is currently available."})
@@ -1215,6 +1225,9 @@ func TestAVeryLongRetryAfter(t *testing.T) {
 
 // The bot also trades. A fault while it follows an order must not end it.
 func TestAFaultWhileFollowing(t *testing.T) {
+	log := slog.Default()
+	slog.SetDefault(slog.New(slog.DiscardHandler))
+	t.Cleanup(func() { slog.SetDefault(log) })
 	r := newRig(t)
 	r.order()
 	r.s.o.Note = func(context.Context, store.Level, string) error { panic("a fault") }
@@ -1252,4 +1265,78 @@ func TestTheJournalHearsAfterARestart(t *testing.T) {
 	if n := r.noted(); n != nil {
 		t.Fatal("told twice:", n)
 	}
+}
+
+// The order request carries what the estimate showed, and no order is made when that no
+// longer holds: not for another account, and not for much less USDC.
+func TestAnOrderIsMadeOnWhatWasSeen(t *testing.T) {
+	r := newRig(t)
+	refused := func(q Request, says string) {
+		t.Helper()
+		if _, err := r.s.Order(ctx, q); err == nil || !strings.Contains(err.Error(), says) || r.w.Count(fakewagyu.Create) != 0 {
+			t.Fatal(err, r.w.Count(fakewagyu.Create))
+		}
+	}
+	seen := r.asSeen(flush)
+	refused(flush, "is not the one that was shown")
+	r.prove() // another account, from another tab or after "Use another account"
+	refused(seen, "is not the one that was shown")
+
+	seen = r.asSeen(flush)
+	r.w.Price(wagyu.Ethereum, pepe, 0.0000036) // 4% down
+	refused(seen, "Wagyu now gives less than was shown, about 26.44 USDC")
+	refused(Request{Chain: flush.Chain, Address: flush.Address, Amount: flush.Amount, SeenAccount: r.mine}, "gives less")
+	r.w.Price(wagyu.Ethereum, pepe, 0.0000037) // 1.3% down is the market's ordinary noise
+	if _, err := r.s.Order(ctx, seen); err != nil || r.w.Newest().ToAddress != r.mine {
+		t.Fatal(err)
+	}
+}
+
+// A dear swap says why: the fixed part when the cost is a few dollars, and else the trade.
+// A swap that loses more than half is not made at all.
+func TestWhyASwapIsDear(t *testing.T) {
+	for _, c := range []struct {
+		in, out, dear, refuse string
+	}{
+		{"30.00", "2764000000", "fixed part", ""},
+		{"100.00", "9700000000", "", ""},
+		{"1000.00", "92000000000", "little of this coin is traded", ""},
+		{"1000.00", "49000000000", "little of this coin is traded", "Wagyu offers only about 490 USDC for coins worth about $1000.00."},
+		{"30.00", "0", "little of this coin is traded", "Wagyu offers only about 0 USDC"},
+	} {
+		e := &Estimate{USDC: usdc(c.out)}
+		if err := e.weigh(&wagyu.Quote{FromAmountUSD: c.in, ToAmount: c.out, MinDepositUSD: "20"}); err != nil {
+			t.Fatal(err)
+		}
+		if (e.Dear == "") != (c.dear == "") || !strings.Contains(e.Dear, c.dear) || (e.Refuse == "") != (c.refuse == "") || !strings.Contains(e.Refuse, c.refuse) {
+			t.Errorf("%+v: %q %q", c, e.Dear, e.Refuse)
+		}
+	}
+}
+
+// Somebody who sells a coin to go live must know before the sale that it is not enough.
+func TestTooSmallToGoLive(t *testing.T) {
+	r := newRig(t)
+	small := func(want string) {
+		t.Helper()
+		e, err := r.s.Quote(ctx, flush)
+		r.must(err)
+		if e.Small != want {
+			t.Fatalf("%q, want %q", e.Small, want)
+		}
+	}
+	const needs = "The bot needs $100 on the account to go live."
+	small(needs) // nothing is known about the account
+	r.s.Holds(r.mine, 0)
+	small(needs + " With about 27.64 USDC, it still has too little.")
+	r.s.Holds(strings.ToUpper(r.mine), 57.51)
+	small(needs + " With the $57.51 that it holds and about 27.64 USDC more, it still has too little.")
+	r.s.Holds(r.mine, 72.36)
+	small("")
+	r.s.Holds("0x00000000000000000000000000000000000000a1", 500) // another account
+	small(needs)
+	r.mu.Lock()
+	r.live = "0x00000000000000000000000000000000000000a1"
+	r.mu.Unlock()
+	small("")
 }

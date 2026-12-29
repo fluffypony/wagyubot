@@ -13,6 +13,7 @@ import (
 
 	"github.com/fluffypony/wagyubot/internal/bot"
 	"github.com/fluffypony/wagyubot/internal/drain"
+	"github.com/fluffypony/wagyubot/internal/engine"
 	"github.com/fluffypony/wagyubot/internal/fakehl"
 	"github.com/fluffypony/wagyubot/internal/fakewagyu"
 	"github.com/fluffypony/wagyubot/internal/hl"
@@ -62,7 +63,7 @@ func openSwaps(w *world, path string) (*swaps, error) {
 			w.note(now().UnixMilli(), level, "bot", "swap", text)
 			return nil
 		},
-		Changed: func(context.Context) {}}
+		Changed: func(context.Context) {}, Least: engine.MinBudget}
 	d.bridge(w, &o)
 	if d.Service, err = drain.New(o); err != nil {
 		return nil, err
@@ -138,7 +139,13 @@ func (d *swaps) seed(scene string) error {
 	for i, how := range made {
 		d.shift.Store(-int64(len(made)-1-i) * int64(26*time.Hour))
 		d.wagyu.Change(how)
-		if _, err := d.Order(context.Background(), coins[len(coins)-len(made)+i]); err != nil {
+		q := coins[len(coins)-len(made)+i]
+		e, err := d.Quote(context.Background(), q)
+		if err != nil {
+			return err
+		}
+		q.SeenAccount, q.SeenOut = e.Account, e.Out
+		if _, err := d.Order(context.Background(), q); err != nil {
 			return err
 		}
 	}

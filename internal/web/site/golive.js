@@ -130,7 +130,7 @@ export function golive(state, drain) {
       if (still(mine) && !dialog.contains(document.activeElement)) (dialog.querySelector(".offer .btn") || $("live-title")).focus();
     };
     return h("div", { class: "offer" },
-      h("p", null, "Do you have coins that you do not want? Turn them into USDC on this account."),
+      h("p", null, `Do you have coins that you do not want? Turn them into USDC on this account. The bot needs at least $${MIN_BUDGET} on it.`),
       h("button", {
         type: "button", class: "btn",
         onclick: () => drain.open({ address: c.address, wallet: mine.wallet, back }),

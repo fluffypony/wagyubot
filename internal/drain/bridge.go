@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"math/big"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -203,6 +204,12 @@ func (s *Service) Out(ctx context.Context, q OutRequest) (View, error) {
 func (s *Service) withdraw(op *withdrawal, r record) {
 	ctx := s.ctx
 	defer s.runs.Done()
+	// The bot also trades, so a fault here must not end the program.
+	defer func() {
+		if fault := recover(); fault != nil {
+			slog.Error("taking Monero out", "number", r.ID, "fault", fault, "stack", string(debug.Stack()))
+		}
+	}()
 	defer func() {
 		if ctx.Err() == nil {
 			s.o.Resume(ctx)

@@ -115,6 +115,7 @@ export function drain(state, monero) {
     const key = JSON.stringify([view.account, view.live, flow.other]);
     if (parts.account.dataset.key === key) return;
     parts.account.dataset.key = key;
+    parts.form.requote(); // an estimate is for one account
     if (view.account && !flow.other) {
       const another = h("button", {
         type: "button", class: "btn quiet-btn another", onclick: () => {
@@ -228,6 +229,7 @@ export function drain(state, monero) {
   // The form for a new order: the coin, the amount, what it would bring, and the decision.
   function form() {
     let found; // the coin of a pasted address
+    let estimated; // the estimate that is on the screen
     let looked = 0;
     let quoted = 0;
     let timer;
@@ -235,7 +237,7 @@ export function drain(state, monero) {
     const coin = h("select", { id: "drain-coin" }, h("option", { value: "" }, "Choose a coin"),
       view.chains.filter((c) => view.coins.some((x) => x.chain === c.id)).map((c) =>
         h("optgroup", { label: c.name }, view.coins.filter((x) => x.chain === c.id).map((x) =>
-          h("option", { value: `${x.chain} ${x.address}` }, `${x.symbol}, ${x.name}`)))),
+          h("option", { value: `${x.chain} ${x.address}` }, `${x.symbol}, ${x.name}, on ${c.name}`)))),
       h("option", { value: "other" }, "Another coin: paste its address"));
     const chain = h("select", { id: "drain-chain" }, view.chains.map((c) => h("option", { value: c.id }, c.name)));
     const address = h("input", { id: "drain-address", type: "text", autocomplete: "off", spellcheck: "false" });
@@ -270,11 +272,12 @@ export function drain(state, monero) {
     };
 
     // A quote is asked for when the person has stopped typing.
-    function quote() {
+    function quote(keep) {
       clearTimeout(timer);
       const n = ++quoted;
+      estimated = null;
       decide.hidden = true;
-      out.replaceChildren();
+      if (!keep) out.replaceChildren();
       const q = request();
       if (!q) return estimate.replaceChildren();
       estimate.replaceChildren(h("p", { class: "quiet" }, "Asking Wagyu what it brings\u2026"));
@@ -290,15 +293,15 @@ export function drain(state, monero) {
     }
 
     function told(e) {
+      estimated = e;
       const row = (label, value) => h("div", null, h("dt", null, label), h("dd", null, value));
       estimate.replaceChildren(
         h("dl", { class: "rows" },
-          row("You send", `${e.amount} ${named(e.coin)}${e.usd ? `, worth about $${e.usd}` : ""}`),
+          row("You send", `${e.amount} ${named(e.coin)} on ${e.chain}${e.usd ? `, worth about $${e.usd}` : ""}`),
           row("About this much arrives", `${e.usdc} USDC`),
           e.cost ? row("The swap costs about", `$${e.cost}, ${e.percent}%`) : ""),
         h("p", { class: "quiet" }, `The amount that arrives is an estimate that nobody guarantees. ${e.time}`),
-        e.dear ? h("p", { class: "note" }, icon("info"),
-          "That is dear. Wagyu takes a fixed part of about $2.30 from every swap, which weighs more on a small one: some 9 to 10% of $25, and 2 to 3% of $100.") : "",
+        ...[e.dear, e.small].filter(Boolean).map((words) => h("p", { class: "note" }, icon("info"), words)),
         e.refuse ? failure(e.refuse) : "");
       decide.hidden = !!e.refuse;
       play.hidden = state()?.mode !== "paper";
@@ -341,7 +344,7 @@ export function drain(state, monero) {
     address.addEventListener("input", paste);
     amount.addEventListener("input", quote);
 
-    return h("form", {
+    const el = h("form", {
       novalidate: true, class: "flushing", hidden: true, onsubmit: async (event) => {
         event.preventDefault();
         const q = request();
@@ -351,7 +354,7 @@ export function drain(state, monero) {
         text(flush, "Asking Wagyu\u2026");
         out.replaceChildren();
         try {
-          const answer = await post("/api/drain/order", q);
+          const answer = await post("/api/drain/order", { ...q, seenAccount: estimated.account, seenOut: estimated.out });
           if (flow !== mine) return;
           flow.another = false;
           amount.value = "";
@@ -363,6 +366,9 @@ export function drain(state, monero) {
         } catch (error) {
           if (flow !== mine) return;
           out.replaceChildren(failure(error.message));
+          // What the bot would not order on has changed: it is shown again, under the reason.
+          quote(true);
+          refresh();
         } finally {
           flush.disabled = false;
           text(flush, "Flush it down the drain");
@@ -371,6 +377,8 @@ export function drain(state, monero) {
     },
     h("label", { for: "drain-coin" }, "Coin"), coin, other,
     amountLabel, amount, estimate, decide);
+    el.requote = () => quote();
+    return el;
   }
 
   // The drain turns once when an order is made.

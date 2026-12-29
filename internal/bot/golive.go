@@ -102,6 +102,7 @@ func (b *Bot) CheckAccount(ctx context.Context, addr string) (*Check, error) {
 	switch role {
 	case "missing":
 		c.Short = true
+		b.drain.Holds(addr, 0)
 		block("Hyperliquid has never seen this address. Deposit USDC to it first.")
 		return c, nil
 	case "agent":
@@ -154,7 +155,9 @@ func (b *Bot) CheckAccount(ctx context.Context, addr string) (*Check, error) {
 		c.Short = true
 		block("The account holds %.2f HXMR but only %.0f USDC, too little to hedge it. Add USDC until there are at least %.0f, or move some of the HXMR.", c.HXMR, math.Max(bal.USDC, 0), math.Ceil(need))
 	}
-	if total := bal.USDC + c.HXMRUSD; total < engine.MinBudget {
+	total := bal.USDC + c.HXMRUSD
+	b.drain.Holds(addr, total)
+	if total < engine.MinBudget {
 		c.Short = true
 		block("The account holds %.2f dollars. The bot needs at least %d, because an order at Hyperliquid must be worth 10.", total, engine.MinBudget)
 	}

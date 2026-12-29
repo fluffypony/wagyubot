@@ -170,7 +170,9 @@ func TestDrainScenes(t *testing.T) {
 		var e drain.Estimate
 		call("/api/drain/quote", fmt.Sprintf(`{"chain":%d,"address":%q,"amount":"2000000"}`, coin.Chain, coin.Address), &e)
 	}
-	call("/api/drain/order", `{"chain":1,"address":"0x6982508145454Ce325dDbE47a25d4ec3d2311933","amount":"8000000"}`, &v)
+	var e drain.Estimate
+	call("/api/drain/quote", `{"chain":1,"address":"0x6982508145454Ce325dDbE47a25d4ec3d2311933","amount":"8000000"}`, &e)
+	call("/api/drain/order", fmt.Sprintf(`{"chain":1,"address":"0x6982508145454Ce325dDbE47a25d4ec3d2311933","amount":"8000000","seenAccount":%q,"seenOut":%q}`, e.Account, e.Out), &v)
 	if len(v.Orders) != 1 || v.Orders[0].Deposit == nil || v.Orders[0].Deposit.Address == "" {
 		t.Fatalf("%+v", v.Orders)
 	}

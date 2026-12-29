@@ -102,6 +102,13 @@ func (s *Server) Add(coins ...Coin) {
 	}
 }
 
+// Price sets what one coin of the catalogue costs, as a market moves.
+func (s *Server) Price(chain int64, address string, price float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.find(chain, address).Price = price
+}
+
 // Client returns a client that asks this server.
 func (s *Server) Client() *wagyu.Client { return wagyu.At(s.URL, s.srv.Client()) }
 
