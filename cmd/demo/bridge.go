@@ -46,13 +46,14 @@ func (d *swaps) bridge(w *world, o *drain.Options) {
 		return 0
 	}
 	o.Stand = func(ctx context.Context) error {
+		w.out.Store(true)
 		select {
 		case <-ctx.Done():
 		case <-time.After(1500 * time.Millisecond): // as long as it takes to take orders down
 		}
 		return ctx.Err()
 	}
-	o.Resume = func(context.Context) {}
+	o.Resume = func(context.Context) { w.out.Store(false) }
 	o.MustSell = func(context.Context) string { return "" }
 	o.Moved = func(context.Context, bool) {}
 }

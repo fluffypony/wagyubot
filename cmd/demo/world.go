@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/fluffypony/wagyubot/internal/bot"
@@ -99,9 +100,10 @@ type world struct {
 	worth   float64
 	nextID  int64
 	traded  time.Time
-	key     string // the name of the key for the account, or ""
-	signer  string // the account that a signature is waited for from
-	swaps   *swaps // the drain, once the demo has opened it
+	key     string      // the name of the key for the account, or ""
+	signer  string      // the account that a signature is waited for from
+	swaps   *swaps      // the drain, once the demo has opened it
+	out     atomic.Bool // the orders are down while Monero is taken out
 }
 
 const xmrPrice = 356.0
@@ -417,6 +419,10 @@ func (w *world) limits(ms int64) []bot.Limit {
 		out = append(out, bot.Limit{From: "rule", Kind: bot.KindNoBuying, Since: ms - 40*minute,
 			Text: "The bot lost 1.8% of its budget within a day. It buys no more HXMR until that is less than 1%."})
 	}
+	if w.out.Load() {
+		out = append(out, bot.Limit{From: "rule", Kind: bot.KindPause, Since: ms,
+			Text: "You are taking out Monero. The bot places nothing until the HXMR has left, or you cancel."})
+	}
 	slices.SortStableFunc(out, func(a, b bot.Limit) int { return order[a.Kind] - order[b.Kind] })
 	return out
 }
@@ -595,6 +601,8 @@ func (w *world) describe(s *bot.State) (bot.Phase, string) {
 			return bot.Leaving, "Selling the HXMR. " + l.Text
 		case (l.Kind == bot.KindSell || l.Kind == bot.KindPause) && l.From == engine.You:
 			return bot.Stopped, "Stopped by you. It keeps watching, and trades again when you say so."
+		case w.out.Load():
+			return bot.Paused, "No orders while you take out Monero. They come back when the HXMR has left, or when you cancel."
 		case l.Kind == bot.KindSell, l.Kind == bot.KindPause:
 			return bot.Paused, "No orders. " + l.Text
 		}
