@@ -1,0 +1,6 @@
+# New versions of the Monero software.
+publisher = "monero"
+name = "Monero releases"
+every = "10m"
+url = "https://github.com/monero-project/monero/releases.atom"
+format = "releases"

@@ -1,0 +1,5 @@
+# Lookonchain, which watches large moves on chains and often says first that money was taken.
+publisher = "lookonchain"
+every = "2m"
+url = "https://t.me/s/lookonchainchannel"
+format = "telegram"

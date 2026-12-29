@@ -1,0 +1,5 @@
+# The news of crypto.news.
+publisher = "cryptonews"
+every = "5m"
+url = "https://crypto.news/feed/"
+format = "feed"

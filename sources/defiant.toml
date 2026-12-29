@@ -1,0 +1,5 @@
+# The Defiant's news.
+publisher = "defiant"
+every = "5m"
+url = "https://thedefiant.io/api/feed"
+format = "feed"

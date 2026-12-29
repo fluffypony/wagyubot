@@ -1,0 +1,5 @@
+# CoinGape's news.
+publisher = "coingape"
+every = "5m"
+url = "https://coingape.com/feed/"
+format = "feed"

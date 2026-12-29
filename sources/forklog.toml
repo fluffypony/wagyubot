@@ -1,0 +1,5 @@
+# ForkLog's news in English.
+publisher = "forklog"
+every = "5m"
+url = "https://forklog.com/en/feed/"
+format = "feed"

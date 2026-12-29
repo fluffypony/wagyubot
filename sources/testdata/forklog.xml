@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"
+	xmlns:content="http://purl.org/rss/1.0/modules/content/"
+	xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+	xmlns:dc="http://purl.org/dc/elements/1.1/"
+	xmlns:atom="http://www.w3.org/2005/Atom"
+	xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
+	xmlns:slash="http://purl.org/rss/1.0/modules/slash/"
+	>
+
+<channel>
+	<title>ForkLog</title>
+	<atom:link href="https://forklog.com/en/feed/" rel="self" type="application/rss+xml" />
+	<link>https://forklog.com/en</link>
+	<description>digital economy, AI, singularity, future is now</description>
+	<lastBuildDate>Tue, 29 Dec 2026 10:00:28 +0000</lastBuildDate>
+	<language>en-US</language>
+	<sy:updatePeriod>
+	hourly	</sy:updatePeriod>
+	<sy:updateFrequency>
+	1	</sy:updateFrequency>
+	
+
+<image>
+	<url>https://forklog.com/en/wp-content/uploads/2025/10/FL-EN-favicon-3-150x150.png</url>
+	<title>ForkLog</title>
+	<link>https://forklog.com/en</link>
+	<width>32</width>
+	<height>32</height>
+</image> 
+	<item>
+		<title>Turbos Finance DEX on Sui Network Shuts Down</title>
+		<link>https://forklog.com/en/turbos-finance-dex-on-sui-network-shuts-down/</link>
+		
+		<dc:creator><![CDATA[ForkLog]]></dc:creator>
+		<pubDate>Tue, 29 Dec 2026 10:00:00 +0000</pubDate>
+				<category><![CDATA[OneLiners]]></category>
+		<guid isPermaLink="false">https://forklog.com/en/?p=109137</guid>
+
+					<description><![CDATA[The Turbos Finance team has ceased development, technical maintenance, and user support. The platform has disabled deposits, swaps, and the launch of new tokens. The interface for asset withdrawals wi]]></description>
+		
+		
+		
+			</item>
+<item>
+		<title>Swiss National Bank Explores Unforgeable Quantum Currency</title>
+		<link>https://forklog.com/en/swiss-national-bank-explores-unforgeable-quantum-currency/</link>
+		
+		<dc:creator><![CDATA[ForkLog]]></dc:creator>
+		<pubDate>Tue, 29 Dec 2026 09:56:33 +0000</pubDate>
+				<category><![CDATA[News and Analysis]]></category>
+		<category><![CDATA[electronic money]]></category>
+		<category><![CDATA[Financial system]]></category>
+		<category><![CDATA[quantum threat]]></category>
+		<category><![CDATA[regulation]]></category>
+		<guid isPermaLink="false">https://forklog.com/en/?p=109140</guid>
+
+					<description><![CDATA[On December 28, the Swiss National Bank (SNB) published a study on central bank quantum currency (CBQC). The authors described an electronic note that cannot be copied without detection: any attempt t]]></description>
+		
+		
+		
+			</item>
+<item>
+		<title>Ant Group-Founded AI Startup Raises $840M for Robot Model Development</title>
+		<link>https://forklog.com/en/ant-group-founded-ai-startup-raises-840m-for-robot-model-development/</link>
+		
+		<dc:creator><![CDATA[ForkLog]]></dc:creator>
+		<pubDate>Tue, 29 Dec 2026 09:00:00 +0000</pubDate>
+				<category><![CDATA[OneLiners]]></category>
+		<guid isPermaLink="false">https://forklog.com/en/?p=109131</guid>
+
+					<description><![CDATA[Chinese AI startup Robbyant raised $840 million in a Series A round, valuing it at over $2.8 billion, sources say.]]></description>
+		
+		
+		
+			</item>
+<item>
+		<title>BitMart Liquidators Report Unauthorized Asset Transfers</title>
+		<link>https://forklog.com/en/bitmart-liquidators-report-unauthorized-asset-transfers/</link>
+		
+		<dc:creator><![CDATA[ForkLog]]></dc:creator>
+		<pubDate>Tue, 29 Dec 2026 08:51:13 +0000</pubDate>
+				<category><![CDATA[News and Analysis]]></category>
+		<category><![CDATA[Business]]></category>
+		<category><![CDATA[Centralized Exchanges (CEX)]]></category>
+		<guid isPermaLink="false">https://forklog.com/en/?p=109134</guid>
+
+					<description><![CDATA[On December 27, provisional liquidators of BitMart's parent company, GBM Global Holding Company Limited, reported significant transfers of digital assets from wallets associated with the platform with]]></description>
+		
+		
+		
+			</item>
+<item>
+		<title>Aave DAO Approves Up to $63M to Cover Debts After Kelp Hack</title>
+		<link>https://forklog.com/en/aave-dao-approves-up-to-63m-to-cover-debts-after-kelp-hack/</link>
+		
+		<dc:creator><![CDATA[ForkLog]]></dc:creator>
+		<pubDate>Tue, 29 Dec 2026 07:50:00 +0000</pubDate>
+				<category><![CDATA[News and Analysis]]></category>
+		<category><![CDATA[Aave]]></category>
+		<category><![CDATA[DAO]]></category>
+		<category><![CDATA[DeFi]]></category>
+		<guid isPermaLink="false">https://forklog.com/en/?p=109128</guid>
+
+					<description><![CDATA[The decentralized autonomous organization (DAO) of the lending protocol Aave approved the allocation of up to 39,639 ETH (approximately $63 million at the time) to cover outstanding debts following th]]></description>
+		
+		
+		
+			</item>
+</channel>
+</rss>

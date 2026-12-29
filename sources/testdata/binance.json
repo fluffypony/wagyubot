@@ -1,0 +1,35 @@
+{
+ "data": {
+  "catalogs": [
+   {
+    "articles": [
+     {
+      "code": "3cfd3dbd6ace44f9885947067f3a7c61",
+      "releaseDate": 1798015502223,
+      "title": "Binance Futures Will Delist USDⓈ-M FLEXUSDT TradFi Perpetual Contract (2026-12-29)"
+     },
+     {
+      "code": "90398ab833ac40a19203b2f75474c107",
+      "releaseDate": 1797925203229,
+      "title": "Binance Margin Will Delist INIT on 2026-12-22"
+     },
+     {
+      "code": "a543ea55453b49dc814182362a390471",
+      "releaseDate": 1797586202232,
+      "title": "Binance Alpha Will Remove PUNDIAI, XCX, OBT, NS, 1, DMC, FLY, 老子, GAIN, LYN, MAT, BABYSHARK, POP, PIGGY, NODE (2026-12-18)"
+     },
+     {
+      "code": "e0102fa4cb604541bfe9451c9c4c9e83",
+      "releaseDate": 1797397218635,
+      "title": "Notice of Removal of Spot Trading Pairs - 2026-12-18"
+     },
+     {
+      "code": "22be6a6edc4a482987fb477e2d33b6da",
+      "releaseDate": 1797354782561,
+      "title": "Binance Will Delist PNUT on 2026-12-16"
+     }
+    ]
+   }
+  ]
+ }
+}

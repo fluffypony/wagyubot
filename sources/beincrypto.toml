@@ -1,0 +1,5 @@
+# BeInCrypto's news.
+publisher = "beincrypto"
+every = "5m"
+url = "https://beincrypto.com/feed/"
+format = "feed"

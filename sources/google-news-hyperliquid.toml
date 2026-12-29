@@ -1,0 +1,6 @@
+# What Google News finds about Hyperliquid.
+publisher = "google-news"
+name = "Google News Hyperliquid"
+every = "10m"
+url = "https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=Hyperliquid+when:1d"
+format = "feed"

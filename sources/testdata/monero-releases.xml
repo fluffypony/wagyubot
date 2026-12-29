@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xml:lang="en-US">
+  <id>tag:github.com,2008:https://github.com/monero-project/monero/releases</id>
+  <link type="text/html" rel="alternate" href="https://github.com/monero-project/monero/releases"/>
+  <link type="application/atom+xml" rel="self" href="https://github.com/monero-project/monero/releases.atom"/>
+  <title>Release notes from monero</title>
+  <updated>2026-12-03T21:15:47Z</updated>
+  <entry>
+    <id>tag:github.com,2008:Repository/19316619/v0.18.5.5</id>
+    <updated>2026-12-07T15:33:40Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/monero-project/monero/releases/tag/v0.18.5.5"/>
+    <title>Fluorine Fermi, Point Release 5.5</title>
+    <content type="html">Overview&#xA;This is the v0.18.5.5 release of the Monero software. This recommended release includes bug fixes.&#xA;Some highlights of this release are:&#xA;Daemon: fix a rare timestamp validation issue on altern</content>
+    <author>
+      <name>binaryFate</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/16050770?s=60&amp;v=4"/>
+  </entry>
+<entry>
+    <id>tag:github.com,2008:Repository/19316619/v0.18.5.4</id>
+    <updated>2026-10-17T01:37:02Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/monero-project/monero/releases/tag/v0.18.5.4"/>
+    <title>Fluorine Fermi, Point Release 5.4</title>
+    <content type="html">Overview&#xA;This is the v0.18.5.4 release of the Monero software. This is a minor release that includes bug fixes.&#xA;Some highlights of this minor release are:&#xA;Daemon: fix DNSSEC validation for checkpoints</content>
+    <author>
+      <name>binaryFate</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/16050770?s=60&amp;v=4"/>
+  </entry>
+</feed>

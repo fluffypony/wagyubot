@@ -1,0 +1,6 @@
+# The blog of the Monero project.
+publisher = "monero"
+name = "Monero blog"
+every = "10m"
+url = "https://www.getmonero.org/feed.xml"
+format = "feed"

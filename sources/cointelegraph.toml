@@ -1,0 +1,5 @@
+# Cointelegraph's news.
+publisher = "cointelegraph"
+every = "5m"
+url = "https://cointelegraph.com/rss"
+format = "feed"

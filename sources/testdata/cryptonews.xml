@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"
+	xmlns:content="http://purl.org/rss/1.0/modules/content/"
+	xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+	xmlns:dc="http://purl.org/dc/elements/1.1/"
+	xmlns:atom="http://www.w3.org/2005/Atom"
+	xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
+	xmlns:slash="http://purl.org/rss/1.0/modules/slash/"
+	xmlns:media="http://search.yahoo.com/mrss/" >
+
+<channel>
+	<title>crypto.news</title>
+	<atom:link href="https://crypto.news/feed/" rel="self" type="application/rss+xml" />
+	<link>https://crypto.news</link>
+	<description>Latest Cryptocurrency News</description>
+	<lastBuildDate>Tue, 29 Dec 2026 10:15:26 +0000</lastBuildDate>
+	<language>en-US</language>
+	<sy:updatePeriod>
+	hourly	</sy:updatePeriod>
+	<sy:updateFrequency>
+	1	</sy:updateFrequency>
+	<generator>https://wordpress.org/?v=7.2</generator>
+
+<image>
+	<url>https://media.crypto.news/2024/11/cryptonews-icon-150x150.png</url>
+	<title>crypto.news</title>
+	<link>https://crypto.news</link>
+	<width>32</width>
+	<height>32</height>
+</image> 
+<atom:link rel="hub" href="https://pubsubhubbub.appspot.com"/>
+<atom:link rel="hub" href="https://pubsubhubbub.superfeedr.com"/>
+<atom:link rel="hub" href="https://websubhub.com/hub"/>
+<atom:link rel="self" href="https://crypto.news/feed/"/>
+	<item>
+		<title>How close are quantum computers to becoming a real threat to crypto?</title>
+		<link>https://crypto.news/how-close-are-quantum-computers-to-becoming-a-real-threat-to-crypto/</link>
+		
+		<dc:creator><![CDATA[Rony Roy]]></dc:creator>
+		<pubDate>Tue, 29 Dec 2026 10:15:23 +0000</pubDate>
+				<category><![CDATA[Feature]]></category>
+		<category><![CDATA[quantum computing]]></category>
+		<guid isPermaLink="false">https://crypto.news/?p=14495198</guid>
+
+					<description><![CDATA[A Coinbase customer and someone who keeps Bitcoin on a hardware wallet could own exactly the same amount of BTC and have very different jobs to do the day the network changes how people prove the coin]]></description>
+		
+		
+		
+		<media:content url="https://media.crypto.news/2026/06/Quantum.webp" medium="image"/>
+<media:thumbnail url="https://media.crypto.news/2026/06/Quantum.webp"/>
+<enclosure url="https://media.crypto.news/2026/06/Quantum.webp" length="1600" type="image/jpg"/>
+	</item>
+<item>
+		<title>Can Pi Network turn millions of mobile miners into a paid AI workforce?</title>
+		<link>https://crypto.news/can-pi-network-turn-millions-of-mobile-miners-into-a-paid-ai-workforce/</link>
+		
+		<dc:creator><![CDATA[Rony Roy]]></dc:creator>
+		<pubDate>Tue, 29 Dec 2026 10:10:16 +0000</pubDate>
+				<category><![CDATA[Feature]]></category>
+		<category><![CDATA[Pi Network]]></category>
+		<guid isPermaLink="false">https://crypto.news/?p=14495190</guid>
+
+					<description><![CDATA[If a million Pi Network users signed up to work for an artificial intelligence company tomorrow, it would take an order for a million hours of approved footage to give each of them an hour’s pay. A bu]]></description>
+		
+		
+		
+		<media:content url="https://media.crypto.news/2025/09/crypto-news-Pi-Network-option05.webp" medium="image"/>
+<media:thumbnail url="https://media.crypto.news/2025/09/crypto-news-Pi-Network-option05.webp"/>
+<enclosure url="https://media.crypto.news/2025/09/crypto-news-Pi-Network-option05.webp" length="1386" type="image/jpg"/>
+	</item>
+<item>
+		<title>Hong Kong fines RD Wallet HK$1.4 million over anti-money laundering failures</title>
+		<link>https://crypto.news/hong-kong-fines-rd-wallet-aml-violations/</link>
+		
+		<dc:creator><![CDATA[Olivia Stephanie]]></dc:creator>
+		<pubDate>Tue, 29 Dec 2026 10:00:04 +0000</pubDate>
+				<category><![CDATA[News]]></category>
+		<category><![CDATA[Hong Kong]]></category>
+		<category><![CDATA[Money Laundering]]></category>
+		<guid isPermaLink="false">https://crypto.news/?p=14495193</guid>
+
+					<description><![CDATA[Hong Kong’s monetary authority has fined RD Wallet HK$1.4 million for anti-money laundering failures involving customer checks and transaction monitoring.]]></description>
+		
+		
+		
+		<media:content url="https://media.crypto.news/2024/05/crypto-news-Are-CBDCs-the-ultimate-weapon-against-money-laundering-option03.webp" medium="image"/>
+<media:thumbnail url="https://media.crypto.news/2024/05/crypto-news-Are-CBDCs-the-ultimate-weapon-against-money-laundering-option03.webp"/>
+<enclosure url="https://media.crypto.news/2024/05/crypto-news-Are-CBDCs-the-ultimate-weapon-against-money-laundering-option03.webp" length="1380" type="image/jpg"/>
+	</item>
+<item>
+		<title>Brasil Bitcoin wallets record suspicious $1.83M outflows, SlowMist reports</title>
+		<link>https://crypto.news/slowmist-brasil-bitcoin-suspicious-crypto-outflows/</link>
+		
+		<dc:creator><![CDATA[Olivia Stephanie]]></dc:creator>
+		<pubDate>Tue, 29 Dec 2026 09:32:56 +0000</pubDate>
+				<category><![CDATA[News]]></category>
+		<category><![CDATA[Brazil]]></category>
+		<category><![CDATA[outflows]]></category>
+		<guid isPermaLink="false">https://crypto.news/?p=14495191</guid>
+
+					<description><![CDATA[SlowMist flags $1.83 million in suspicious outflows from Brasil Bitcoin’s hot wallets, including 26.42 BTC and $541,000 in Ethereum-based assets.]]></description>
+		
+		
+		
+		<media:content url="https://media.crypto.news/2024/06/crypto-news-Hackers-threatening-option02.webp" medium="image"/>
+<media:thumbnail url="https://media.crypto.news/2024/06/crypto-news-Hackers-threatening-option02.webp"/>
+<enclosure url="https://media.crypto.news/2024/06/crypto-news-Hackers-threatening-option02.webp" length="1386" type="image/jpg"/>
+	</item>
+<item>
+		<title>Justin Sun transfers $62.9M in WBTC to Poloniex in December</title>
+		<link>https://crypto.news/justin-sun-transfers-62-9m-wbtc-poloniex-december/</link>
+		
+		<dc:creator><![CDATA[Rony Roy]]></dc:creator>
+		<pubDate>Tue, 29 Dec 2026 09:20:26 +0000</pubDate>
+				<category><![CDATA[News]]></category>
+		<category><![CDATA[Justin Sun]]></category>
+		<category><![CDATA[Poloniex]]></category>
+		<guid isPermaLink="false">https://crypto.news/?p=14495188</guid>
+
+					<description><![CDATA[Tron founder Justin Sun has transferred nearly $63 million worth of Wrapped Bitcoin to cryptocurrency exchange Poloniex since the beginning of December, with his latest transfer coming as Bitcoin reco]]></description>
+		
+		
+		
+		<media:content url="https://media.crypto.news/2024/01/crypto-news-Justin-Sun-option07.webp" medium="image"/>
+<media:thumbnail url="https://media.crypto.news/2024/01/crypto-news-Justin-Sun-option07.webp"/>
+<enclosure url="https://media.crypto.news/2024/01/crypto-news-Justin-Sun-option07.webp" length="1380" type="image/jpg"/>
+	</item>
+</channel>
+</rss>

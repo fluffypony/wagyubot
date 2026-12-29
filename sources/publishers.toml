@@ -1,0 +1,130 @@
+# Who the bot listens to. A publisher is one owner: two names with one owner are one
+# witness, so give a new name to its owner's entry. The voice is "official" for the party
+# that the news is about, "press" for a publisher or a known analyst who signs, and
+# "rumour" for everyone else. A rumour is shown and is never a witness.
+#
+# Only an official publisher has "about": whom its texts speak of when they do not say.
+# A host that many publishers share needs the path that belongs to this one.
+
+[binance]
+name = "Binance"
+voice = "official"
+about = "Binance"
+hosts = ["www.binance.com"]
+
+[bybit]
+name = "Bybit"
+voice = "official"
+about = "Bybit"
+hosts = ["api.bybit.com", "announcements.bybit.com"]
+
+[kucoin]
+name = "KuCoin"
+voice = "official"
+about = "KuCoin"
+hosts = ["api.kucoin.com", "www.kucoin.com"]
+
+[htx]
+name = "HTX"
+voice = "official"
+about = "HTX"
+hosts = ["api.huobi.pro", "www.htx.com"]
+
+[bitfinex]
+name = "Bitfinex"
+voice = "official"
+about = "Bitfinex"
+hosts = ["api-pub.bitfinex.com", "www.bitfinex.com"]
+
+[kraken]
+name = "Kraken"
+voice = "official"
+about = "Kraken"
+hosts = ["api.kraken.com", "status.kraken.com"]
+
+[monero]
+name = "Monero"
+voice = "official"
+about = "Monero"
+hosts = ["github.com/monero-project", "www.getmonero.org"]
+
+[hyperliquid]
+name = "Hyperliquid"
+voice = "official"
+about = "Hyperliquid"
+hosts = ["t.me/s/hyperliquid_announcements"]
+
+[beincrypto]
+name = "BeInCrypto"
+voice = "press"
+hosts = ["beincrypto.com"]
+
+[coindesk]
+name = "CoinDesk"
+voice = "press"
+hosts = ["www.coindesk.com"]
+
+[coingape]
+name = "CoinGape"
+voice = "press"
+hosts = ["coingape.com"]
+
+[cointelegraph]
+name = "Cointelegraph"
+voice = "press"
+hosts = ["cointelegraph.com"]
+
+[cryptonews]
+name = "crypto.news"
+voice = "press"
+hosts = ["crypto.news"]
+
+[cryptopotato]
+name = "CryptoPotato"
+voice = "press"
+hosts = ["cryptopotato.com"]
+
+[decrypt]
+name = "Decrypt"
+voice = "press"
+hosts = ["decrypt.co"]
+
+[forklog]
+name = "ForkLog"
+voice = "press"
+hosts = ["forklog.com"]
+
+[lookonchain]
+name = "Lookonchain"
+voice = "press"
+hosts = ["t.me/s/lookonchainchannel"]
+
+[theblock]
+name = "The Block"
+voice = "press"
+hosts = ["www.theblock.co"]
+
+[defiant]
+name = "The Defiant"
+voice = "press"
+hosts = ["thedefiant.io"]
+
+[wublockchain]
+name = "Wu Blockchain"
+voice = "press"
+hosts = ["t.me/s/wublockchainenglish"]
+
+[zachxbt]
+name = "ZachXBT"
+voice = "press"
+hosts = ["t.me/s/investigations"]
+
+[google-news]
+name = "Google News"
+voice = "rumour"
+hosts = ["news.google.com"]
+
+[monerotown]
+name = "monero.town"
+voice = "rumour"
+hosts = ["monero.town"]

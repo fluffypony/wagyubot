@@ -1183,6 +1183,28 @@ func TestNews(t *testing.T) {
 	r.refused(err, "the verdict must be")
 }
 
+// An item without a time, or with one that cannot be true, is shown and does nothing.
+func TestNewsWithoutATime(t *testing.T) {
+	r := run(t, exchange(t), t.TempDir())
+	r.until("orders", trading)
+	item := func(id string, at int64, undated bool) store.News {
+		return store.News{ID: id, Time: at, Undated: undated, Tier: Official, Weight: Critical, Kind: "outage", Source: "Test", Title: "The chain stands still"}
+	}
+	now := r.b.now()
+	r.must(r.b.React(ctx, []store.News{item("u", now, true), item("f", now+hour, false)}))
+	if k := r.kinds(); k != "" {
+		t.Fatal(k)
+	}
+	if n, err := r.b.Store().NewsItem(ctx, "f"); err != nil || n.Time > r.b.now() {
+		t.Fatal("it is shown at the time it came", n.Time, err)
+	}
+	// Two clocks are never quite the same.
+	r.must(r.b.React(ctx, []store.News{item("s", r.b.now()+4*minute, false)}))
+	if k := r.kinds(); k != "news:pause" {
+		t.Fatal(k)
+	}
+}
+
 // "real" keeps the bot careful for four hours of the agent's own time. It makes no
 // other hold longer, so nobody who fools the agent can stop the bot with it.
 func TestRealNews(t *testing.T) {

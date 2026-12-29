@@ -106,6 +106,9 @@ type News struct {
 	// Removal says that an exchange itself ends its market in Monero. It matters only when
 	// the item arrives and is not kept.
 	Removal bool `json:"-"`
+	// Undated says that the source gives no time, or one that cannot be true. Such an item
+	// is shown and the bot does nothing about it.
+	Undated bool `json:"-"`
 	// Hour and Day are how far Monero had moved an hour and a day after the item was
 	// published, or has so far, as fractions. They are nil when the price is not known.
 	Hour *float64 `json:"hour,omitempty"`

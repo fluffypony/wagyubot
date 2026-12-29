@@ -1,0 +1,5 @@
+# Hyperliquid's own channel for announcements.
+publisher = "hyperliquid"
+every = "1m"
+url = "https://t.me/s/hyperliquid_announcements"
+format = "telegram"

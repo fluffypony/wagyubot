@@ -1,0 +1,13 @@
+# HTX's own notices that it removes a coin or a market.
+publisher = "htx"
+name = "HTX notices"
+every = "2m"
+url = "https://www.htx.com/-/x/support/public/getList/v2?language=en-us&page=1&limit=20&oneLevelId=360000031902&twoLevelId=360000039481"
+format = "json"
+
+[json]
+items = "data.list"
+id = "id"
+title = "title"
+link = "https://www.htx.com/support/{id}"
+time = "showTime"

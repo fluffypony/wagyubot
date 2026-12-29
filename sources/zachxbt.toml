@@ -1,0 +1,5 @@
+# ZachXBT, who traces stolen money.
+publisher = "zachxbt"
+every = "2m"
+url = "https://t.me/s/investigations"
+format = "telegram"

@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -18,6 +16,7 @@ import (
 
 	"github.com/fluffypony/wagyubot/internal/bot"
 	"github.com/fluffypony/wagyubot/internal/store"
+	"github.com/fluffypony/wagyubot/sources"
 )
 
 // sink stands for the bot: it keeps what it is given.
@@ -58,95 +57,48 @@ func (s *sink) reader() *reader {
 	})
 }
 
+// sourceNamed is a source of the folder sources.
 func sourceNamed(name string) source {
-	i := slices.IndexFunc(sources, func(s source) bool { return s.name == name })
-	return sources[i]
-}
-
-func sample(t *testing.T, name string) []byte {
-	t.Helper()
-	b, err := os.ReadFile("testdata/" + name)
+	list, err := load(sources.Files)
 	if err != nil {
-		t.Fatal(err)
+		panic(err)
 	}
-	return b
+	i := slices.IndexFunc(list, func(s source) bool { return s.name == name })
+	return list[i]
 }
 
-// markup is what must be gone. A post about programming may still say <symbol>.
-var markup = regexp.MustCompile(`</|<(?:p|a|b|br|div|li|ul|ol|span|strong|img|h\d)\b`)
+type roundTrip func(*http.Request) (*http.Response, error)
 
-// TestSamples reads what each source really sent on 2026-12-23, and the notices of HTX
-// and Bitfinex on 2026-12-28.
-func TestSamples(t *testing.T) {
-	for name, file := range map[string]string{
-		"Binance": "binance.json", "Bybit": "bybit.json", "KuCoin": "kucoin.json", "Kraken status": "kraken_status.json",
-		"HTX notices": "htx_notices.json", "Bitfinex notices": "bitfinex_posts.json",
-		"Monero releases": "monero_releases.atom", "Monero blog": "getmonero.atom",
-		"Hyperliquid": "hyperliquid.html", "ZachXBT": "zachxbt.html",
-		"CoinDesk": "coindesk.rss", "The Block": "theblock.rss", "Cointelegraph": "cointelegraph.rss",
-		"Decrypt": "decrypt.rss", "Google News Monero": "google_news.rss", "monero.town": "monero_town.rss",
-	} {
-		items, err := sourceNamed(name).read(sample(t, file), time.Now())
-		if err != nil {
-			t.Errorf("%s: %v", name, err)
-			continue
-		}
-		if name == "Kraken status" { // only incidents about Monero count, and there were none
-			if len(items) != 0 {
-				t.Errorf("%s: %v", name, items)
-			}
-			continue
-		}
-		if len(items) < 2 {
-			t.Errorf("%s: %d items", name, len(items))
-		}
-		for _, it := range items {
-			if it.guid == "" || it.at.IsZero() || it.title == "" && it.body == "" || markup.MatchString(it.title+it.body) {
-				t.Errorf("%s: %+v", name, it)
-			}
-			// Nothing on that day was grave, but for one old theft that went into Monero.
-			if n, ok := sourceNamed(name).news(it, time.Now()); ok && n.Weight >= bot.Serious && n.Kind != theft {
-				t.Errorf("%s: false alarm: %+v", name, n)
-			}
-		}
-	}
-	for _, name := range []string{"HTX", "Bitfinex", "Kraken"} {
-		file := map[string]string{"HTX": "htx.json", "Bitfinex": "bitfinex.json", "Kraken": "kraken_asset.json"}[name]
-		if what, err := sourceNamed(name).flag(sample(t, file)); what != "" || err != nil {
-			t.Errorf("%s: %q %v", name, what, err)
-		}
-	}
-}
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func TestChangedFormatIsAnError(t *testing.T) {
-	for _, s := range sources {
-		if s.url == "" {
-			continue
+// serve lets local code answer for the hosts of publishers, so that nothing leaves the
+// computer. It sits under the client that refuses other hosts.
+func serve(t testing.TB, h http.HandlerFunc) {
+	old := http.DefaultTransport
+	http.DefaultTransport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Scheme != "https" {
+			return old.RoundTrip(r)
 		}
-		for _, body := range []string{"", "<html><body>Just a moment...</body></html>", "{}"} {
-			var err error
-			if s.flag != nil {
-				_, err = s.flag([]byte(body))
-			} else {
-				_, err = s.read([]byte(body), time.Now())
-			}
-			if err == nil {
-				t.Errorf("%s reads %q without complaint", s.name, body)
-			}
-		}
-	}
+		rec := httptest.NewRecorder()
+		h(rec, r)
+		res := rec.Result()
+		res.Request = r
+		return res, nil
+	})
+	t.Cleanup(func() { http.DefaultTransport = old })
 }
 
 func TestKrakenIncident(t *testing.T) {
 	s := sourceNamed("Kraken status")
-	items, err := s.read([]byte(`{"incidents":[{"id":"a1","name":"Deposits and Withdrawals Delays","status":"investigating",
+	items, err := s.read(&s, []byte(`{"incidents":[{"id":"a1","name":"Deposits and Withdrawals Delays","status":"investigating",
 		"created_at":"2026-12-23T10:00:00.000Z","components":[{"name":"Monero (XMR)"}],
-		"incident_updates":[{"body":"This incident has been resolved."},{"body":"We have paused Monero deposits while we investigate."}]}]}`), time.Now())
+		"incident_updates":[{"body":"This incident has been resolved."},{"body":"We have paused Monero deposits while we investigate."}]}]}`))
 	if err != nil || len(items) != 1 {
 		t.Fatal(items, err)
 	}
 	n, ok := s.news(items[0], time.Now())
-	if !ok || n.Kind != deposits || n.Weight != bot.Serious || n.Title != "Monero: Deposits and Withdrawals Delays" {
+	if !ok || n.Kind != deposits || n.Weight != bot.Serious || n.Title != "Monero: Deposits and Withdrawals Delays" ||
+		n.URL != "https://status.kraken.com/incidents/a1" {
 		t.Errorf("%+v", n)
 	}
 }
@@ -154,13 +106,14 @@ func TestKrakenIncident(t *testing.T) {
 func TestPosts(t *testing.T) {
 	post := func(name, markup string) store.News {
 		t.Helper()
-		page := `<div class="tgme_widget_message" data-post="c/1"><div class="tgme_widget_message_text js-message_text">` + markup +
+		src := sourceNamed(name)
+		page := `<div class="tgme_widget_message" data-post="` + src.channel() + `/1"><div class="tgme_widget_message_text js-message_text">` + markup +
 			`</div><a class="tgme_widget_message_date"><time datetime="2026-12-23T10:00:00+00:00"></time></a></div>`
-		items, err := sourceNamed(name).read([]byte(page), time.Now())
+		items, err := src.read(&src, []byte(page))
 		if err != nil || len(items) != 1 {
 			t.Fatal(items, err)
 		}
-		n, _ := sourceNamed(name).news(items[0], time.Now())
+		n, _ := src.news(items[0], time.Now())
 		return n
 	}
 	// A weekly note with many subjects: the line that matters decides and is shown.
@@ -208,7 +161,7 @@ func TestHostile(t *testing.T) {
 	// An entity bomb does not expand.
 	bomb := `<?xml version="1.0"?><!DOCTYPE rss [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;"><!ENTITY c "&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;">]>
 		<rss version="2.0"><channel><item><title>Monero &c;&c;&c;</title></item></channel></rss>`
-	items, _ := syndicated([]byte(bomb), time.Now())
+	items, _ := feedItems(&press, []byte(bomb))
 	for _, it := range items {
 		if len(it.title) > 100 {
 			t.Errorf("entities expanded: %d bytes", len(it.title))
@@ -320,7 +273,7 @@ func TestTimes(t *testing.T) {
 		in, want time.Time
 	}{
 		{binance, at("2026-12-23T07:00:12Z"), at("2026-12-23T07:00:12Z")},
-		{binance, at("2027-01-01T00:00:00Z"), now},
+		{binance, at("2027-01-01T00:00:00Z"), at("2027-01-01T00:00:00Z")}, // the bot judges it
 		{binance, at("2019-05-01T12:00:00Z"), at("2019-05-01T12:00:00Z")},
 		{binance, time.Time{}, at("2026-12-23T00:00:00Z")},
 		{gn, at("2026-12-22T08:00:00Z"), at("2026-12-22T00:00:00Z")},
@@ -336,30 +289,27 @@ func TestTimes(t *testing.T) {
 func TestRequests(t *testing.T) {
 	var asked []http.Header
 	answer := func(w http.ResponseWriter, req *http.Request) {}
-	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	serve(t, func(w http.ResponseWriter, req *http.Request) {
 		asked = append(asked, req.Header.Clone())
 		answer(w, req)
-	}))
-	defer web.Close()
+	})
 	s := &sink{level: "fast"}
 	r := s.reader()
-	src := sourceNamed("CoinDesk")
-	src.url = web.URL
-	f := &feed{source: src}
+	f := newFeed(sourceNamed("CoinDesk"))
 	poll := func() error { return r.poll(context.Background(), f) }
 
 	answer = func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("ETag", `"v1"`)
 		w.Header().Set("Last-Modified", "Wed, 23 Dec 2026 10:00:00 GMT")
 		http.SetCookie(w, &http.Cookie{Name: "track", Value: "me"})
-		fmt.Fprint(w, `<rss version="2.0"><channel><item><title>KuCoin to delist Monero</title><link>https://example.com/a</link></item></channel></rss>`)
+		fmt.Fprint(w, `<rss version="2.0"><channel><item><title>KuCoin to delist Monero</title><link>https://www.coindesk.com/a</link></item></channel></rss>`)
 	}
 	s.fail = errors.New("busy")
 	if err := poll(); err == nil || f.etag != "" {
 		t.Fatal("an item that was not taken must be asked for again", err, f.etag)
 	}
 	s.fail = nil
-	if err := poll(); err != nil || len(s.items) != 1 {
+	if err := poll(); err != nil || len(s.items) != 1 || s.items[0].URL != "https://www.coindesk.com/a" {
 		t.Fatal(err, s.items)
 	}
 	answer = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotModified) }
@@ -384,8 +334,126 @@ func TestRequests(t *testing.T) {
 			w.Write(chunk)
 		}
 	}
-	if err := poll(); err == nil || !strings.Contains(err.Error(), "4 MB") {
+	if err := poll(); err == nil || !strings.Contains(err.Error(), "1 MB") {
 		t.Errorf("a 10 MB body: %v", err)
+	}
+}
+
+// A source asks only its publisher, also when an answer sends it elsewhere.
+func TestRedirects(t *testing.T) {
+	var to string
+	var asked []string
+	serve(t, func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.String())
+		if to != "" {
+			w.Header().Set("Location", to)
+			w.WriteHeader(http.StatusFound)
+			to = ""
+			return
+		}
+		fmt.Fprint(w, "ok")
+	})
+	for _, c := range []struct {
+		source, to string
+		followed   bool
+	}{
+		{"The Block", "https://www.theblock.co/another/feed", true},
+		{"The Block", "https://evil.example/rss.xml", false},
+		{"The Block", "https://theblock.co.evil.example/rss.xml", false},
+		{"The Block", "http://www.theblock.co/rss.xml", false},
+		{"The Block", "https://www.theblock.co:8443/rss.xml", false},
+		{"Monero releases", "https://github.com/monero-project/monero/tags.atom", true},
+		{"Monero releases", "https://github.com/monero-projects/monero/releases.atom", false},
+		{"Monero releases", "https://github.com/somebody/monero/releases.atom", false},
+		{"Monero releases", "https://github.com/monero-project/../somebody/releases.atom", false},
+		{"Monero releases", "https://github.com/monero-project/%2e%2e/somebody/releases.atom", false},
+		{"Monero releases", "https://github.com/monero-project%2F..%2Fsomebody/releases.atom", false},
+		{"Hyperliquid", "https://t.me/s/hyperliquid_announcements?before=5", true},
+		{"Hyperliquid", "https://t.me/s/hyperliquid_announcements_", false},
+		{"Hyperliquid", "https://t.me/s/somebody", false},
+	} {
+		to, asked = c.to, nil
+		_, _, _, err := newFeed(sourceNamed(c.source)).fetch(context.Background(), "x")
+		if followed := err == nil && len(asked) == 2; followed != c.followed {
+			t.Errorf("%s to %s: followed %v, %v, asked %v", c.source, c.to, followed, err, asked)
+		}
+	}
+}
+
+// An item may link only to its own publisher.
+func TestLinks(t *testing.T) {
+	for _, c := range []struct {
+		source, link string
+		kept         bool
+	}{
+		{"The Block", "https://www.theblock.co/news/1", true},
+		{"The Block", "https://evil.example/news/1", false},
+		{"The Block", "https://www.theblock.co@evil.example/", false},
+		{"The Block", "http://www.theblock.co/news/1", false},
+		{"The Block", "javascript:alert(1)", false},
+		{"Monero releases", "https://github.com/monero-project/monero/releases/tag/v1", true},
+		{"Monero releases", "https://github.com/somebody/monero/releases/tag/v1", false},
+		{"Monero blog", "https://www.getmonero.org/2026/12/07/x.html", true},
+		{"Google News Monero", "https://news.google.com/rss/articles/abc?oc=5", true},
+		{"Google News Monero", "https://www.example.com/the-article", false},
+		{"ZachXBT", "https://t.me/investigations/5", true},
+		{"ZachXBT", "https://t.me/somebody/5", false},
+	} {
+		s := sourceNamed(c.source)
+		n, _ := s.news(item{guid: "1", title: "Binance will delist Monero", url: c.link, at: time.Now()}, time.Now())
+		if kept := n.URL == c.link; kept != c.kept || !kept && n.URL != "" {
+			t.Errorf("%s %s: %q", c.source, c.link, n.URL)
+		}
+	}
+}
+
+// A page of a channel may show what others wrote. Only the channel's own posts count.
+func TestOnlyTheChannel(t *testing.T) {
+	post := func(of string) string {
+		return `<div class="tgme_widget_message" data-post="` + of + `"><div class="js-message_text">Binance Will Delist XMR</div></div>`
+	}
+	s := sourceNamed("ZachXBT")
+	items, err := s.read(&s, []byte(post("somebody/1")+post("investigations/2")+post("investigations")+post("investigations/x")+post("investigations_/3")))
+	if err != nil || len(items) != 1 || items[0].guid != "investigations/2" || items[0].url != "https://t.me/investigations/2" {
+		t.Errorf("%+v %v", items, err)
+	}
+	if _, err := s.read(&s, []byte(post("somebody/1"))); err == nil {
+		t.Error("a page without a post of the channel reads as fine")
+	}
+}
+
+func TestPaidText(t *testing.T) {
+	entry := func(extra, link string) string {
+		return "<item><title>Binance delists Monero</title><link>" + link + "</link>" + extra + "</item>"
+	}
+	s := sourceNamed("CryptoPotato")
+	feed := `<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel>` +
+		entry("<category>Sponsored</category>", "https://cryptopotato.com/1") +
+		entry("<category>Press Release</category>", "https://cryptopotato.com/2") +
+		entry("<category>Crypto News</category><category>Advertisement</category>", "https://cryptopotato.com/3") +
+		entry("<dc:creator>Chainwire</dc:creator>", "https://cryptopotato.com/4") +
+		entry("<dc:creator><![CDATA[Advertorial]]></dc:creator>", "https://cryptopotato.com/5") +
+		entry("", "https://cryptopotato.com/press-releases/6") +
+		entry("", "https://cryptopotato.com/sponsored/7") +
+		entry("<category>Crypto News</category><dc:creator>Jordan</dc:creator>", "https://cryptopotato.com/unsponsored-story") +
+		"</channel></rss>"
+	items, err := s.read(&s, []byte(feed))
+	if err != nil || len(items) != 1 || items[0].url != "https://cryptopotato.com/unsponsored-story" {
+		t.Errorf("%+v %v", items, err)
+	}
+}
+
+// A time that the source does not give is not made up: the item counts from the start of
+// the day and is marked, so that the bot does nothing about it.
+func TestNoTime(t *testing.T) {
+	now := time.Date(2026, 12, 23, 1, 30, 0, 0, time.UTC)
+	s := sourceNamed("The Block")
+	n, _ := s.news(item{guid: "1", title: "Binance will delist Monero"}, now)
+	if !n.Undated || n.Time != now.Truncate(24*time.Hour).UnixMilli() {
+		t.Errorf("%+v", n)
+	}
+	if n, _ := s.news(item{guid: "2", title: "Binance will delist Monero", at: now}, now); n.Undated {
+		t.Errorf("%+v", n)
 	}
 }
 
@@ -411,7 +479,7 @@ func TestBackoff(t *testing.T) {
 }
 
 func TestFlags(t *testing.T) {
-	f := &feed{source: sourceNamed("HTX")}
+	f := newFeed(sourceNamed("HTX"))
 	state := func(deposit string) []item {
 		t.Helper()
 		items, err := f.items([]byte(`{"data":[{"chains":[{"depositStatus":"`+deposit+`","withdrawStatus":"allowed"}]}]}`), time.Now())
@@ -437,25 +505,6 @@ func TestFlags(t *testing.T) {
 	}
 }
 
-func TestFederalReserve(t *testing.T) {
-	york, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		t.Skip(err)
-	}
-	for _, d := range decisions {
-		at, _ := time.Parse(time.RFC3339, d)
-		local := at.In(york)
-		if local.Hour() != 14 || local.Weekday() != time.Wednesday || local.Year() != 2027 {
-			t.Errorf("%s is %v in New York", d, local)
-		}
-		for after, want := range map[time.Duration]int{-6 * minute: 0, -5 * minute: 1, -minute: 1, 0: 0} {
-			if items, _ := fed(nil, at.Add(after)); len(items) != want {
-				t.Errorf("%s %v: %d items", d, after, len(items))
-			}
-		}
-	}
-}
-
 func TestSettings(t *testing.T) {
 	for setting, want := range map[string][3]bool{
 		"off": {false, false, false}, "guard": {true, true, false}, "balanced": {true, true, true}, "fast": {true, true, true},
@@ -468,15 +517,21 @@ func TestSettings(t *testing.T) {
 	}
 }
 
+// made is a source with a reader of the test's own.
+func made(tier int, read func(*source, []byte) ([]item, error)) source {
+	return source{name: "x", tier: tier, every: time.Minute, url: "https://x.example.com/", hosts: []string{"x.example.com"}, most: maxBody, read: read}
+}
+
 // The setting is asked before every poll.
 func TestFollow(t *testing.T) {
+	serve(t, func(http.ResponseWriter, *http.Request) {})
 	synctest.Test(t, func(t *testing.T) {
 		s := &sink{level: "off"}
 		var polls atomic.Int32
-		src := source{name: "x", tier: bot.Rumour, every: time.Minute, read: func([]byte, time.Time) ([]item, error) {
+		src := made(bot.Rumour, func(*source, []byte) ([]item, error) {
 			polls.Add(1)
 			return nil, nil
-		}}
+		})
 		ctx, stop := context.WithCancel(context.Background())
 		go s.reader().follow(ctx, src)
 		set := func(level string) int32 {
@@ -505,16 +560,17 @@ func TestFollow(t *testing.T) {
 // The user hears of a source that does not answer: at once when it never did, and after
 // half an hour when it did before.
 func TestSilentSources(t *testing.T) {
+	serve(t, func(http.ResponseWriter, *http.Request) {})
 	synctest.Test(t, func(t *testing.T) {
 		s := &sink{level: "guard"}
 		var down atomic.Bool
 		down.Store(true)
-		src := source{name: "x", tier: bot.Official, every: time.Minute, read: func([]byte, time.Time) ([]item, error) {
+		src := made(bot.Official, func(*source, []byte) ([]item, error) {
 			if down.Load() {
 				return nil, errors.New("down")
 			}
 			return nil, nil
-		}}
+		})
 		ctx, stop := context.WithCancel(context.Background())
 		go s.reader().follow(ctx, src)
 		after := func(d time.Duration, broken, want bool, when string) {

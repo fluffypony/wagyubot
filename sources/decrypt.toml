@@ -1,0 +1,5 @@
+# Decrypt's news.
+publisher = "decrypt"
+every = "5m"
+url = "https://decrypt.co/feed"
+format = "feed"

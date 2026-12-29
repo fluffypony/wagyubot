@@ -1,0 +1,13 @@
+# KuCoin's own list of the coins that it removes.
+publisher = "kucoin"
+every = "1m"
+url = "https://api.kucoin.com/api/v3/announcements?annType=delistings&lang=en_US&pageSize=20"
+format = "json"
+
+[json]
+items = "data.items"
+id = "annUrl"
+title = "annTitle"
+text = "annDesc"
+link = "annUrl"
+time = "cTime"

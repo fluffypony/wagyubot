@@ -62,6 +62,8 @@ func reaction(setting string, tier, weight int) (kind string, minutes int64) {
 const (
 	// oldNews does nothing: whoever was going to act on it has done so.
 	oldNews = 3 * hour
+	// skew is how far ahead of the exchange's clock the time of an item may be.
+	skew = 5 * minute
 	// sameNews is how long a second report of the same kind of event does nothing, unless
 	// it calls for more.
 	sameNews = 6 * hour
@@ -74,9 +76,13 @@ func (b *Bot) React(ctx context.Context, items []store.News) error {
 		for _, n := range items {
 			n.Title = Plain(n.Title, 200)
 			n.Seen = now
+			// A time that cannot be true counts as none.
+			if n.Time > now+skew {
+				n.Time, n.Undated = now, true
+			}
 			kind, minutes := reaction(b.mem.Controls.News, n.Tier, n.Weight)
 			switch {
-			case kind == "" || now-n.Time > oldNews || n.Time > now+hour || b.blocked[n.ID]:
+			case kind == "" || n.Undated || now-n.Time > oldNews || b.blocked[n.ID]:
 			case n.Tier != Official && b.mem.NewsTime.used(now) >= maxHeld:
 			case b.answered(now, n, kind):
 				n.Did = "Nothing more: the bot reacted to this already."
@@ -90,7 +96,7 @@ func (b *Bot) React(ctx context.Context, items []store.News) error {
 			}
 			b.store.AddNews(n)
 			b.removes(now, n)
-			if n.Weight >= Serious && now-n.Time <= oldNews {
+			if n.Weight >= Serious && !n.Undated && now-n.Time <= oldNews {
 				b.wake("A news item needs your judgement.")
 			}
 		}

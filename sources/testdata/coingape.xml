@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"
+	xmlns:content="http://purl.org/rss/1.0/modules/content/"
+	xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+	xmlns:dc="http://purl.org/dc/elements/1.1/"
+	xmlns:atom="http://www.w3.org/2005/Atom"
+	xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
+	xmlns:slash="http://purl.org/rss/1.0/modules/slash/"
+	>
+
+<channel>
+	<title>CoinGape</title>
+	<atom:link href="https://coingape.com/feed/" rel="self" type="application/rss+xml" />
+	<link>https://coingape.com/</link>
+	<description>CoinGape - 24*7 Crypto Updates</description>
+	<lastBuildDate>Tue, 29 Dec 2026 10:10:17 +0000</lastBuildDate>
+	<language>en-US</language>
+	<sy:updatePeriod>
+	hourly	</sy:updatePeriod>
+	<sy:updateFrequency>
+	1	</sy:updateFrequency>
+	<generator>https://wordpress.org/?v=7.1.5</generator>
+
+<image>
+	<url>https://coingape.com/wp-content/uploads/2023/11/cropped-CoinGape_logo2-32x32.png</url>
+	<title>CoinGape</title>
+	<link>https://coingape.com/</link>
+	<width>32</width>
+	<height>32</height>
+</image> 
+	<item>
+		<title>North Korea Stole a Record $6.7B in Crypto in 2026, South Korea’s NIS Says</title>
+		<link>https://coingape.com/north-korea-stole-a-record-6-7b-in-crypto-in-2026-south-koreas-nis-says/</link>
+		
+		<dc:creator><![CDATA[Coingapestaff]]></dc:creator>
+		<pubDate>Tue, 29 Dec 2026 10:10:17 +0000</pubDate>
+				<category><![CDATA[Crypto News]]></category>
+		<category><![CDATA[crypto hack]]></category>
+		<guid isPermaLink="false">coingape-304645</guid>
+
+					<description><![CDATA[North Korean hackers stole a record 9.3 trillion won in crypto this year, according to South Korea’s spy agency. The South Korea National Intelligence Service (NIS) put that at roughly $6.7 billion, s]]></description>
+		
+		
+		
+			</item>
+<item>
+		<title>Putin Signs Law Criminalizing Illegal Crypto Mining Starting Jan. 8, 2027</title>
+		<link>https://coingape.com/putin-signs-law-criminalizing-illegal-crypto-mining-starting-jan-8-2027/</link>
+		
+		<dc:creator><![CDATA[Coingapestaff]]></dc:creator>
+		<pubDate>Tue, 29 Dec 2026 08:52:25 +0000</pubDate>
+				<category><![CDATA[Crypto News]]></category>
+		<category><![CDATA[Regulation News]]></category>
+		<category><![CDATA[Crypto Regulations]]></category>
+		<guid isPermaLink="false">coingape-304643</guid>
+
+					<description><![CDATA[Russian President Vladimir Putin has signed a law that makes unregistered crypto mining a criminal offense in the country. The measure also targets unregistered mining infrastructure operators, with t]]></description>
+		
+		
+		
+			</item>
+<item>
+		<title>XRP, Cardano, SUI and Avalanche ETFs Worth $64M Set for 1-for-10 Reverse Stock Splits Today</title>
+		<link>https://coingape.com/xrp-cardano-sui-and-avalanche-etfs-worth-64m-set-for-1-for-10-reverse-stock-splits-today/</link>
+		
+		<dc:creator><![CDATA[James Munene]]></dc:creator>
+		<pubDate>Tue, 29 Dec 2026 07:40:14 +0000</pubDate>
+				<category><![CDATA[Crypto News]]></category>
+		<category><![CDATA[XRP ETF]]></category>
+		<guid isPermaLink="false">coingape-304641</guid>
+
+					<description><![CDATA[Volatility Shares has scheduled 1-for-10 reverse splits today for four crypto ETFs holding $64.44 million. SEC filing confirms the corporate action will take effect when the US markets open today. The]]></description>
+		
+		
+		
+			</item>
+<item>
+		<title>Copper Secures Up to $20 Million in Fresh Funding to Expand Institutional Business</title>
+		<link>https://coingape.com/block-of-fame/pulse/copper-secures-up-to-20-million-in-fresh-funding-to-expand-institutional-business/</link>
+		
+		<dc:creator><![CDATA[Sneha Agrawal]]></dc:creator>
+		<pubDate>Tue, 29 Dec 2026 07:39:53 +0000</pubDate>
+				<category><![CDATA[Pulse]]></category>
+		<guid isPermaLink="false">coingape-304640</guid>
+
+					<description><![CDATA[Copper, an institutional blockchain infrastructure provider, has closed a fresh round of funding of up to $20m. It has received investment from both existing and new investors. The funds will be used ]]></description>
+		
+		
+		
+			</item>
+<item>
+		<title>Azerbaijan Parliament Passes Bill to Ban Crypto Payments for Goods and Services</title>
+		<link>https://coingape.com/azerbaijan-parliament-passes-bill-to-ban-crypto-payments-for-goods-and-services/</link>
+		
+		<dc:creator><![CDATA[James Munene]]></dc:creator>
+		<pubDate>Mon, 28 Dec 2026 21:42:49 +0000</pubDate>
+				<category><![CDATA[Crypto News]]></category>
+		<category><![CDATA[Regulation News]]></category>
+		<category><![CDATA[Crypto bill]]></category>
+		<category><![CDATA[Crypto Regulations]]></category>
+		<guid isPermaLink="false">coingape-304635</guid>
+
+					<description><![CDATA[Azerbaijan’s parliament passed a bill Monday that would ban cryptocurrency payments for goods and services. Under central bank supervision, residents were allowed to deal in and hold digital assets wi]]></description>
+		
+		
+		
+			</item>
+</channel>
+</rss>

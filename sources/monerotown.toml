@@ -1,0 +1,5 @@
+# The newest posts of a forum about Monero, where anybody writes.
+publisher = "monerotown"
+every = "5m"
+url = "https://monero.town/feeds/c/monero.xml?sort=New"
+format = "feed"

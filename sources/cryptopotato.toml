@@ -1,0 +1,5 @@
+# CryptoPotato's news.
+publisher = "cryptopotato"
+every = "5m"
+url = "https://cryptopotato.com/feed/"
+format = "feed"

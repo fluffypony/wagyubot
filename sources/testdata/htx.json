@@ -1,0 +1,37 @@
+{
+ "code": 200,
+ "data": [
+  {
+   "assetType": 1,
+   "chains": [
+    {
+     "addrDepositTag": false,
+     "addrWithTag": false,
+     "chain": "xmr2",
+     "chainType": 0,
+     "depositStatus": "allowed",
+     "displayName": "XMR",
+     "fullName": "",
+     "isDynamic": false,
+     "maxWithdrawAmt": "999999999999999999.000000000000000000",
+     "minDepositAmt": "0.01",
+     "minWithdrawAmt": "0.02",
+     "numOfConfirmations": 150,
+     "numOfFastConfirmations": 75,
+     "transactFeeWithdraw": "0.002",
+     "withdrawFeeExpandData": null,
+     "withdrawFeeExpandType": "fixed",
+     "withdrawFeeType": "fixed",
+     "withdrawPrecision": 8,
+     "withdrawQuotaPerDay": "999999999999999999.000000000000000000",
+     "withdrawQuotaPerYear": null,
+     "withdrawQuotaTotal": null,
+     "withdrawStatus": "allowed"
+    }
+   ],
+   "currency": "xmr",
+   "externalTransferEnabled": true,
+   "instStatus": "normal"
+  }
+ ]
+}

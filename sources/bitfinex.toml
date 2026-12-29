@@ -1,0 +1,5 @@
+# Whether Bitfinex takes Monero in and pays it out.
+publisher = "bitfinex"
+every = "2m"
+url = "https://api-pub.bitfinex.com/v2/conf/pub:info:tx:status"
+format = "bitfinex"

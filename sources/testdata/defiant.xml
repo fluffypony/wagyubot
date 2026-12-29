@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+  <rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:wfw="http://wellformedweb.org/CommentAPI/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:sy="http://purl.org/rss/1.0/modules/syndication/" xmlns:slash="http://purl.org/rss/1.0/modules/slash/" xmlns:media="http://search.yahoo.com/mrss/">
+    <channel>
+      <atom:link href="https://thedefiant.io/rss" rel="self" type="application/rss+xml" />
+      <title>The Defiant</title>
+      <link>https://thedefiant.io</link>
+      <description>Defi News. The Defiant curates, digests, and analyzes all the major developments in decentralized finance, so that you can stay informed and smart about the most cutting-edge and fastest-changing corner of crypto and finance.</description>
+      <docs>https://validator.w3.org/feed/docs/rss2.html</docs>
+      <language>en</language>
+      <ttl>5</ttl>
+      <image>
+        <title>The Defiant</title>
+        <url>https://thedefiant.io/favicon.png</url>
+        <link>https://thedefiant.io</link>
+      </image>
+      <copyright>All rights reserved, The Defiant</copyright>
+      
+    <item>
+      <title>FCA Poll: 12% Would Let an AI Agent Invest £100 Without Per-Trade Approval</title>
+      <link>https://thedefiant.io/frontier/ai/fca-poll-12-would-let-an-ai-agent-invest-100-without-per-trade-approval</link>
+      <guid isPermaLink="true">https://thedefiant.io/frontier/ai/fca-poll-12-would-let-an-ai-agent-invest-100-without-per-trade-approval</guid>
+      <pubDate>Tue, 29 Dec 2026 10:05:23 GMT</pubDate>
+      <description><![CDATA[Half of survey respondents were uncomfortable letting an AI agent move money between their accounts. The FCA urged consumers to set limits and check what protections apply.]]></description>
+      <dc:creator>The Defiant</dc:creator>
+      <content:encoded><![CDATA[Half of survey respondents were uncomfortable letting an AI agent move money between their accounts. The FCA urged consumers to set limits and check what protections apply.... Read the full story at T]]></content:encoded>
+      <media:thumbnail url="https://cdn.sanity.io/images/6oftkxoa/production/b21ac5a6c38a7886dc8df811629cc0f4f5e840d2-2048x1152.webp?w=800&amp;fit=max&amp;fm=jpg&amp;frame=1&amp;q=70&amp;bg=ffffff" height="450" width="800" />
+      <media:content url="https://cdn.sanity.io/images/6oftkxoa/production/b21ac5a6c38a7886dc8df811629cc0f4f5e840d2-2048x1152.webp?w=800&amp;fit=max&amp;fm=jpg&amp;frame=1&amp;q=70&amp;bg=ffffff" type="image/jpeg" medium="image" width="800" height="450" />
+      
+      
+    </item>
+<item>
+      <title>Hong Kong Links Instant Payments to UnionPay QR Network</title>
+      <link>https://thedefiant.io/converge/tradfi-and-fintech/hong-kong-links-instant-payments-to-unionpay-qr-network</link>
+      <guid isPermaLink="true">https://thedefiant.io/converge/tradfi-and-fintech/hong-kong-links-instant-payments-to-unionpay-qr-network</guid>
+      <pubDate>Tue, 29 Dec 2026 10:01:01 GMT</pubDate>
+      <description><![CDATA[Nine banks joined the Dec. 14 rollout. The Hong Kong Monetary Authority puts the network’s reach at more than 100 million merchants in over 40 markets.]]></description>
+      <dc:creator>The Defiant</dc:creator>
+      <content:encoded><![CDATA[Nine banks joined the Dec. 14 rollout. The Hong Kong Monetary Authority puts the network’s reach at more than 100 million merchants in over 40 markets.... Read the full story at The Defiant]]></content:encoded>
+      <media:thumbnail url="https://cdn.sanity.io/images/6oftkxoa/production/07698513cc60b515242b745d2c595c7d19d991d2-2048x1152.webp?w=800&amp;fit=max&amp;fm=jpg&amp;frame=1&amp;q=70&amp;bg=ffffff" height="450" width="800" />
+      <media:content url="https://cdn.sanity.io/images/6oftkxoa/production/07698513cc60b515242b745d2c595c7d19d991d2-2048x1152.webp?w=800&amp;fit=max&amp;fm=jpg&amp;frame=1&amp;q=70&amp;bg=ffffff" type="image/jpeg" medium="image" width="800" height="450" />
+      
+      
+    </item>
+<item>
+      <title>Bitcoin Treasuries Pass US Spot ETFs in SoSoValue Tally</title>
+      <link>https://thedefiant.io/converge/markets/bitcoin-treasuries-pass-us-spot-etfs-in-sosovalue-tally</link>
+      <guid isPermaLink="true">https://thedefiant.io/converge/markets/bitcoin-treasuries-pass-us-spot-etfs-in-sosovalue-tally</guid>
+      <pubDate>Tue, 29 Dec 2026 09:44:21 GMT</pubDate>
+      <description><![CDATA[A drop in estimated fund holdings accounted for about 85% of the swing in the gap since late September.]]></description>
+      <dc:creator>The Defiant</dc:creator>
+      <content:encoded><![CDATA[A drop in estimated fund holdings accounted for about 85% of the swing in the gap since late September.... Read the full story at The Defiant]]></content:encoded>
+      <media:thumbnail url="https://cdn.sanity.io/images/6oftkxoa/production/32b5b3a31dd6e5893c90494e1ec3791c38122d05-2048x1152.webp?w=800&amp;fit=max&amp;fm=jpg&amp;frame=1&amp;q=70&amp;bg=ffffff" height="450" width="800" />
+      <media:content url="https://cdn.sanity.io/images/6oftkxoa/production/32b5b3a31dd6e5893c90494e1ec3791c38122d05-2048x1152.webp?w=800&amp;fit=max&amp;fm=jpg&amp;frame=1&amp;q=70&amp;bg=ffffff" type="image/jpeg" medium="image" width="800" height="450" />
+      
+      
+    </item>
+<item>
+      <title>Pareto Urges Users to Revoke Old Idle Finance Approvals</title>
+      <link>https://thedefiant.io/news/security/pareto-urges-users-to-revoke-old-idle-finance-approvals</link>
+      <guid isPermaLink="true">https://thedefiant.io/news/security/pareto-urges-users-to-revoke-old-idle-finance-approvals</guid>
+      <pubDate>Tue, 29 Dec 2026 09:43:05 GMT</pubDate>
+      <description><![CDATA[The warning covers two Ethereum contracts deployed in 2020. Pareto says its own contracts are unaffected.]]></description>
+      <dc:creator>The Defiant</dc:creator>
+      <content:encoded><![CDATA[The warning covers two Ethereum contracts deployed in 2020. Pareto says its own contracts are unaffected.... Read the full story at The Defiant]]></content:encoded>
+      <media:thumbnail url="https://cdn.sanity.io/images/6oftkxoa/production/204ac7284e1f9793e0b587e48cb4f9f55e1bacd8-2048x1152.webp?w=800&amp;fit=max&amp;fm=jpg&amp;frame=1&amp;q=70&amp;bg=ffffff" height="450" width="800" />
+      <media:content url="https://cdn.sanity.io/images/6oftkxoa/production/204ac7284e1f9793e0b587e48cb4f9f55e1bacd8-2048x1152.webp?w=800&amp;fit=max&amp;fm=jpg&amp;frame=1&amp;q=70&amp;bg=ffffff" type="image/jpeg" medium="image" width="800" height="450" />
+      
+      
+    </item>
+<item>
+      <title>Bitcoin Tops 1 Million Daily Transactions for First Time</title>
+      <link>https://thedefiant.io/news/blockchains/bitcoin-tops-1-million-daily-transactions-for-first-time</link>
+      <guid isPermaLink="true">https://thedefiant.io/news/blockchains/bitcoin-tops-1-million-daily-transactions-for-first-time</guid>
+      <pubDate>Tue, 29 Dec 2026 09:27:15 GMT</pubDate>
+      <description><![CDATA[BitKE found that roughly three in four of the 750 or so transactions it sampled involved Runes, tokens issued on Bitcoin.]]></description>
+      <dc:creator>The Defiant</dc:creator>
+      <content:encoded><![CDATA[BitKE found that roughly three in four of the 750 or so transactions it sampled involved Runes, tokens issued on Bitcoin.... Read the full story at The Defiant]]></content:encoded>
+      <media:thumbnail url="https://cdn.sanity.io/images/6oftkxoa/production/8e325d6cd892bd965fbdfb853a0ff602d3cd93fc-2048x1152.webp?w=800&amp;fit=max&amp;fm=jpg&amp;frame=1&amp;q=70&amp;bg=ffffff" height="450" width="800" />
+      <media:content url="https://cdn.sanity.io/images/6oftkxoa/production/8e325d6cd892bd965fbdfb853a0ff602d3cd93fc-2048x1152.webp?w=800&amp;fit=max&amp;fm=jpg&amp;frame=1&amp;q=70&amp;bg=ffffff" type="image/jpeg" medium="image" width="800" height="450" />
+      
+      
+    </item>
+</channel>
+  </rss>
+  

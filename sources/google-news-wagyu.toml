@@ -1,0 +1,6 @@
+# What Google News finds about Wagyu and HXMR.
+publisher = "google-news"
+name = "Google News Wagyu"
+every = "10m"
+url = "https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=Wagyu+Monero+OR+Wagyu+Hyperliquid+OR+HXMR+when:7d"
+format = "feed"

@@ -1,0 +1,13 @@
+# Bybit's own notices that it removes a coin or a market.
+publisher = "bybit"
+every = "1m"
+url = "https://api.bybit.com/v5/announcements/index?locale=en-US&type=delistings&limit=20"
+format = "json"
+
+[json]
+items = "result.list"
+id = "url"
+title = "title"
+text = "description"
+link = "url"
+time = "publishTime"

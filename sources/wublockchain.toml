@@ -1,0 +1,5 @@
+# Wu Blockchain's channel in English.
+publisher = "wublockchain"
+every = "2m"
+url = "https://t.me/s/wublockchainenglish"
+format = "telegram"

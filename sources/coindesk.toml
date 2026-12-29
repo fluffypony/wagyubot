@@ -1,0 +1,5 @@
+# CoinDesk's news.
+publisher = "coindesk"
+every = "5m"
+url = "https://www.coindesk.com/arc/outboundfeeds/rss/"
+format = "feed"

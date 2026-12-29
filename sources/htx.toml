@@ -1,0 +1,5 @@
+# Whether HTX takes Monero in and pays it out.
+publisher = "htx"
+every = "2m"
+url = "https://api.huobi.pro/v2/reference/currencies?currency=xmr"
+format = "htx"

@@ -22,7 +22,9 @@ import (
 	"time"
 
 	"github.com/fluffypony/wagyubot/internal/bot"
+	"github.com/fluffypony/wagyubot/internal/outside"
 	"github.com/fluffypony/wagyubot/internal/store"
+	"github.com/fluffypony/wagyubot/sources"
 )
 
 // Options connect the reader to the bot.
@@ -40,7 +42,8 @@ type Options struct {
 }
 
 const (
-	maxBody  = 4 << 20
+	// maxBody is the largest answer that is read. A format may need more.
+	maxBody  = 1 << 20
 	maxItems = 100
 	// maxBackoff is the longest wait for a source that answers with an error. When there
 	// is no answer at all the connection is down, and nobody minds that we try again.
@@ -57,9 +60,15 @@ const (
 
 // Run reads all sources until the context ends.
 func Run(ctx context.Context, o Options) {
+	list, err := load(sources.Files)
+	if err != nil {
+		// The tests read the same files, so a program that was built from tested ones has them.
+		slog.Error("cannot read the list of news sources", "err", err)
+		return
+	}
 	r := newReader(o)
 	var all sync.WaitGroup
-	for _, s := range sources {
+	for _, s := range list {
 		all.Go(func() { r.follow(ctx, s) })
 	}
 	all.Wait()
@@ -67,8 +76,7 @@ func Run(ctx context.Context, o Options) {
 
 // reader is what the sources share: who has told which story.
 type reader struct {
-	o      Options
-	client *http.Client
+	o Options
 
 	mu      sync.Mutex
 	seen    map[string]time.Time // items dealt with, by ID
@@ -76,20 +84,13 @@ type reader struct {
 }
 
 func newReader(o Options) *reader {
-	return &reader{o: o, seen: map[string]time.Time{}, client: &http.Client{
-		Timeout: 15 * time.Second,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) > 5 || via[0].URL.Scheme == "https" && req.URL.Scheme != "https" {
-				return errors.New("refused a redirect")
-			}
-			return nil
-		},
-	}}
+	return &reader{o: o, seen: map[string]time.Time{}}
 }
 
 // feed is what one source's goroutine remembers between polls.
 type feed struct {
 	source
+	client         *http.Client
 	etag, modified string
 	closed         *bool // a state flag at the last look
 	failures       int
@@ -97,8 +98,22 @@ type feed struct {
 	worked, silent bool
 }
 
-func (r *reader) follow(ctx context.Context, s source) {
+// newFeed gives the source a client of its own, which asks only its publisher's hosts,
+// also when an answer sends it elsewhere.
+func newFeed(s source) *feed {
 	f := &feed{source: s}
+	f.client = outside.Client(15*time.Second, f.bare()...)
+	f.client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) > 5 || !f.owns(req.URL) {
+			return errRedirect
+		}
+		return nil
+	}
+	return f
+}
+
+func (r *reader) follow(ctx context.Context, s source) {
+	f := newFeed(s)
 	// The sources must not all be asked at the same moment.
 	wait := rand.N(10 * time.Second)
 	for {
@@ -168,39 +183,9 @@ type httpError struct {
 func (e httpError) Error() string { return fmt.Sprintf("HTTP %d", e.code) }
 
 func (r *reader) poll(ctx context.Context, f *feed) error {
-	var body []byte
-	var etag, modified string
-	if f.url != "" {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.url, nil)
-		if err != nil {
-			return err
-		}
-		req.Header.Set("User-Agent", "WagyuBot/"+r.o.Version)
-		if f.etag != "" {
-			req.Header.Set("If-None-Match", f.etag)
-		}
-		if f.modified != "" {
-			req.Header.Set("If-Modified-Since", f.modified)
-		}
-		resp, err := r.client.Do(req)
-		if err != nil {
-			return err
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode == http.StatusNotModified {
-			return nil
-		}
-		if resp.StatusCode != http.StatusOK {
-			after, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
-			return httpError{resp.StatusCode, time.Duration(after) * time.Second}
-		}
-		if body, err = io.ReadAll(io.LimitReader(resp.Body, maxBody+1)); err != nil {
-			return err
-		}
-		if len(body) > maxBody {
-			return errors.New("the answer is larger than 4 MB")
-		}
-		etag, modified = resp.Header.Get("ETag"), resp.Header.Get("Last-Modified")
+	body, etag, modified, err := f.fetch(ctx, "WagyuBot/"+r.o.Version)
+	if body == nil || err != nil {
+		return err
 	}
 	items, err := f.items(body, time.Now())
 	if err != nil {
@@ -214,10 +199,44 @@ func (r *reader) poll(ctx context.Context, f *feed) error {
 	return nil
 }
 
+// fetch asks the source. The body is nil when nothing has changed since the last time.
+func (f *feed) fetch(ctx context.Context, agent string) (body []byte, etag, modified string, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.url, nil)
+	if err != nil {
+		return nil, "", "", err
+	}
+	req.Header.Set("User-Agent", agent)
+	if f.etag != "" {
+		req.Header.Set("If-None-Match", f.etag)
+	}
+	if f.modified != "" {
+		req.Header.Set("If-Modified-Since", f.modified)
+	}
+	resp, err := f.client.Do(req)
+	if err != nil {
+		return nil, "", "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotModified {
+		return nil, "", "", nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		after, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+		return nil, "", "", httpError{resp.StatusCode, time.Duration(after) * time.Second}
+	}
+	if body, err = io.ReadAll(io.LimitReader(resp.Body, int64(f.most)+1)); err != nil {
+		return nil, "", "", err
+	}
+	if len(body) > f.most {
+		return nil, "", "", fmt.Errorf("the answer is larger than %d MB", f.most>>20)
+	}
+	return body, resp.Header.Get("ETag"), resp.Header.Get("Last-Modified"), nil
+}
+
 // items reads an answer. A state flag becomes an item when it turns bad.
 func (f *feed) items(body []byte, now time.Time) ([]item, error) {
 	if f.flag == nil {
-		return f.read(body, now)
+		return f.read(&f.source, body)
 	}
 	what, err := f.flag(body)
 	if err != nil {
@@ -243,6 +262,7 @@ type item struct {
 	body  string // its first lines
 	url   string
 	at    time.Time // zero when the source does not say
+	about string    // whom the text speaks of when the reader knows better than the source
 	// kind and weight are set for what the program knows without reading words.
 	kind   string
 	weight int
@@ -302,16 +322,20 @@ func (r *reader) tell(ctx context.Context, s source, items []item) error {
 // news rates an item. It reports false for what has nothing to do with the bot.
 func (s source) news(it item, now time.Time) (store.News, bool) {
 	title, body := bot.Plain(it.title, 1000), it.body
+	about := s.about
+	if it.about != "" {
+		about = it.about
+	}
 	j := judgement{kind: it.kind, weight: it.weight}
 	if j.kind == "" {
-		j = rate(s.about, title, body)
+		j = rate(about, title, body)
 	}
 	heading := title
 	if heading == "" {
 		heading = body
 	}
 	// Rumours that report no event are not worth keeping: there are hundreds.
-	if j.weight == bot.Noise && (s.tier == bot.Rumour || !subject.MatchString(s.about+" "+heading)) {
+	if j.weight == bot.Noise && (s.tier == bot.Rumour || !subject.MatchString(about+" "+heading)) {
 		return store.News{}, false
 	}
 	if title == "" {
@@ -319,30 +343,31 @@ func (s source) news(it item, now time.Time) (store.News, bool) {
 			title, _, _ = strings.Cut(body, "\n")
 		}
 	}
-	link := it.url
-	if !strings.HasPrefix(link, "https://") {
-		link = ""
-	}
-	sum := sha256.Sum256([]byte(it.guid))
 	return store.News{
-		ID:   fmt.Sprintf("%s:%x", strings.ReplaceAll(strings.ToLower(s.name), " ", "-"), sum[:6]),
-		Time: s.published(it.at, now).UnixMilli(), Source: s.name, Tier: s.tier,
-		Title: bot.Plain(title, 200), URL: link, Kind: j.kind, Weight: j.weight,
+		ID: s.id(it.guid), Time: s.published(it.at, now).UnixMilli(), Source: s.name, Tier: s.tier,
+		Title: bot.Plain(title, 200), URL: s.link(it.url), Kind: j.kind, Weight: j.weight,
+		Undated: it.at.IsZero(),
 		Removal: s.removals && !it.at.IsZero() && j.kind == delisting && j.weight == bot.Critical && removal(title),
 	}, true
 }
 
-// published is the time an item counts from. A time that is not known, or that is
-// clearly rounded, counts from the start of the day, so that it does not look new.
+// id names an item in the bot and its file. It comes from the source's name, so a source
+// that is renamed would report everything it shows once more.
+func (s *source) id(guid string) string {
+	sum := sha256.Sum256([]byte(guid))
+	return fmt.Sprintf("%s:%x", strings.ReplaceAll(strings.ToLower(s.name), " ", "-"), sum[:6])
+}
+
+// published is the time an item counts from. A time that is not known counts from the
+// start of the day, and so does one that a search for rumours has clearly rounded, so
+// that it does not look new. The bot judges a time in the future by its own clock.
 func (s source) published(at, now time.Time) time.Time {
 	day := func(t time.Time) time.Time { return t.UTC().Truncate(24 * time.Hour) }
 	switch {
 	case at.IsZero():
 		return day(now)
-	case s.rounds && at.Minute() == 0 && at.Second() == 0 && (at.UTC().Hour() == 7 || at.UTC().Hour() == 8):
+	case s.tier == bot.Rumour && at.Minute() == 0 && at.Second() == 0 && (at.UTC().Hour() == 7 || at.UTC().Hour() == 8):
 		return day(at)
-	case at.After(now):
-		return now
 	}
 	return at
 }

@@ -1,0 +1,5 @@
+# The Block's news.
+publisher = "theblock"
+every = "2m"
+url = "https://www.theblock.co/rss.xml"
+format = "feed"

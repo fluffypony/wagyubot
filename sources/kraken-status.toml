@@ -1,0 +1,6 @@
+# Kraken's status page.
+publisher = "kraken"
+name = "Kraken status"
+every = "1m"
+url = "https://status.kraken.com/api/v2/incidents.json"
+format = "statuspage"

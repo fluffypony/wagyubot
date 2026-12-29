@@ -19,7 +19,6 @@ const (
 	usdcDepeg   = "usdc_depeg"
 	theft       = "theft_flows"
 	regulation  = "regulation"
-	macro       = "macro"
 	release     = "release"
 	listing     = "listing"
 )
