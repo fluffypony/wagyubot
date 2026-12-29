@@ -42,7 +42,7 @@ type event struct {
 }
 
 // A frame is this many numbers: the time in Unix s; the price of Monero; the last trade
-// of HXMR and the lowest and highest since the frame before; the prices of three buy
+// of HXMR, and the lowest and highest since the frame before, NaN where nobody traded; the prices of three buy
 // orders and three sell orders, NaN where there is none; what the account is worth; the
 // dollars of HXMR it holds; its largest fall so far and when that was; and flags.
 const width = 16
@@ -85,7 +85,7 @@ func newBot(budget float64, level string, drawn bool) *bot {
 func (b *bot) count(now int64) {
 	b.peak, b.fall, b.fallAt, b.fills = b.value(), 0, now, 0
 	b.rules = map[string]bool{}
-	b.low, b.high = b.last, b.last
+	b.low, b.high = 0, 0
 	b.e.OnFill = func(t *engine.Trader, f core.Fill) {
 		if t != b.e.Main {
 			return
@@ -169,7 +169,7 @@ func (b *bot) frame(now int64) {
 	}
 	low, high := b.low, b.high
 	if low == 0 {
-		low, high = b.last, b.last
+		low, high = nan, nan
 	}
 	b.out = append(b.out, float64(now), e.Market.Price(), b.last, low, high)
 	b.out = append(b.out, orders[:]...)

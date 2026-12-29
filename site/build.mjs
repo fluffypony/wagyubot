@@ -18,9 +18,11 @@ mkdirSync(join(out, "releases"), { recursive: true });
 cpSync(join(here, "src"), out, { recursive: true });
 cpSync(join(here, "../internal/web/site/brand"), join(out, "brand"), { recursive: true });
 for (const name of readdirSync(release)) {
-  cpSync(join(release, name), join(out, name.startsWith("install.") ? "" : "releases", name));
+  // The installers are at the root, the engine of /try with its page, the rest are releases.
+  const to = name.startsWith("install.") ? "" : name === "try.wasm" || name === "wasm_exec.js" ? "try" : "releases";
+  cpSync(join(release, name), join(out, to, name));
 }
-for (const name of ["index.html", "guide.html", "install.md", "install.sh", "install.ps1", "releases/latest.json", "releases/latest.json.sig"]) {
+for (const name of ["index.html", "guide.html", "install.md", "install.sh", "install.ps1", "releases/latest.json", "releases/latest.json.sig", "try.html", "try/day.bin", "try/try.wasm", "try/wasm_exec.js"]) {
   if (!existsSync(join(out, name))) {
     console.error(`${name} is missing.`);
     process.exit(1);

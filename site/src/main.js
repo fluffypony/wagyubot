@@ -1,4 +1,5 @@
 import "/copy.js";
+import "/tabs.js";
 import { Marble, pour, dropSize, lines } from "/brand/marble.js";
 import { Market } from "/market.js";
 import { results, notice, trades as old } from "/data.js";
@@ -10,30 +11,6 @@ const still = matchMedia("(prefers-reduced-motion: reduce)");
 const dollars = (x, digits = 2) => (x < 0 ? "\u2212$" : "$") + Math.abs(x).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const percent = (bps, digits = 2) => (Math.abs(bps) / 100).toFixed(digits) + "%";
 const price = (x) => x.toFixed(2);
-
-/* Install command: one tab for each system */
-
-const tabs = $$(".tabs button");
-function choose(tab, focus) {
-  for (const t of tabs) {
-    t.setAttribute("aria-selected", t === tab);
-    t.tabIndex = t === tab ? 0 : -1;
-  }
-  $("#cmd").setAttribute("aria-labelledby", tab.id);
-  $("#cmd-text").textContent = tab.dataset.cmd;
-  if (focus) tab.focus();
-}
-for (const [i, t] of tabs.entries()) {
-  t.addEventListener("click", () => choose(t));
-  t.addEventListener("keydown", (e) => {
-    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-    if (step) choose(tabs[(i + step + tabs.length) % tabs.length], true);
-  });
-}
-if (/Windows/.test(navigator.userAgent)) {
-  choose($("#tab-win"));
-  $("#cmd-last").textContent = $("#tab-win").dataset.cmd;
-}
 
 /* SVG helpers */
 

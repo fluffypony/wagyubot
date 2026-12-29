@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WagyuBot: watch it trade through a fall, in your browser</title>
+<meta name="description" content="WagyuBot's engine runs in this browser tab: a replay of 26 November 2026, the day with the largest fall of our backtest, and paper trading on live prices. Play money only.">
+<link rel="canonical" href="https://wagyubot.com/try">
+<meta property="og:title" content="WagyuBot: watch it trade through a fall">
+<meta property="og:description" content="The bot's engine, running in your browser with play money.">
+<meta property="og:image" content="https://wagyubot.com/card.png">
+<meta property="og:url" content="https://wagyubot.com/try">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#fbfcfd" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0e14" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/brand/mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/touch-icon.png">
+<link rel="preload" href="/brand/gabarito.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/brand/tokens.css">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/try/page.css">
+<script type="module" src="/copy.js"></script>
+<script type="module" src="/tabs.js"></script>
+<script type="module" src="/try/page.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="top wide">
+  <a class="name" href="/" aria-label="WagyuBot, home"><svg class="mark" aria-hidden="true"><use href="#mark"/></svg>WagyuBot</a>
+  <nav aria-label="Main">
+    <a href="/#how">How it earns</a>
+    <a href="/#results">Results</a>
+    <a href="/#risks">Risks</a>
+    <a href="/guide">Guide</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="intro wide">
+  <h1>Watch it go through a fall.</h1>
+  <p class="lead">WagyuBot's engine, the same code as in the program, runs here in your browser. It trades 26 November 2026, the day with the largest fall of our replay, with play money. Nothing is installed and no order is sent.</p>
+  <noscript><p class="note">This page needs JavaScript and WebAssembly.</p></noscript>
+</section>
+
+<section class="wide stage" id="replay" aria-labelledby="replay-title">
+  <h2 id="replay-title" class="unseen">The replay of 26 November 2026</h2>
+  <form class="setup" id="setup">
+    <fieldset class="segments" id="budget">
+      <legend>Budget</legend>
+      <label><input type="radio" name="budget" value="100"><span>$100</span></label>
+      <label><input type="radio" name="budget" value="1000" checked><span>$1,000</span></label>
+      <label><input type="radio" name="budget" value="5000"><span>$5,000</span></label>
+      <label><input type="radio" name="budget" value="25000"><span>$25,000</span></label>
+    </fieldset>
+    <fieldset class="segments" id="risk">
+      <legend>Risk</legend>
+      <label><input type="radio" name="risk" value="calm"><span>Calm</span></label>
+      <label><input type="radio" name="risk" value="steady" checked><span>Steady</span></label>
+      <label><input type="radio" name="risk" value="bold"><span>Bold</span></label>
+    </fieldset>
+    <button class="go" type="submit" id="start">Play the day</button>
+  </form>
+
+  <p class="status" id="status">The bot and the day are about 1.5 MB, loaded when you press Play.</p>
+  <button class="link retry" type="button" id="retry" hidden>Try again</button>
+
+  <div class="transport">
+    <button type="button" class="play" id="play" disabled>Play</button>
+    <p class="clock"><span id="clock">00:00</span> <small>UTC, 26 November</small></p>
+    <button type="button" class="jump" id="to-fall" disabled>Go to the fall</button>
+    <button type="button" class="jump" id="to-end" disabled>Go to the end</button>
+    <input type="range" id="seek" min="0" max="1440" step="1" value="0" disabled aria-label="Time of day">
+  </div>
+
+  <figure>
+    <figcaption class="chart-title">The last 90 minutes: prices, the bot's orders and its trades</figcaption>
+    <div class="chart closeup" id="closeup" aria-hidden="true"></div>
+    <p class="keys">
+      <span class="key hxmr">HXMR trades</span><span class="key xmr">Monero</span><span class="key bids">Its buy orders</span><span class="key asks">Its sell orders</span><span class="key bought">It bought</span><span class="key sold">It sold</span><span class="key none">No orders</span>
+    </p>
+  </figure>
+
+  <dl class="figures">
+    <div><dt>Largest fall so far</dt><dd><b id="f-fall">–</b><small id="f-fall-at">&nbsp;</small></dd></div>
+    <div><dt>Account</dt><dd><b id="f-value">–</b><small id="f-value-note">&nbsp;</small></dd></div>
+    <div><dt>Result of the day</dt><dd><b id="f-result">–</b><small id="f-result-note">at the end of the day</small></dd></div>
+    <div><dt>HXMR held</dt><dd><b id="f-held">–</b><small id="f-held-note">&nbsp;</small></dd></div>
+  </dl>
+
+  <dl class="now">
+    <div><dt>Buy orders</dt><dd id="now-bids">–</dd></div>
+    <div><dt>Sell orders</dt><dd id="now-asks">–</dd></div>
+  </dl>
+
+  <figure>
+    <figcaption class="chart-title">The whole day: HXMR and Monero. Drag to move in time.</figcaption>
+    <div class="chart overview" id="overview" aria-hidden="true"></div>
+  </figure>
+  <figure>
+    <figcaption class="chart-title">What the account gained or lost since midnight</figcaption>
+    <div class="chart account" id="account" aria-hidden="true"></div>
+  </figure>
+
+  <div class="lists">
+    <div>
+      <h3>Safety rules in force</h3>
+      <ul class="rules" id="rules"><li class="empty">None.</li></ul>
+    </div>
+    <div>
+      <h3>What happened</h3>
+      <ol class="log" id="log" tabindex="0" aria-label="What happened, newest first"><li class="empty">Nothing yet.</li></ol>
+    </div>
+  </div>
+  <p><button type="button" class="link" id="table-button" disabled>Show the day as a table</button></p>
+  <div id="table" class="scroll"></div>
+  <p class="unseen" id="announce" aria-live="polite"></p>
+</section>
+
+<section class="wide part" id="limits">
+  <h2>What this does not tell you</h2>
+  <div class="body">
+    <p class="big">A replay is not what would have happened. This one is likely too good.</p>
+    <ul class="plain">
+      <li>It is play money. Real orders, real money and real loss are different.</li>
+      <li>We have the trades of that day, not the order book. The book is drawn, with our order first at its price. Other people's orders would stand before ours, so the real result would be lower.</li>
+      <li>We chose the bot's settings knowing this data. Some trades are missing from it.</li>
+      <li>The day ended in profit because the price of HXMR came back. That need not happen. Had it stayed down, the bot would have lost on the HXMR that it held.</li>
+      <li>The bot starts on 25 November, and that day is not counted. The <a href="/#results">replay on the front page</a> starts earlier and never stops, so its numbers for 26 November differ.</li>
+      <li>A larger budget takes a larger share of the market, so this replay is even kinder to it.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="wide part" id="live">
+  <h2>Now on live prices</h2>
+  <div class="body">
+    <p class="big">The same engine can quote on the market as it is now, on paper, in this tab. It uses the budget and risk above.</p>
+    <p class="note">This version does not see other exchanges, Wagyu's notices, the news, Wagyu's bridge or status page, or who controls Wagyu's reserve. The program does. A few minutes say little: the bot may not trade at all. A browser may stop a tab in the background, and then nothing runs.</p>
+    <p class="live-buttons"><button type="button" class="go" id="live-start">Quote on live prices</button></p>
+    <div id="live-view" hidden>
+      <p class="status" id="live-status">&nbsp;</p>
+      <dl class="figures">
+        <div><dt>Account</dt><dd><b id="l-value">–</b><small id="l-value-note">&nbsp;</small></dd></div>
+        <div><dt>Trades</dt><dd><b id="l-fills">0</b><small>since you started</small></dd></div>
+        <div><dt>Buy orders</dt><dd><b id="l-bids">–</b><small id="l-bids-note">&nbsp;</small></dd></div>
+        <div><dt>Sell orders</dt><dd><b id="l-asks">–</b><small id="l-asks-note">&nbsp;</small></dd></div>
+      </dl>
+      <figure>
+        <figcaption class="chart-title">The last 10 minutes</figcaption>
+        <div class="chart closeup" id="live-chart" aria-hidden="true"></div>
+      </figure>
+      <h3>Safety rules in force</h3>
+      <ul class="rules" id="live-rules"><li class="empty">None.</li></ul>
+      <h3>What happened</h3>
+      <ol class="log" id="live-log" tabindex="0" aria-label="What happened on live prices, newest first"><li class="empty">Nothing yet.</li></ol>
+    </div>
+  </div>
+</section>
+
+<section class="wide last">
+  <h2>Let it trade on paper tonight.</h2>
+  <div class="install">
+    <div class="tabs" role="tablist" aria-label="How to install">
+      <button role="tab" id="tab-unix" aria-controls="cmd" aria-selected="true" data-cmd="curl -fsSL https://wagyubot.com/install.sh | sh">macOS, Linux</button>
+      <button role="tab" id="tab-win" aria-controls="cmd" aria-selected="false" tabindex="-1" data-cmd="irm https://wagyubot.com/install.ps1 | iex">Windows</button>
+      <button role="tab" id="tab-agent" aria-controls="cmd" aria-selected="false" tabindex="-1" data-cmd="Read https://wagyubot.com/install.md and install WagyuBot.">Ask your agent</button>
+    </div>
+    <div class="cmd" id="cmd" role="tabpanel" aria-labelledby="tab-unix">
+      <code id="cmd-text">curl -fsSL https://wagyubot.com/install.sh | sh</code>
+      <button class="copy" type="button" data-copy="#cmd-text"><span>Copy</span></button>
+    </div>
+  </div>
+  <p class="fine">The software installs a file as a non-administrator, runs it in the background, and integrates with detected AI tools. <a href="/guide">Read the guide</a> or inspect <a href="/install.sh">the script</a> first.</p>
+</section>
+</main>
+
+<footer class="wide">
+  <p>WagyuBot trades crypto assets, and you can lose all the money you give it. Nothing here is financial advice. Results of tests do not tell what will happen.</p>
+  <ul>
+    <li><a href="/">Home</a></li>
+    <li><a href="/guide">Guide</a></li>
+    <li><a href="https://app.wagyu.xyz/trade?market=XMR/USDC">HXMR on Wagyu</a></li>
+  </ul>
+</footer>
+
+<svg width="0" height="0" class="defs" aria-hidden="true"><symbol id="mark" viewBox="0 0 64 64"><path fill="#0081ff" d="M4 4h6v7h6v6h6v5h8.500v10H21C10.500 32 4 25 4 14z"/><path fill="#f26822" d="M60 4h-6v7h-6v6h-6v5h-8.500v10H43c10.500 0 17-7 17-18z"/><path fill="currentColor" fill-rule="evenodd" d="M15 35.500h34v6.500c0 11.500-7 18.500-17 18.500S15 53.500 15 42zM24.300 40.300a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm15.400 0a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM28.400 51.600a1.900 1.900 0 1 0 0 3.800 1.900 1.900 0 0 0 0-3.800zm7.200 0a1.900 1.900 0 1 0 0 3.800 1.900 1.900 0 0 0 0-3.800z"/></symbol></svg>
+</body>
+</html>

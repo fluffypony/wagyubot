@@ -1,5 +1,5 @@
-// Release builds WagyuBot for every platform, packs and signs it. It also checks a
-// released program against this source.
+// Release builds WagyuBot for every platform, packs and signs it, and builds the engine
+// for the website's page /try. It also checks a released program against this source.
 //
 //	release keygen                           make a signing key
 //	release -version 1.2.3 [-date …] <dir>   build a release into dir
@@ -10,7 +10,8 @@
 //
 // WAGYUBOT_RELEASE_KEY names the file with the signing key. The folder that comes
 // out holds the archives, latest.json with its signature, and the two installers.
-// "node site/build.mjs <dir> <new folder>" puts them where the website has them.
+// The same folder holds try.wasm and the wasm_exec.js of the Go that built it.
+// "node site/build.mjs <dir> <new folder>" puts it all where the website has it.
 package main
 
 import (
@@ -144,6 +145,10 @@ func run(args []string, out io.Writer) error {
 		sum := sha256.Sum256(archive)
 		m.Files[t.os+"-"+t.arch] = release.File{Name: name, Size: int64(len(archive)), SHA256: hex.EncodeToString(sum[:])}
 		fmt.Fprintf(out, "%-42s %5.1f MB\n", name, float64(len(archive))/1e6)
+	}
+
+	if err := web(root, dir, toolchain, out); err != nil {
+		return err
 	}
 
 	list, err := json.MarshalIndent(m, "", "  ")
@@ -294,7 +299,7 @@ func toolchainOf(root string) (string, error) {
 // here, so that the settings of the computer that builds do not count.
 func goEnv(goos, goarch, toolchain string) []string {
 	return append(os.Environ(), "CGO_ENABLED=0", "GOOS="+goos, "GOARCH="+goarch, "GOTOOLCHAIN="+toolchain,
-		"GOENV=off", "GOFLAGS=", "GOWORK=off", "GOEXPERIMENT=", "GOFIPS140=off", "GOAMD64=v1", "GOARM64=v8.0")
+		"GOENV=off", "GOFLAGS=", "GOWORK=off", "GOEXPERIMENT=", "GOFIPS140=off", "GOAMD64=v1", "GOARM64=v8.0", "GOWASM=")
 }
 
 func build(root, to, goos, goarch, version, public, toolchain string) error {
@@ -306,6 +311,43 @@ func build(root, to, goos, goarch, version, public, toolchain string) error {
 		return fmt.Errorf("cannot build for %s-%s: %w\n%s", goos, goarch, err, out)
 	}
 	return nil
+}
+
+// web builds cmd/web for the browser, and puts beside it the script of the same Go, which
+// runs it there.
+func web(root, dir, toolchain string, out io.Writer) error {
+	ask := func(args ...string) ([]byte, error) {
+		cmd := exec.Command("go", args...)
+		cmd.Dir, cmd.Env = root, goEnv("js", "wasm", toolchain)
+		var said bytes.Buffer
+		cmd.Stderr = &said
+		text, err := cmd.Output()
+		if err != nil {
+			return nil, fmt.Errorf("cannot build for the browser: %w\n%s", err, said.String())
+		}
+		return bytes.TrimSpace(text), nil
+	}
+	to := filepath.Join(dir, "try.wasm")
+	if _, err := ask("build", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w", "-o", to, "./cmd/web"); err != nil {
+		return err
+	}
+	st, err := os.Stat(to)
+	if err != nil {
+		return err
+	}
+	if st.Size() > largest {
+		return fmt.Errorf("try.wasm is %d bytes, and the website takes at most %d", st.Size(), largest)
+	}
+	goroot, err := ask("env", "GOROOT")
+	if err != nil {
+		return err
+	}
+	script, err := os.ReadFile(filepath.Join(string(goroot), "lib", "wasm", "wasm_exec.js"))
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "%-42s %5.1f MB\n", "try.wasm", float64(st.Size())/1e6)
+	return os.WriteFile(filepath.Join(dir, "wasm_exec.js"), script, 0o644)
 }
 
 // pack puts the program alone into a tar.gz, or a zip for Windows.

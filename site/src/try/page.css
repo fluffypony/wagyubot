@@ -1,0 +1,142 @@
+/* The page /try. It builds on /style.css. */
+
+.intro { padding-block: clamp(1rem, 3vw, 2rem) 1.8rem; }
+.intro h1 { font-size: min(clamp(2.6rem, 6vw, 4.8rem), 15vw); }
+.intro .lead { max-width: 40rem; }
+
+.stage { padding-bottom: clamp(3rem, 7vw, 6rem); font-variant-numeric: tabular-nums; }
+.stage > * + *, #live-view > * + * { margin-top: 1.4rem; }
+.setup { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem 1.4rem; }
+.go, .play {
+  min-height: 46px;
+  padding-inline: 1.4rem;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  transition: transform 140ms var(--ease-out);
+}
+.jump {
+  min-height: 46px;
+  padding-inline: 0.9rem;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  font-weight: 500;
+  transition: transform 140ms var(--ease-out);
+}
+.go:active, .play:active, .jump:active { transform: scale(0.97); }
+.stage button:disabled { opacity: 0.45; cursor: default; transform: none; }
+
+/* Two lines are kept free, so that nothing below jumps when the text changes. */
+.status { min-height: 3.2em; color: var(--ink-2); }
+.retry { min-height: 44px; margin-top: 0; }
+
+.stage .figures, #live-view .figures { grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); border-top: 1px solid var(--line-strong); padding-top: 1rem; }
+.figures b { display: block; font-weight: 700; min-height: 1.2em; overflow-wrap: anywhere; }
+.figures small { display: block; min-height: 3em; font: 400 0.9rem/1.5 var(--text); letter-spacing: 0; color: var(--ink-2); }
+
+.transport { scroll-margin-top: 0.8rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem 1rem; }
+.play { min-width: 8rem; }
+.clock { font: 700 1.7rem/1 var(--display); min-width: 11.5rem; margin-right: auto; }
+.clock small { font: 400 0.9rem var(--text); color: var(--ink-2); white-space: nowrap; }
+#seek { width: 100%; height: 44px; margin: 0; accent-color: var(--accent); }
+
+.chart-title { margin: 0 0 0.5rem; }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.chart text { font: 500 13px var(--text); fill: var(--ink-2); }
+.chart .strong { fill: var(--ink); font-weight: 600; }
+.closeup { height: clamp(260px, 44vh, 400px); }
+.overview { height: 120px; }
+.account { height: 140px; }
+.overview, .account { cursor: ew-resize; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+
+.chart .line { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.chart .hxmr { stroke: var(--ink); stroke-width: 2; }
+.traded { fill: none; stroke: var(--ink); stroke-width: 4; stroke-linecap: round; }
+.chart .xmr { stroke: var(--ink-3); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.chart .range { fill: var(--ink); opacity: 0.16; }
+.chart .range.strong { opacity: 0.25; }
+.order { fill: none; stroke-width: 2; }
+.order.bids { stroke: var(--buy); }
+.order.asks { stroke: var(--sell); }
+.order.far { stroke-width: 1; opacity: 0.55; }
+circle.fill { stroke: var(--paper); stroke-width: 2; }
+circle.fill.bids { fill: var(--buy); }
+circle.fill.asks { fill: var(--sell); }
+.quiet { fill: var(--warn-wash); }
+.window { fill: var(--ink); opacity: 0.07; }
+.playhead { stroke: var(--ink); stroke-width: 1.5; }
+.fall { fill: none; stroke: var(--bad); stroke-width: 2; }
+
+.keys { display: flex; flex-wrap: wrap; gap: 0.2rem 1.1rem; margin-top: 0.6rem; font-size: 0.9rem; color: var(--ink-2); }
+.keys .key { margin: 0; }
+.key.hxmr::before { width: 4px; height: 0.75em; border-radius: 2px; background: var(--ink); }
+.key.xmr::before { height: 0; vertical-align: 0.25em; border-radius: 0; border-top: 2px dashed var(--ink-3); }
+.key.bids::before { height: 2px; vertical-align: 0.25em; border-radius: 0; background: var(--buy); box-shadow: none; }
+.key.asks::before { height: 2px; vertical-align: 0.25em; border-radius: 0; background: var(--sell); box-shadow: none; }
+.key.bought::before { border-radius: 50%; background: var(--buy); }
+.key.sold::before { border-radius: 50%; background: var(--sell); }
+.key.none::before { background: var(--warn-wash); box-shadow: inset 0 0 0 1px var(--warn); }
+
+.now > div { display: flex; flex-wrap: wrap; gap: 0 1rem; padding-block: 0.5rem; border-top: 1px solid var(--line); }
+.now dt { flex: 0 0 min(8rem, 100%); color: var(--ink-2); }
+.now dd { flex: 1 1 min(14rem, 100%); min-width: 0; min-height: 3.2em; overflow-wrap: anywhere; }
+
+.lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.6rem clamp(2rem, 4vw, 3.5rem); }
+.lists h3 { margin-bottom: 0.6rem; }
+.rules, .log { height: 20rem; overflow-y: auto; overscroll-behavior: contain; border-block: 1px solid var(--line); font-size: 0.95rem; line-height: 1.5; }
+.rules li, .log li { padding-block: 0.45rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.log button { display: block; width: 100%; text-align: left; }
+.log time { color: var(--ink-2); margin-right: 0.4em; }
+.log .rule { font-weight: 600; }
+.log .over, .log .hedge { font-weight: 400; color: var(--ink-2); }
+.empty { color: var(--ink-2); }
+#table { max-height: 24rem; overflow: auto; }
+
+.plain { display: grid; gap: 0.8rem; }
+.plain li { padding-top: 0.8rem; border-top: 1px solid var(--line); max-width: 40rem; }
+#live-view .rules, #live-view .log { height: 12rem; }
+#live-view h3 + ul, #live-view h3 + ol { margin-top: 0.6rem; }
+.last .install { max-width: 37rem; margin-top: 2rem; }
+.last .install .cmd { margin-top: 0; max-width: none; }
+
+@media (hover: hover) and (pointer: fine) {
+  .go:hover, .play:not(:disabled):hover { filter: brightness(1.08); }
+  .jump:not(:disabled):hover, .log button:hover { background: var(--sunken); }
+}
+
+@media (max-width: 52rem) {
+  .lists { grid-template-columns: minmax(0, 1fr); }
+  .jump { flex: 1; }
+}
+
+@media (max-width: 42.5rem) {
+  .setup .segments { width: 100%; }
+  .setup .segments label { flex: 1; }
+  .setup .segments span { padding-inline: 0.5rem; }
+  .setup .go, #live .go { width: 100%; }
+  .transport { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(7rem, 100%), 1fr)); }
+  .play { min-width: 0; }
+  .clock { order: 0; min-width: 0; width: auto; margin: 0; }
+  .clock small { display: block; white-space: normal; }
+  #seek { grid-column: 1 / -1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .go:active, .play:active, .jump:active { transform: none; }
+}
+
+@media (forced-colors: active) {
+  .chart .hxmr, .traded, .playhead, .order.bids { stroke: CanvasText; }
+  .order.asks { stroke: Highlight; }
+  .chart .xmr { stroke: GrayText; }
+  circle.fill.bids { fill: CanvasText; }
+  circle.fill.asks { fill: Highlight; }
+  .keys .key::before { forced-color-adjust: none; }
+  .go, .play { border: 2px solid ButtonText; }
+}
+
+@media (scripting: none) {
+  .stage, #live, .tabs, .copy { display: none; }
+}

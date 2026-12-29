@@ -92,6 +92,18 @@ func TestDay(t *testing.T) {
 					rules[e.Key] = true
 				}
 			}
+			// Frames without a trade say so, and the crash shows in those with one.
+			low, none := math.Inf(1), 0
+			for i := 0; i < len(frames); i += width {
+				if math.IsNaN(frames[i+3]) {
+					none++
+				} else {
+					low = math.Min(low, frames[i+3])
+				}
+			}
+			if low > 260 || none == 0 {
+				t.Error("lowest trade", low, "and", none, "frames without one")
+			}
 			if fills != s.Fills || !rules["day"] || !rules["discount"] || !rules["broken"] {
 				t.Error(fills, "fills, rules", rules)
 			}

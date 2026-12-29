@@ -122,6 +122,12 @@ func TestRelease(t *testing.T) {
 			t.Fatal("the installer lacks the sum of", platform)
 		}
 	}
+	for _, name := range []string{"try.wasm", "wasm_exec.js"} {
+		one, err := os.ReadFile(filepath.Join(a, name))
+		if two, _ := os.ReadFile(filepath.Join(b, name)); err != nil || len(one) == 0 || len(one) > largest || !bytes.Equal(one, two) {
+			t.Fatal(name, len(one), err)
+		}
+	}
 	if runtime.GOOS != "windows" {
 		if out, err := exec.Command("sh", "-n", filepath.Join(a, "install.sh")).CombinedOutput(); err != nil {
 			t.Fatalf("%s", out)
