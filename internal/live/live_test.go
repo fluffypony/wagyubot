@@ -6,7 +6,9 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"net/http"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -685,6 +687,23 @@ func TestAfterASleepTheAccountIsReadAgain(t *testing.T) {
 	}
 }
 
+// moving changes the price at every fifth request, whatever the speed of the computer.
+type moving struct {
+	x    *fakehl.Exchange
+	next http.RoundTripper
+	mu   sync.Mutex
+	n    int
+}
+
+func (m *moving) RoundTrip(r *http.Request) (*http.Response, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.n++; m.n%5 == 0 {
+		m.x.Step()
+	}
+	return m.next.RoundTrip(r)
+}
+
 // The cash and the hedge come in two answers. When the price moves between them, the cash
 // looks different by what the hedge gained in that moment.
 func TestTheAccountIsReadWhileThePriceMoves(t *testing.T) {
@@ -698,19 +717,9 @@ func TestTheAccountIsReadWhileThePriceMoves(t *testing.T) {
 	}
 	a := x.AddUser(user, key.Address(), 1000)
 	a.Perp, a.Entry, a.HXMR = -2, 350, 2
-	w := NewWire(context.Background(), hl.NewClient(x.URL), key, user, strategy.Grids{Spot: x.Spot, Perp: x.Perp}, "0x01020304", func(feed.Raw) {})
-	done := make(chan struct{})
-	defer close(done)
-	go func() {
-		for {
-			select {
-			case <-done:
-				return
-			case <-time.After(3 * time.Millisecond):
-				x.Step()
-			}
-		}
-	}()
+	client := hl.NewClient(x.URL)
+	client.HTTP.Transport = &moving{x: x, next: client.HTTP.Transport}
+	w := NewWire(context.Background(), client, key, user, strategy.Grids{Spot: x.Spot, Perp: x.Perp}, "0x01020304", func(feed.Raw) {})
 	now, wrong := time.Now().UnixMilli(), 0
 	for range 200 {
 		e, err := w.sync(now, now)
