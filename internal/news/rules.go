@@ -132,7 +132,7 @@ var rules = []rule{
 	row(hlTrouble, bot.Critical, "the hedge loses its market",
 		`\bhyperliquid\b.*(?:{delists}{xmr}|{xmr}(?: perps?| perpetuals?)?(?: (?:is|will be|to be))? {delisted})`),
 	row(hlTrouble, bot.Critical, "Hyperliquid is hacked or stands still",
-		`{hl}(?: (?:is|was|has been|have been|gets?|got|reports?|suffers?|experiences?|experienced|experiencing|faces?|hit by|in))?(?: an?)?(?: (?:brief|short|temporary|partial|major))? (?:hacked|exploited|drained|halt(?:s|ed)?$|outage|downtime|order (?:execution |placement )?(?:issues|problems|failures|delays)|offline|(?:is|goes|went) down|(?:is |goes |went )offline|stop(?:s|ped)? producing blocks|halts? (?:block production|the (?:chain|network)))`).
+		`{hl}(?: (?:is|was|has been|have been|gets?|got|reports?|suffers?|experiences?|experienced|experiencing|faces?|hit by|in))?(?: an?)?(?: (?:brief|short|temporary|partial|major|\w+[- ](?:second|minute|hour|day)s?(?:[- ]long)?))? (?:hacked|exploited|drained|halt(?:s|ed)?$|outage|downtime|order (?:execution |placement )?(?:issues|problems|failures|delays)|offline|(?:is|goes|went) down|(?:is |goes |went )offline|stop(?:s|ped)? producing blocks|halts? (?:block production|the (?:chain|network)))`).
 		unless(`\bhyperliquid(?:-based| (?:trader|user|whale|wallet|token|ecosystem|protocol|project|lending|defi))|{hl}(?: (?:is|was|goes|went))? down (?:\d|by )`),
 	row(hlTrouble, bot.Critical, "money cannot move or orders cannot be placed",
 		`{hl}(?: (?:is|has|have))?(?: temporarily| briefly)? (?:halt(?:s|ed)?|paus(?:es|ed)|suspend(?:s|ed)?|fr(?:eezes|oze|eeze)) (?:(?:all|some) )?(?:trading|transactions|withdrawals?|deposits?|bridge|the (?:bridge|network|chain))\b|\b(?:trading|withdrawals?|deposits?|bridge)(?: (?:is|are|was|were|has been|have been))? (?:halted|paused|suspended|frozen) (?:on|at|by) hyperliquid\b`).
@@ -150,7 +150,7 @@ var rules = []rule{
 	row(hlTrouble, bot.Critical, "the hedge cannot be traded",
 		`{hl} (?:halt(?:s|ed)|paus(?:es|ed)|suspend(?:s|ed)) (?:{xmr}(?: perps?| perpetuals?)? trading|trading (?:of|in) {xmr})`),
 	row(hlTrouble, bot.Critical, "Hyperliquid is hacked",
-		`\b(?:drain(?:s|ed)?|hack(?:s|ed)?|exploit(?:s|ed)?|(?:steals?|stolen|stole) (?:.{0,20} )?from) (?:the )?hyperliquid(?:'s)? (?:bridge|l1|network|chain|exchange)\b`),
+		`\b(?:drain(?:s|ed)?|hack(?:s|ed)?|exploit(?:s|ed)?|(?:drain(?:s|ed)?|steals?|stolen|stole|takes?|took) (?:.{0,30} )?from) (?:the )?hyperliquid(?:'s)? (?:bridge|l1|network|chain|exchange)\b`),
 
 	// Wagyu holds the Monero behind HXMR. Trouble there can take HXMR to nothing.
 	row(wagyu, bot.Critical, "Wagyu loses money or closes",

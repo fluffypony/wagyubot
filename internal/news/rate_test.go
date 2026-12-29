@@ -117,6 +117,9 @@ var titles = []struct {
 	{"Hyperliquid bridge exploited for $200M", hlTrouble, critical},
 	{"Hyperliquid network goes down for 37 minutes", hlTrouble, critical},
 	{"Hyperliquid suffers outage, traders unable to close positions", hlTrouble, critical},
+	{"Hyperliquid suffers 30-minute outage, halting trading", hlTrouble, critical},
+	{"Hackers drain $200M from Hyperliquid's bridge", hlTrouble, critical},
+	{"Attacker takes 40 million dollars from the Hyperliquid bridge", hlTrouble, critical},
 	{"Exploit on Hyperliquid drains user funds", hlTrouble, critical},
 	{"Hyperliquid to delist XMR perpetual after validator vote", hlTrouble, critical},
 	{"Hyperliquid: Validators will vote on whether to delist XMR around 9:00 UTC on 17 December.", hlTrouble, critical},
@@ -289,11 +292,11 @@ func TestDisowned(t *testing.T) {
 		"Breaking (unconfirmed): " + claim, "Market rumour has it: " + claim, "Fact check: " + claim,
 		claim + " (unconfirmed)", claim + " - rumour", claim + ", unconfirmed reports say", claim + " [fact-check]",
 		claim + ", according to rumours", "The report is false: " + claim, "Reports of Monero leaving: claim is a hoax",
+		"RUMOR ALERT: " + claim, claim + ", rumor says", claim + ", sources say (not confirmed)", "Not yet confirmed: " + claim,
+		"Unverified screenshot shows that " + claim, claim + "? Not confirmed",
 	} {
 		// The lines under it repeat the claim, and a post has no title.
 		for _, j := range []judgement{rate("", title, claim+"."), rate("", "", title+"\n"+claim+".")} {
-		"RUMOR ALERT: " + claim, claim + ", rumor says", claim + ", sources say (not confirmed)", "Not yet confirmed: " + claim,
-		"Unverified screenshot shows that " + claim, claim + "? Not confirmed",
 			if j.kind != "" {
 				t.Errorf("%q: %s %d", title, j.kind, j.weight)
 			}
@@ -308,12 +311,12 @@ func TestDisowned(t *testing.T) {
 		claim + ", ending weeks of rumours":                        delisting,
 		"Binance delists Monero, denies hack":                      delisting,
 		"Monero network hit by 51% attack, fake deposits accepted": chainAttack,
-	} {
-		if j := rate("", title, ""); j.kind != kind {
-			t.Errorf("%q: %q, want %q", title, j.kind, kind)
 		"Kraken halts Monero deposits, cause not yet confirmed":    deposits,
 		"KuCoin will delist $XMR":                                  delisting,
 		"KuCoin will delist #Monero #XMR":                          delisting,
+	} {
+		if j := rate("", title, ""); j.kind != kind {
+			t.Errorf("%q: %q, want %q", title, j.kind, kind)
 		}
 	}
 }
