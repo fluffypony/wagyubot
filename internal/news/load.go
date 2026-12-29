@@ -122,10 +122,10 @@ func load(folder fs.FS) ([]source, error) {
 		if err != nil {
 			return nil, err
 		}
-		if other := sourceNames[strings.ToLower(s.name)]; other != "" {
+		if other := sourceNames[s.prefix()]; other != "" {
 			return nil, fmt.Errorf("sources/%s: %s has the name %q already: give one of them a name of its own with name =", file, other, s.name)
 		}
-		sourceNames[strings.ToLower(s.name)], used[id] = file, true
+		sourceNames[s.prefix()], used[id] = file, true
 		out = append(out, s)
 	}
 	for _, id := range slices.Sorted(maps.Keys(publishers)) {
@@ -176,6 +176,10 @@ func loadSource(folder fs.FS, file string, publishers map[string]publisher) (sou
 	}
 	if !shownName.MatchString(s.name) {
 		return wrong("the name %q must have 2 to 30 letters, digits, spaces, points or hyphens", s.name)
+	}
+	// The name stands beside every item, so nobody may pass for another.
+	if s.name != p.Name && !strings.HasPrefix(s.name, p.Name+" ") {
+		return wrong("the name %q must be %q, or begin with it and a space, such as %q", s.name, p.Name, p.Name+" notices")
 	}
 	every, err := time.ParseDuration(f.Every)
 	if err != nil || every < time.Minute || every > time.Hour {

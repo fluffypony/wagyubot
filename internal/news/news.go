@@ -356,7 +356,7 @@ func (s source) news(it item, now time.Time) (store.News, bool) {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	}), " ")
 	if j.kind == delisting {
-		n.Venue = venueOf(s.name, n.Title, j.line)
+		n.Venue = venueOf(s.about, n.Title, j.line)
 	}
 	return n, true
 }
@@ -365,8 +365,12 @@ func (s source) news(it item, now time.Time) (store.News, bool) {
 // that is renamed would report everything it shows once more.
 func (s *source) id(guid string) string {
 	sum := sha256.Sum256([]byte(guid))
-	return fmt.Sprintf("%s:%x", strings.ReplaceAll(strings.ToLower(s.name), " ", "-"), sum[:6])
+	return fmt.Sprintf("%s:%x", s.prefix(), sum[:6])
 }
+
+// prefix is what the IDs of a source begin with. No two sources may share it, or one
+// could take the other's item for its own.
+func (s *source) prefix() string { return strings.ReplaceAll(strings.ToLower(s.name), " ", "-") }
 
 // published is the time an item counts from. A time that is not known counts from the
 // start of the day, and so does one that a search for rumours has clearly rounded, so
@@ -398,7 +402,7 @@ func venueOf(texts ...string) string {
 }
 
 var (
-	venue    = re(`{top}`)
+	venue = re(`{top}`)
 	// A list ends with "and": the comma before "KuCoin to delist" is not part of one.
 	compared = re(`\b(?:after|like|following) {top}(?:(?:, {top})* (?:and|&) {top})?`)
 )

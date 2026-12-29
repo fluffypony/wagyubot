@@ -192,7 +192,10 @@ func TestMistakes(t *testing.T) {
 		{"a name with a line end", pubs(`"Example"`, `"Exa\nmple"`), "2 to 30 letters"},
 		{"a source name with a bracket", src("every", "name = \"Ex [x]\"\nevery"), "2 to 30 letters"},
 		{"two publishers of one name", two(change(second, "Other", "example"), otherFile), "one owner is one entry"},
-		{"two sources of one name", two(second, change(otherFile, "every", "name = \"Example\"\nevery")), "give one of them a name"},
+		{"two sources of one name", with("publishers.toml", publishers, "example.toml", file, "other.toml", file), "give one of them a name"},
+		{"two sources whose IDs would be alike", with("publishers.toml", change(publishers, `"Example"`, `"Ex Ample"`)+change(second, `"Other"`, `"Ex-Ample"`), "example.toml", file, "other.toml", otherFile), "give one of them a name"},
+		{"a source that takes another's name", src("every", "name = \"Binance News\"\nevery"), `must be "Example", or begin with it`},
+		{"a source that names another first", src("every", "name = \"Examples\"\nevery"), `must be "Example", or begin with it`},
 		{"an unknown voice", pubs("press", "news"), `"official", "press" or "rumour"`},
 		{"about on the press", pubs("hosts", "about = \"Binance\"\nhosts"), "only a publisher with the voice"},
 		{"no hosts", pubs(`["www.example.com"]`, `[]`), "add hosts"},
@@ -283,9 +286,9 @@ func TestCheck(t *testing.T) {
 	}
 	write("publishers.toml", "[example]\nname = \"Example\"\nvoice = \"press\"\nhosts = [\"www.example.com\", \"t.me/s/example\"]\n")
 	for file, rest := range map[string]string{
-		"feed.toml": "name = \"A feed\"\nurl = \"https://www.example.com/feed\"\nformat = \"feed\"\n",
-		"list.toml": "name = \"A list\"\nurl = \"https://www.example.com/list\"\nformat = \"json\"\n[json]\nitems = \"data.pages.*.rows\"\nid = \"id\"\ntitle = \"head.text\"\ntime = \"made\"\nlink = \"https://www.example.com/{id}\"\n",
-		"post.toml": "name = \"A channel\"\nurl = \"https://t.me/s/example\"\nformat = \"telegram\"\n",
+		"feed.toml": "name = \"Example feed\"\nurl = \"https://www.example.com/feed\"\nformat = \"feed\"\n",
+		"list.toml": "name = \"Example list\"\nurl = \"https://www.example.com/list\"\nformat = \"json\"\n[json]\nitems = \"data.pages.*.rows\"\nid = \"id\"\ntitle = \"head.text\"\ntime = \"made\"\nlink = \"https://www.example.com/{id}\"\n",
+		"post.toml": "name = \"Example channel\"\nurl = \"https://t.me/s/example\"\nformat = \"telegram\"\n",
 	} {
 		write(file, "publisher = \"example\"\nevery = \"5m\"\n"+rest)
 	}
