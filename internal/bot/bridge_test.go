@@ -233,24 +233,9 @@ func TestLossLimitsWhenTheLedgerComesLate(t *testing.T) {
 	w := fakewagyu.New()
 	t.Cleanup(w.Close)
 	var lost, blind atomic.Bool
-	to, _ := url.Parse(x.URL)
-	p := httputil.NewSingleHostReverseProxy(to)
-	line := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
-		body, _ := io.ReadAll(q.Body)
-		q.Body = io.NopCloser(bytes.NewReader(body))
-		switch {
-		case blind.Load() && bytes.Contains(body, []byte("userNonFundingLedgerUpdates")):
-			http.Error(w, "no", http.StatusBadGateway)
-		case lost.Load() && bytes.Contains(body, []byte(`"spotSend"`)):
-			p.ServeHTTP(httptest.NewRecorder(), q) // Hyperliquid does it
-			http.Error(w, "no", http.StatusGatewayTimeout)
-		default:
-			p.ServeHTTP(w, q)
-		}
-	}))
-	t.Cleanup(line.Close)
+	line := lossy(t, x, &lost, &blind)
 	dir := t.TempDir()
-	opt := func(o *Options) { o.Wagyu, o.API = w.Client(), line.URL }
+	opt := func(o *Options) { o.Wagyu, o.API = w.Client(), line }
 	r := run(t, x, dir, opt)
 	r.live(1000)
 	r.must(r.b.do(ctx, func() error {
@@ -275,22 +260,57 @@ func TestLossLimitsWhenTheLedgerComesLate(t *testing.T) {
 	r.until("a smaller budget", func(s *State) bool {
 		return s.Mode == Live && s.Money.Known && s.Money.HXMR < 0.3 && s.Money.Budget < 700
 	})
-	time.Sleep(3 * time.Second)
-	check := func() {
-		t.Helper()
-		if s := r.b.State(); len(s.Needs) != 0 || s.Phase != Trading {
-			t.Fatal(s.Phase, s.Headline, s.Needs)
-		}
-	}
-	check()
+	// The bot trades on and no loss limit acts, before the ledger can be read and after.
+	r.unalarmed()
 	blind.Store(false)
 	r.until("seen", func(*State) bool { return r.newest().State == "awaiting_deposit" })
-	time.Sleep(3 * time.Second)
-	check()
+	r.unalarmed()
+	r.until("the end of the watch", func(*State) bool { return !r.watched() })
+}
+
+// unalarmed lets two seconds of the bot pass, in which it judges its losses many times,
+// and then expects it to trade, with no loss limit passed and nothing for the person.
+func (r *rig) unalarmed() {
+	r.t.Helper()
+	from := r.b.State().Time
+	s := r.until("trading", func(s *State) bool { return s.Time >= from+2000 && trading(s) })
 	r.must(r.b.do(ctx, func() error {
-		if r.b.mem.Before != 0 {
-			t.Error("still watched", r.b.mem.Before)
+		if a := r.b.e.Purse.Alarms(); len(s.Needs) != 0 || len(a) != 0 {
+			r.t.Error(s.Needs, a)
 		}
 		return nil
 	}))
+}
+
+// watched says whether the loss limits are still watched for money that leaves.
+func (r *rig) watched() (yes bool) {
+	r.t.Helper()
+	r.must(r.b.do(ctx, func() error {
+		yes = r.b.mem.Before != 0
+		return nil
+	}))
+	return yes
+}
+
+// lossy is a line to the exchange that can lose the answer to a transfer, which
+// Hyperliquid carries out all the same, and fail to read the ledger.
+func lossy(t *testing.T, x *fakehl.Exchange, lost, blind *atomic.Bool) string {
+	t.Helper()
+	to, _ := url.Parse(x.URL)
+	p := httputil.NewSingleHostReverseProxy(to)
+	line := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		body, _ := io.ReadAll(q.Body)
+		q.Body = io.NopCloser(bytes.NewReader(body))
+		switch {
+		case blind.Load() && bytes.Contains(body, []byte("userNonFundingLedgerUpdates")):
+			http.Error(w, "no", http.StatusBadGateway)
+		case lost.Load() && bytes.Contains(body, []byte(`"spotSend"`)):
+			p.ServeHTTP(httptest.NewRecorder(), q) // Hyperliquid does it
+			http.Error(w, "no", http.StatusGatewayTimeout)
+		default:
+			p.ServeHTTP(w, q)
+		}
+	}))
+	t.Cleanup(line.Close)
+	return line.URL
 }
