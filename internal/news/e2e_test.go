@@ -88,6 +88,14 @@ func newWorld(t *testing.T) *chain {
 func newChain(t *testing.T, news string) *chain {
 	t.Helper()
 	c := newWorld(t)
+	c.trade(news)
+	return c
+}
+
+// trade starts the bot of a world, and returns once it trades.
+func (c *chain) trade(news string) {
+	t := c.t
+	t.Helper()
 	c.x.AddUser(wallet, "0xnobody", 1000)
 	c.start()
 
@@ -116,7 +124,6 @@ func newChain(t *testing.T, news string) *chain {
 	controls := c.b.State().Controls
 	controls.News = news
 	c.must(c.b.Set(ctx, controls, false))
-	return c
 }
 
 // start runs a bot and a reader over the folder, as a start of the program does.
@@ -498,7 +505,7 @@ func TestRestarts(t *testing.T) {
 }
 
 // What arrives old, as after a computer slept, and what gives no time, does nothing.
-func TestOldAndUndatedReports(t *testing.T) {
+func TestOldReports(t *testing.T) {
 	c := newChain(t, "fast")
 	held := c.held()
 	c.tell("Binance", "Binance Will Delist Monero (XMR) on 2027-01-15", c.now().Add(-4*time.Hour))
@@ -507,7 +514,18 @@ func TestOldAndUndatedReports(t *testing.T) {
 	if n := c.item(id); n.Status != "Two publishers, but too old to act on." {
 		t.Fatalf("%+v", n)
 	}
-	id = c.tell("Decrypt", "Hyperliquid hit by outage as trading halts", time.Time{})
+}
+
+// An item without a time is read as of the start of the day. Just after midnight that
+// looks new, and it is still no witness.
+func TestUndatedReports(t *testing.T) {
+	c := newWorld(t)
+	c.ahead = time.Until(time.Now().UTC().Truncate(24 * time.Hour).Add(30 * time.Minute))
+	c.x.SetClock(c.ahead)
+	c.trade("fast")
+	c.clockIs()
+	held := c.held()
+	id := c.tell("Decrypt", "Hyperliquid hit by outage as trading halts", time.Time{})
 	c.say("The Block", "Hyperliquid hit by outage as trading halts for hours")
 	c.unmoved(held)
 	if n := c.item(id); n.Time > c.now().UnixMilli() {
