@@ -73,6 +73,7 @@ type Exchange struct {
 	nonces map[string][]uint64
 	ahead  time.Duration
 	still  bool
+	prem   float64              // where HXMR usually trades above Monero, as a fraction
 	gone   map[string]core.Side // the side of a book in which nobody else rests
 	last   int64
 	id     int64
@@ -138,6 +139,14 @@ func (e *Exchange) SetStill(yes bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.still = yes
+}
+
+// SetPremium moves HXMR to trade this far above Monero, as a fraction, and keeps it
+// there.
+func (e *Exchange) SetPremium(p float64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.prem, e.mid[core.HXMR] = p, e.mid[core.XMR]*(1+p)
 }
 
 // SetGone takes everybody else out of one side of a book, or brings them back with 0.
@@ -242,7 +251,7 @@ func (e *Exchange) Step() {
 		move := 1 + e.r.NormFloat64()*2e-4
 		e.mid[core.XMR] *= move
 		prem := e.mid[core.HXMR]/(e.mid[core.XMR]/move) - 1
-		prem = prem*0.97 + e.r.NormFloat64()*3e-4
+		prem = e.prem + (prem-e.prem)*0.97 + e.r.NormFloat64()*3e-4
 		e.mid[core.HXMR] = e.mid[core.XMR] * (1 + prem)
 		e.cross()
 	}

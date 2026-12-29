@@ -227,12 +227,12 @@ func TestStatusOfAStart(t *testing.T) {
 
 func TestStatus(t *testing.T) {
 	r := newRig(t, false)
-	r.ok("status", nil, "Profit after fees", "Loss limits", "Orders: buy", "Nothing holds it back.", "budget $1,000, risk steady, news guard", "Distance ladder", "of 480 minutes")
+	r.ok("status", nil, "Profit after fees", "Loss limits", "Orders: buy", "Nothing holds it back.", "budget $1,000, risk steady, news guard, calls for Monero off", "Distance ladder", "of 480 minutes")
 	r.ok("status", map[string]any{"about": "orders"}, "Fair price", "buy ", "from fair, earns")
 	r.ok("status", map[string]any{"about": "profit"}, "bought below and sold above", "- fees:", "were worth")
 	r.ok("status", map[string]any{"about": "ladder"}, "<- in use", "paper trades")
 	r.ok("status", map[string]any{"about": "market"}, "Premium of HXMR", "exchanges")
-	r.ok("status", map[string]any{"about": "settings"}, "from $100 to $25,000", "loss limits $20 in a day", "starts by itself: none")
+	r.ok("status", map[string]any{"about": "settings"}, "from $100 to $25,000", "loss limits $20 in a day", "Calls for Monero: off.", "starts by itself: none")
 	r.refused("status", map[string]any{"about": "keys"}, "about must be")
 	if n := r.b.State().Agent.Name; n != "Claude Code" {
 		t.Error("the bot knows the agent as", n)

@@ -37,6 +37,8 @@ type State struct {
 	Real    string   `json:"real,omitempty"`
 	Helpers Helpers  `json:"helpers"`
 	Agent   AgentUse `json:"agent"`
+	// Calls are the calls for Monero.
+	Calls Calls `json:"calls"`
 	// Forecasts are what the rule and the agent expect of Monero, and what came of it.
 	Forecasts Forecasts `json:"forecasts"`
 	// Silent are the news sources that do not answer.
@@ -214,6 +216,36 @@ type Helpers struct {
 	Worth float64 `json:"worth"` // With - Alone
 }
 
+// Calls is the call for Monero: what a paper account that follows its own calls has
+// got from them, and the call that stands for the user's account.
+type Calls struct {
+	Since    int64   `json:"since"`    // when the paper record began
+	Made     int     `json:"made"`     // calls of the paper account
+	Followed int     `json:"followed"` // of those, how many it followed
+	XMR      float64 `json:"xmr"`      // Monero that it sent
+	// Earned is what that brought in USD: its profit less that of the paper account
+	// without calls, with the Monero counted at its worth on the perp when it arrived.
+	Earned float64 `json:"earned"`
+	// Arrival is the part of Earned that was there when the Monero arrived, because HXMR
+	// traded above Monero then. The rest came after, and can be negative.
+	Arrival float64 `json:"arrival"`
+	// Missing says what keeps the user's account from being called, or is empty.
+	Missing []string `json:"missing"`
+	// Now is the call that stands for the user's account, or nil.
+	Now *CallNow `json:"now,omitempty"`
+}
+
+// CallNow is a call that stands for the user's account.
+type CallNow struct {
+	Text    string  `json:"text"` // all of it in words for the user
+	XMR     float64 `json:"xmr"`  // the most that it asks for
+	USD     float64 `json:"usd"`  // the same on the perp market
+	Premium float64 `json:"premium"`
+	Usual   float64 `json:"usual"`
+	Since   int64   `json:"since"`
+	Until   int64   `json:"until"` // at the latest
+}
+
 // AgentUse is what the AI agent did.
 type AgentUse struct {
 	Name  string `json:"name,omitempty"` // how it introduced itself
@@ -319,6 +351,7 @@ func (b *Bot) build(now int64) *State {
 		s.Helpers = Helpers{Since: b.mem.Born, With: b.paper.Score.Profit(b.paper.Equity(m)), Alone: b.alone.Score.Profit(b.alone.Equity(m))}
 		s.Helpers.Worth = s.Helpers.With - s.Helpers.Alone
 	}
+	s.Calls = b.calls()
 	s.Agent = b.agentUse(now)
 	s.Forecasts = b.forecasts()
 	s.Silent = append([]Silent{}, b.silent...)
@@ -329,6 +362,39 @@ func (b *Bot) build(now int64) *State {
 	}
 	s.Phase, s.Headline = b.describe(s)
 	return s
+}
+
+// calls is the record of the calls, and the one that stands.
+func (b *Bot) calls() Calls {
+	m, w := b.e.Market, b.e.CallTwin
+	out := Calls{Since: w.Since, Made: w.Call.Made, Followed: w.Followed, XMR: w.XMR, Earned: w.Earned(m), Arrival: w.Premium, Missing: []string{}}
+	missing := func(format string, a ...any) { out.Missing = append(out.Missing, fmt.Sprintf(format, a...)) }
+	if !b.mem.Controls.Calls {
+		missing("Calls are off. Only you can turn them on.")
+	}
+	if w.Followed < engine.Proof {
+		missing("The paper account has followed %d of the %d calls that it must follow first.", w.Followed, engine.Proof)
+	}
+	if w.Followed > 0 && m.Price() > 0 && out.Earned <= 0 {
+		missing("On paper, the calls that were followed have earned nothing so far (%+.2f dollars).", out.Earned)
+	}
+	if b.mem.Mode != Live {
+		missing("The bot trades on paper. It calls only for an account with real money.")
+	}
+	if p := b.e.Main.Params; p.Cap*p.Budget <= engine.MinCall {
+		missing("The bot may hold at most %.0f dollars of HXMR now, and a call asks for more than %d.", p.Cap*p.Budget, engine.MinCall)
+	}
+	if c := &b.mem.Call; b.mem.Mode == Live && b.trouble == "" && c.Stands() {
+		out.Now = &CallNow{Text: b.callText(c.XMR), XMR: c.XMR, USD: c.XMR * m.Price(), Premium: m.Fast, Usual: m.Slow,
+			Since: c.At, Until: c.At + b.e.Rule.Cool}
+	}
+	return out
+}
+
+// callText says what a call asks for, and what it is not.
+func (b *Bot) callText(xmr float64) string {
+	return fmt.Sprintf("HXMR trades %.2f%% above Monero and the bot has little or none to sell. If you want to sell some Monero anyway, it can take up to %.2f XMR now. "+
+		"This sells your Monero: the bot turns it into USDC.", b.e.Market.Fast/100, xmr)
 }
 
 func levels(l []core.Level) [][2]float64 {

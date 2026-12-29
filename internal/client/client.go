@@ -291,7 +291,7 @@ func (c *Client) Report(ctx context.Context, text string, urgent bool) error {
 
 // Set changes the controls.
 func (c *Client) Set(ctx context.Context, x engine.Controls, confirm bool) (s *bot.State, err error) {
-	err = c.post(ctx, "/api/set", map[string]any{"budget": x.Budget, "risk": x.Risk, "news": x.News, "confirm": confirm}, &s)
+	err = c.post(ctx, "/api/set", map[string]any{"budget": x.Budget, "risk": x.Risk, "news": x.News, "calls": x.Calls, "confirm": confirm}, &s)
 	return
 }
 

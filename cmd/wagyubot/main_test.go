@@ -548,6 +548,7 @@ func TestCommands(t *testing.T) {
 		{[]string{"set", "budget", "50"}, wrongUse, "from $100 to $25,000"},
 		{[]string{"set", "risk", "wild"}, wrongUse, "calm, steady or bold"},
 		{[]string{"set", "colour", "red"}, wrongUse, "no setting"},
+		{[]string{"set", "calls", "maybe"}, wrongUse, "on or off"},
 		{[]string{"trades", "-n", "0"}, wrongUse, "from 1 to 500"},
 		{[]string{"trades", "now"}, wrongUse, "nothing to do"},
 		{[]string{"nonsense"}, wrongUse, "no command"},
@@ -561,6 +562,11 @@ func TestCommands(t *testing.T) {
 		// On paper nobody has to agree to anything.
 		{[]string{"set", "budget", "$2,000", "risk", "calm"}, done, "$1,000 -> $2,000"},
 		{[]string{"set", "budget", "2000"}, done, "already"},
+		{[]string{"set", "calls", "on"}, done, "sold for USDC"},
+		{[]string{"set", "news", "balanced"}, done, "Done."}, // calls stay on
+		{[]string{"status"}, done, "calls on"},
+		{[]string{"status"}, done, "0 of the 5 calls"},
+		{[]string{"set", "calls", "off", "news", "guard"}, done, "on -> off"},
 		{[]string{"stop"}, done, "orders are down"},
 		{[]string{"start"}, done, "Started."},
 	} {
@@ -611,7 +617,7 @@ func TestCommands(t *testing.T) {
 	w.until("live orders", trading)
 
 	// With real money, what allows more or sells needs a person's yes.
-	for _, args := range [][]string{{"set", "risk", "bold"}, {"set", "budget", "700"}, {"set", "news", "off"}, {"stop", "--sell"}} {
+	for _, args := range [][]string{{"set", "risk", "bold"}, {"set", "budget", "700"}, {"set", "news", "off"}, {"set", "calls", "on"}, {"stop", "--sell"}} {
 		w.must(needsYes, args...)
 		if code, out := w.command(true, "n\n", args...); code != failed || !strings.Contains(out, "Nothing was changed") {
 			t.Fatalf("%v: %d %s", args, code, out)

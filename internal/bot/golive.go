@@ -553,7 +553,7 @@ func (b *Bot) plug() {
 }
 
 func (b *Bot) papers() []*engine.Trader {
-	return append([]*engine.Trader{b.paper, b.alone}, b.e.Ladder.Traders...)
+	return append([]*engine.Trader{b.paper, b.alone, b.called}, b.e.Ladder.Traders...)
 }
 
 // downIn is how long we try to take the orders down. Together with the wait for what

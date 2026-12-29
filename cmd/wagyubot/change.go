@@ -88,6 +88,19 @@ var newsMeans = map[string]string{
 	"fast":     "Also minor news makes it careful, and critical news from the press takes the orders down.",
 }
 
+var callsMean = map[string]string{
+	"off": "It asks you for no Monero.",
+	"on": "When the bot has little or no HXMR and HXMR trades above Monero, it may ask you for Monero that you would sell anyway. " +
+		"What you send is sold for USDC. It asks only with real money, and only once a paper account has followed 5 calls of its own and they have earned something.",
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
+}
+
 func (c *cli) setCmd(f *flag.FlagSet) func(context.Context, []string) error {
 	sure := f.Bool("yes", false, "")
 	return func(ctx context.Context, args []string) error {
@@ -95,6 +108,7 @@ func (c *cli) setCmd(f *flag.FlagSet) func(context.Context, []string) error {
 			return usage("say what to set, for example: wagyubot set budget 2000 risk calm")
 		}
 		var want engine.Controls
+		calls := "" // on, off or not typed
 		for i := 0; i < len(args); i += 2 {
 			name, v := args[i], strings.ToLower(args[i+1])
 			switch name {
@@ -114,8 +128,13 @@ func (c *cli) setCmd(f *flag.FlagSet) func(context.Context, []string) error {
 					return usage("the reaction to news must be off, guard, balanced or fast")
 				}
 				want.News = v
+			case "calls":
+				if v != "on" && v != "off" {
+					return usage("calls must be on or off")
+				}
+				calls = v
 			default:
-				return usage(fmt.Sprintf("there is no setting %q: there are budget, risk and news", name))
+				return usage(fmt.Sprintf("there is no setting %q: there are budget, risk, news and calls", name))
 			}
 		}
 		cl, s, err := c.connect(ctx)
@@ -133,6 +152,9 @@ func (c *cli) setCmd(f *flag.FlagSet) func(context.Context, []string) error {
 			if want.News != "" {
 				x.News = want.News
 			}
+			if calls != "" {
+				x.Calls = calls == "on"
+			}
 			return x
 		}
 		old, x := s.Controls, over(s.Controls)
@@ -149,6 +171,10 @@ func (c *cli) setCmd(f *flag.FlagSet) func(context.Context, []string) error {
 		if x.News != old.News {
 			c.row("News", old.News+" -> "+c.bold(x.News))
 			c.row("", newsMeans[x.News])
+		}
+		if x.Calls != old.Calls {
+			c.row("Calls", onOff(old.Calls)+" -> "+c.bold(onOff(x.Calls)))
+			c.row("", callsMean[onOff(x.Calls)])
 		}
 		if x.Budget != old.Budget || x.Risk != old.Risk {
 			c.means(x, s.Money.HXMRUSD)

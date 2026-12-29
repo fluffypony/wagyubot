@@ -91,7 +91,13 @@ func TestWhoMayDoWhat(t *testing.T) {
 	}
 	var no *client.Refused
 	for name, f := range map[string]func() error{
-		"set":   func() error { _, err := agent.Set(ctx, engine.Defaults, true); return err },
+		"set": func() error { _, err := agent.Set(ctx, engine.Defaults, true); return err },
+		"calls": func() error {
+			c := engine.Defaults
+			c.Calls = true
+			_, err := agent.Set(ctx, c, true)
+			return err
+		},
 		"stop":  func() error { return agent.Stop(ctx, true) },
 		"start": func() error { return agent.Start(ctx) },
 		"clear": func() error { return agent.Clear(ctx) },

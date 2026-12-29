@@ -107,6 +107,12 @@ type memory struct {
 	Fees   core.Fees       `json:"fees"`
 	Twins  map[string]twin `json:"twins"`
 
+	// The calls for Monero: the record of the paper twin, the call of the user's account
+	// and when the last call that the journal got began.
+	CallTwin engine.CallTwin `json:"callTwin"`
+	Call     engine.Call     `json:"call"`
+	CallTold int64           `json:"callTold"`
+
 	// The live account.
 	Account   string       `json:"account"`
 	KeyEnds   int64        `json:"keyEnds"`
@@ -146,6 +152,7 @@ type Bot struct {
 	e      *engine.Engine
 	paper  *engine.Trader // the paper account; it is the main one in paper mode
 	alone  *engine.Trader // its twin without agent and news
+	called *engine.Trader // like alone, and follows its own calls for Monero
 	acc    *live.Account  // the live account, or nil
 	shadow *paper.Shadow  // the paper copies of its orders
 	wire   *live.Wire
@@ -220,7 +227,7 @@ func New(opt Options) (*Bot, error) {
 		b.mem.Twins = map[string]twin{}
 	}
 	b.state.Store(&State{Version: opt.Version, Time: now, Mode: b.mem.Mode, Since: b.mem.Since, Controls: b.mem.Controls, Phase: Starting, Unsure: b.mem.Mode == Live,
-		Headline: "Connecting to Hyperliquid.", Orders: []Quote{}, Limits: []Limit{}, Needs: []Need{}, Silent: []Silent{}, Forecasts: b.forecasts(), Agent: AgentUse{HeldMax: maxHeld, Wakes: b.mem.Harness, Can: []Harness{}}})
+		Headline: "Connecting to Hyperliquid.", Orders: []Quote{}, Limits: []Limit{}, Calls: Calls{Missing: []string{}}, Needs: []Need{}, Silent: []Silent{}, Forecasts: b.forecasts(), Agent: AgentUse{HeldMax: maxHeld, Wakes: b.mem.Harness, Can: []Harness{}}})
 	if b.drain, err = drain.New(drain.Options{Wagyu: opt.Wagyu, Store: db, Plain: Plain, Now: b.now,
 		Live: b.liveAccount, Note: b.drainNote, Changed: b.drainChanged}); err != nil {
 		db.Close()
@@ -452,6 +459,7 @@ const (
 	idLive  = 1
 	idPaper = 2
 	idAlone = 3
+	idCalls = 4
 	idRung  = 10
 )
 
@@ -464,13 +472,27 @@ func (b *Bot) assemble() {
 	b.paper.Bound, b.paper.Supervised, b.paper.Follows = true, true, true
 	b.alone = b.twin("alone", idAlone, p)
 	b.alone.Bound, b.alone.Follows = true, true
+	// A state without the record of the calls starts it now, with the books of alone, so
+	// that the two differ only by what the calls bring. 0.10.0 saved no such record.
+	if b.mem.CallTwin.Since == 0 {
+		b.mem.CallTwin.Since = b.now()
+		if a, ok := b.mem.Twins["alone"]; ok {
+			b.mem.Twins["calls"] = a
+		}
+	}
+	b.called = b.twin("calls", idCalls, p)
+	b.called.Bound, b.called.Follows = true, true
+	b.mem.CallTwin.Trader, b.mem.CallTwin.Alone = b.called, b.alone
+	b.e.CallTwin, b.e.Own, b.e.Asks = &b.mem.CallTwin, &b.mem.Call, b.mem.Controls.Calls
 	b.e.Ladder = engine.NewLadder(p, func(i int, q strategy.Params) *engine.Trader {
 		return b.twin(fmt.Sprintf("rung%d", i), byte(idRung+i), q)
 	})
 	b.e.Ladder.Recall(b.mem.Ladder)
 	b.e.Traders = b.papers()
 	b.e.Main = b.paper
-	b.paper.Params.Edge, b.alone.Params.Edge = b.e.Ladder.Edge(), b.e.Ladder.Edge()
+	for _, t := range []*engine.Trader{b.paper, b.alone, b.called} {
+		t.Params.Edge = b.e.Ladder.Edge()
+	}
 	b.e.Losses = b.mem.Controls.Losses()
 	b.e.Holds = b.mem.Holds
 	b.e.Guard.Recall(b.mem.Guard)
@@ -573,6 +595,22 @@ func (b *Bot) everySecond(now int64) {
 	b.e.Purse.Disk(now, b.unsaved())
 	b.e.Purse.Key(now, b.mem.Mode == Live && b.mem.KeyEnds != 0 && b.mem.KeyEnds-now < day)
 	b.watch(now)
+	b.tell()
+}
+
+// tell puts a call of the user's account into the journal and on the desktop, once.
+// Its end is no message.
+func (b *Bot) tell() {
+	if b.trouble != "" {
+		b.mem.Call.Withdraw() // nobody should send to an account that the bot cannot use
+	}
+	if c := &b.mem.Call; c.Stands() && c.At != b.mem.CallTold {
+		b.mem.CallTold = c.At
+		text := b.callText(c.XMR)
+		b.note(store.Notice, "bot", "call", text)
+		b.alert(text) // the user asked for calls, so this one must be seen
+		b.save()
+	}
 }
 
 // stuck says what is wrong with the key, and what that means for the orders.
@@ -783,7 +821,14 @@ func (b *Bot) quit() {
 func (b *Bot) note(l store.Level, who, kind, text string) {
 	e := b.store.Log(store.Entry{Time: b.now(), Level: l, Who: who, Kind: kind, Text: text})
 	b.latest = e.ID
-	if l == store.Urgent && b.opt.Alert != nil {
+	if l == store.Urgent {
+		b.alert(text)
+	}
+}
+
+// alert shows a text on the desktop.
+func (b *Bot) alert(text string) {
+	if b.opt.Alert != nil {
 		b.alerts.Go(func() { b.opt.Alert(text) })
 	}
 }

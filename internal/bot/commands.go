@@ -103,7 +103,10 @@ func (b *Bot) tooMuch() bool {
 // apply puts the controls into force. The edge stays with the ladder.
 func (b *Bot) apply(c engine.Controls) {
 	b.mem.Controls = c
-	b.e.Losses = c.Losses()
+	b.e.Losses, b.e.Asks = c.Losses(), c.Calls
+	if !c.Calls {
+		b.mem.Call.Withdraw()
+	}
 	p := c.Params()
 	for _, t := range b.e.Traders {
 		q := p
@@ -127,7 +130,17 @@ func changes(old, c engine.Controls) string {
 	if c.News != old.News {
 		s = append(s, "the reaction to news from "+old.News+" to "+c.News)
 	}
+	if c.Calls != old.Calls {
+		s = append(s, "calls for Monero from "+onOff(old.Calls)+" to "+onOff(c.Calls))
+	}
 	return "Changed " + strings.Join(s, " and ") + "."
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
 }
 
 // Stop takes the orders down until a person starts the bot again. With sell it also

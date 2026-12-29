@@ -83,8 +83,9 @@ func init() {
 				"or when the time is over. It remembers where it was, so nothing is lost between two calls.", (*cli).waitCmd},
 
 		{name: "Change"},
-		{"set", "budget 2000 | risk calm | news balanced [--yes]", "Change the settings; several at once work.",
+		{"set", "budget 2000 | risk calm | news balanced | calls on [--yes]", "Change the settings; several at once work.",
 			"budget  dollars that the bot may use\nrisk    calm, steady or bold\nnews    reaction to news: off, guard, balanced or fast\n" +
+				"calls   on or off: ask you for Monero that you would sell anyway, when HXMR trades above it\n" +
 				"With real money, a change that allows more risk asks first. Without a terminal it needs --yes.", (*cli).setCmd},
 		{"stop", "[--sell] [--yes]", "Take the orders down. With --sell, also sell everything.",
 			"Without --sell the bot keeps the HXMR and its hedge, in balance, unless an alarm makes it sell them.", (*cli).stopCmd},

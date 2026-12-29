@@ -1,0 +1,223 @@
+package bot
+
+import (
+	"encoding/json"
+	"math"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/fluffypony/wagyubot/internal/engine"
+	"github.com/fluffypony/wagyubot/internal/feed"
+	"github.com/fluffypony/wagyubot/internal/store"
+)
+
+// terms says what Wagyu's bridge takes.
+func (r *rig) terms() {
+	r.b.Put(feed.Raw{Src: "w.terms", Data: json.RawMessage(`{"fees":{},"minimums":{"xmr":0.005},"assets":[{"key":"xmr","deposit":true,"withdraw":true}]}`)})
+}
+
+// premium waits until the bot has its orders and lets HXMR trade 0.6% above Monero,
+// usually and now.
+func (r *rig) premium() {
+	r.t.Helper()
+	r.until("orders", trading)
+	r.terms()
+	r.must(r.b.do(ctx, func() error {
+		r.b.e.Market.Seed(60)
+		return nil
+	}))
+}
+
+// stored changes what the bot saved, while it does not run.
+func stored(t *testing.T, dir string, change func(map[string]any)) {
+	t.Helper()
+	db, err := store.Open(filepath.Join(dir, "wagyubot.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if _, err := db.Get("bot", &m); err != nil {
+		t.Fatal(err)
+	}
+	change(m)
+	if err := db.Put("bot", m); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStateWithoutCalls(t *testing.T) {
+	x, dir := exchange(t), t.TempDir()
+	r := run(t, x, dir)
+	r.until("orders", trading)
+	r.must(r.b.do(ctx, func() error {
+		r.b.alone.Ledger.Fills = 77
+		return nil
+	}))
+	r.stop()
+	// As 0.10.0 left it: no record, no account for it, and no setting.
+	stored(t, dir, func(m map[string]any) {
+		delete(m, "callTwin")
+		delete(m, "call")
+		delete(m, "callTold")
+		delete(m["twins"].(map[string]any), "calls")
+		delete(m["controls"].(map[string]any), "calls")
+	})
+	started := time.Now().UnixMilli()
+	r = run(t, x, dir)
+	s := r.until("the market", func(s *State) bool { return s.Market.Ready && s.Money.Known })
+	if s.Controls.Calls || s.Calls.Since < started-5000 || s.Calls.Followed != 0 || s.Calls.Now != nil || math.Abs(s.Calls.Earned) > 0.01 {
+		t.Fatalf("%+v %+v", s.Controls, s.Calls)
+	}
+	// It has what alone has, so what differs later comes from the calls.
+	r.must(r.b.do(ctx, func() error {
+		if r.b.called.Ledger.Fills < 77 {
+			t.Errorf("the books start empty: %+v", r.b.called.Ledger)
+		}
+		if a, c := r.b.alone.Equity(r.b.e.Market), r.b.called.Equity(r.b.e.Market); math.Abs(a-c) > 0.01 {
+			t.Errorf("alone has %v, the twin %v", a, c)
+		}
+		return nil
+	}))
+	for _, why := range []string{"Calls are off", "0 of the 5", "on paper"} {
+		if !strings.Contains(strings.Join(s.Calls.Missing, " "), why) {
+			t.Errorf("%q is not said: %q", why, s.Calls.Missing)
+		}
+	}
+}
+
+func TestCalls(t *testing.T) {
+	x, dir := exchange(t), t.TempDir()
+	x.AddUser(wallet, "0xnobody", 2000)
+	x.SetPremium(0.006)
+	x.SetStill(true)
+	var mu sync.Mutex
+	var alerts []string
+	heard := func(o *Options) {
+		o.Alert = func(text string) {
+			mu.Lock()
+			defer mu.Unlock()
+			alerts = append(alerts, text)
+		}
+	}
+	r := run(t, x, dir, heard)
+	quick := func() {
+		t.Helper()
+		r.must(r.b.do(ctx, func() error {
+			r.b.e.Rule = engine.CallRule{Premium: 30, Cool: hour, Delay: second}
+			return nil
+		}))
+	}
+	quick()
+	r.premium()
+
+	// The twin follows its call, and what arrives is put in, not earned.
+	s := r.until("Monero for the twin", func(s *State) bool { return s.Calls.Followed == 1 })
+	if s.Calls.Made != 1 || s.Calls.XMR < 0.5 || s.Calls.Arrival <= 0 || math.Abs(s.Calls.Earned-s.Calls.Arrival) > 0.5 || s.Calls.Now != nil {
+		t.Fatalf("%+v", s.Calls)
+	}
+	r.must(r.b.do(ctx, func() error {
+		m, c := r.b.e.Market, r.b.called
+		if put := c.Score.USD - r.b.alone.Score.USD; math.Abs(put-s.Calls.XMR*m.Worth()) > 1 {
+			t.Errorf("%v counts as put in, for %v XMR", put, s.Calls.XMR)
+		}
+		if d := c.Score.Profit(c.Equity(m)) - r.b.alone.Score.Profit(r.b.alone.Equity(m)); math.Abs(d) > 0.5 {
+			t.Errorf("profit jumped by %v", d)
+		}
+		return nil
+	}))
+
+	// It all survives a restart.
+	r.stop()
+	before := r.b.mem.CallTwin
+	r = run(t, x, dir, heard)
+	s = r.until("the market", func(s *State) bool { return s.Market.Ready && s.Money.Known })
+	if s.Calls.Followed != 1 || s.Calls.XMR != before.XMR || s.Calls.Since != before.Since || s.Calls.Made != 1 {
+		t.Fatalf("%+v %+v", s.Calls, before)
+	}
+	quick()
+	r.premium()
+
+	// With real money the account is called only when the user wants it and the twin
+	// has proven the calls.
+	r.live(2000)
+	r.until("live", func(s *State) bool { return s.Mode == Live })
+	on := r.b.State().Controls
+	on.Calls = true
+	r.refused(r.b.Set(ctx, on, false), "sell your Monero")
+	r.must(r.b.Set(ctx, on, true))
+	time.Sleep(2 * time.Second)
+	if s = r.b.State(); s.Calls.Now != nil || len(s.Calls.Missing) != 1 || !strings.Contains(s.Calls.Missing[0], "1 of the 5") {
+		t.Fatalf("%+v", s.Calls)
+	}
+	mu.Lock()
+	alerts = nil
+	mu.Unlock()
+	r.must(r.b.do(ctx, func() error {
+		r.b.mem.CallTwin.Followed, r.b.mem.CallTwin.Premium = engine.Proof, 100
+		return nil
+	}))
+	s = r.until("a call", func(s *State) bool { return s.Calls.Now != nil })
+	now := s.Calls.Now
+	if len(s.Calls.Missing) != 0 || now.XMR < 0.5 || now.XMR*s.Market.XMR > 0.4*500+1 || now.Until != now.Since+hour || now.Premium < 30 || now.Usual < 30 ||
+		!strings.HasPrefix(now.Text, "HXMR trades 0.60% above Monero") {
+		t.Fatalf("%+v %+v", s.Calls.Missing, now)
+	}
+	lines := func() (n int) {
+		t.Helper()
+		l, err := r.b.Store().Journal(ctx, 0, store.Notice, 100)
+		r.must(err)
+		for _, e := range l {
+			if e.Kind == "call" {
+				n++
+			}
+		}
+		return n
+	}
+	time.Sleep(2 * time.Second)
+	mu.Lock()
+	said := strings.Join(alerts, "\n")
+	mu.Unlock()
+	if lines() != 1 || strings.Count(said, "sell some Monero") != 1 {
+		t.Fatalf("%d lines in the journal, on the desktop: %q", lines(), said)
+	}
+
+	// After a restart it is the same call, and nothing is said again.
+	r.stop()
+	r = run(t, x, dir, heard)
+	quick()
+	r.until("the market", func(s *State) bool { return s.Market.Ready && s.Mode == Live && s.Money.Known })
+	r.terms()
+	r.must(r.b.do(ctx, func() error {
+		r.b.e.Market.Seed(60)
+		return nil
+	}))
+	s = r.until("the call", func(s *State) bool { return s.Calls.Now != nil })
+	time.Sleep(2 * time.Second)
+	if s.Calls.Now.Since != now.Since || lines() != 1 {
+		t.Fatalf("%+v, %d lines", s.Calls.Now, lines())
+	}
+
+	// A stop withdraws it without a word, and so does turning calls off.
+	r.must(r.b.Stop(ctx, false))
+	r.until("no call", func(s *State) bool { return s.Calls.Now == nil })
+	r.must(r.b.Start(ctx))
+	r.must(r.b.do(ctx, func() error {
+		r.b.mem.Call.At = 0 // or the pause between calls would hide it
+		return nil
+	}))
+	r.until("a call", func(s *State) bool { return s.Calls.Now != nil })
+	on.Calls = false
+	r.must(r.b.Set(ctx, on, false))
+	if s = r.b.State(); s.Calls.Now != nil {
+		t.Fatalf("%+v", s.Calls.Now)
+	}
+	if lines() != 2 {
+		t.Fatal(lines())
+	}
+}

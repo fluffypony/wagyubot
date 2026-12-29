@@ -154,7 +154,10 @@ func overview(b *strings.Builder, st *bot.State) {
 	}
 	limits(b, st)
 	c := st.Controls
-	line(b, "Settings (only the user changes them): budget %s, risk %s, news %s.", usd(c.Budget), c.Risk, c.News)
+	line(b, "Settings (only the user changes them): budget %s, risk %s, news %s, calls for Monero %s.", usd(c.Budget), c.Risk, c.News, onOff(c.Calls))
+	if now := st.Calls.Now; now != nil {
+		line(b, "Call for Monero, since %s: %s Only the user can send it.", when(now.Since), now.Text)
+	}
 	if st.Full != 0 {
 		line(b, "First day with real money: it uses %s until %s.", usd(m.Budget), when(st.Full))
 	}
@@ -174,6 +177,13 @@ func overview(b *strings.Builder, st *bot.State) {
 		line(b, "%s", f)
 	}
 	line(b, "Your forecasts: %s", st.Forecasts.Agent)
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
 }
 
 func limits(b *strings.Builder, st *bot.State) {
@@ -291,6 +301,12 @@ func settings(b *strings.Builder, st *bot.State) {
 	line(b, "Budget %s (from %s to %s).", usd(c.Budget), usd(engine.MinBudget), usd(engine.MaxBudget))
 	line(b, "Risk %s: at most %s of HXMR, loss limits %s in a day and %s in total.", c.Risk, usd(m.Cap), usd(m.DayLossMax), usd(m.TotalLossMax))
 	line(b, "Reaction to news: %s (of off, guard, balanced, fast).", c.News)
+	line(b, "Calls for Monero: %s.", onOff(c.Calls))
+	if c.Calls {
+		for _, m := range st.Calls.Missing {
+			line(b, "%s", m)
+		}
+	}
 	wakes := "none"
 	if st.Agent.Wakes != "" {
 		wakes = st.Agent.Wakes

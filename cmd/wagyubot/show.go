@@ -89,7 +89,16 @@ func (c *cli) printState(s *bot.State) {
 	if s.Full != 0 {
 		budget += fmt.Sprintf(" (%s until %s, the first day)", usd(m.Budget), when(s.Full))
 	}
-	c.row("Settings", fmt.Sprintf("budget %s, risk %s, news %s", budget, s.Controls.Risk, s.Controls.News))
+	c.row("Settings", fmt.Sprintf("budget %s, risk %s, news %s, calls %s", budget, s.Controls.Risk, s.Controls.News, onOff(s.Controls.Calls)))
+	if s.Calls.Now != nil {
+		c.row("Call", s.Calls.Now.Text)
+	} else if s.Controls.Calls {
+		label := "Calls"
+		for _, m := range s.Calls.Missing {
+			c.row(label, m)
+			label = ""
+		}
+	}
 
 	c.line()
 	label := "Orders"
