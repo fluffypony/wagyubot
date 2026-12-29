@@ -150,7 +150,7 @@ func (p *Parser) Parse(r Raw) ([]core.Event, error) {
 		if err := json.Unmarshal(r.Data, &m); err != nil {
 			return nil, err
 		}
-		p.status.Notice = flatten(m.Notice)
+		p.status.Notice = core.Plain(flatten(m.Notice), maxNotice)
 		return []core.Event{p.status}, nil
 	}
 	return nil, nil
@@ -460,6 +460,13 @@ func Fill(f hl.Fill, user string) core.Fill {
 	return out
 }
 
+// What Wagyu's pages say goes into alarms, the status and the journal, which an AI agent
+// reads. It is cleaned and cut here, where it comes in.
+const (
+	maxPart   = 60
+	maxNotice = 300
+)
+
 // parseStatus names the parts of Wagyu that matter to us and do not work.
 func parseStatus(data []byte) (string, error) {
 	var m struct {
@@ -471,7 +478,7 @@ func parseStatus(data []byte) (string, error) {
 	var bad []string
 	for _, c := range m.Components {
 		if (c.ID == "bridge" || c.ID == "swaps") && c.Status != "operational" {
-			bad = append(bad, c.Name+": "+strings.ReplaceAll(c.Status, "_", " "))
+			bad = append(bad, core.Plain(c.Name, maxPart)+": "+core.Plain(strings.ReplaceAll(c.Status, "_", " "), maxPart))
 		}
 	}
 	return strings.Join(bad, ", "), nil

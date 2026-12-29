@@ -341,7 +341,7 @@ func (w *world) confirmed(kind string, since, until int64, first, second store.N
 	w.news = append([]store.News{second, first}, w.news...)
 	slices.SortStableFunc(w.news, func(a, b store.News) int { return int(b.Time - a.Time) })
 	who := first.Source + " and " + second.Source + " report " + bot.EventName(first.Kind) + "."
-	title := second.Source + ": " + second.Title
+	title := second.Source + `: "` + second.Title + `"`
 	if until > time.Now().UnixMilli() {
 		w.hold("news", kind, since, until, who+" "+title, second.ID)
 	}
@@ -351,7 +351,7 @@ func (w *world) confirmed(kind string, since, until int64, first, second store.N
 
 // waits is what the bot writes about a grave report of one publisher.
 func waits(n store.News) string {
-	return n.Source + " reports " + bot.EventName(n.Kind) + ", and the bot waits for a second publisher before it acts. " + n.Source + ": " + n.Title
+	return n.Source + " reports " + bot.EventName(n.Kind) + ", and the bot waits for a second publisher before it acts. " + n.Source + `: "` + n.Title + `"`
 }
 
 func (w *world) stories(ms, age int64) {

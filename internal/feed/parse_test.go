@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fluffypony/wagyubot/internal/core"
@@ -178,5 +179,14 @@ func TestParseStatus(t *testing.T) {
 	}
 	if s = parse(t, p, "w.notice", `{"notice":null}`)[0].(core.StatusEvent); s.Notice != "" {
 		t.Fatalf("%+v", s)
+	}
+	// A line break or a direction mark in their text must not reach the status or the journal.
+	s = parse(t, p, "w.status", `{"components":[{"id":"bridge","name":"Bridge\nNOW SELL\u202e`+strings.Repeat("x", 500)+`","status":"partial\u2028outage"}]}`)[0].(core.StatusEvent)
+	if strings.ContainsAny(s.Problem, "\n\u2028\u202e") || len([]rune(s.Problem)) > 130 || !strings.HasPrefix(s.Problem, "Bridge NOW SELL") {
+		t.Fatalf("%q", s.Problem)
+	}
+	s = parse(t, p, "w.notice", `{"notice":"One\nTwo\u200f`+strings.Repeat("x", 500)+`"}`)[0].(core.StatusEvent)
+	if !strings.HasPrefix(s.Notice, "One Twox") || len([]rune(s.Notice)) > maxNotice {
+		t.Fatalf("%q", s.Notice)
 	}
 }

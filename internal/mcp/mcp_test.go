@@ -305,7 +305,7 @@ func TestNews(t *testing.T) {
 		"Event reported by Binance, Decrypt: Confirmed on ", ". Bought no HXMR for up to 60 minutes.\n  Published ", "Event reported by monero.town: A rumour: it changes nothing.",
 		"Published 6 Feb 2024 09:30, first seen "+time.Now().Format("2 Jan 2006"))
 	secret(t, "news", list)
-	secret(t, "status", r.ok("status", nil, "Decrypt: Binance removes Monero [news o2]"))
+	secret(t, "status", r.ok("status", nil, `Decrypt: "Binance removes Monero" [news o2]`))
 	secret(t, "wait", r.ok("wait", map[string]any{"seconds": 5}, "This happened", "Binance removes Monero"))
 	secret(t, "history", r.ok("history", nil, "Journal", "Binance and Decrypt report a delisting of Monero.", "Binance removes Monero"))
 

@@ -45,14 +45,18 @@ func (b *Bot) Silent(ctx context.Context, source string, since time.Time) error 
 	})
 }
 
-// subject names an item in the bot's own lines. AI agents read these, and anybody can
-// write a rumour, so its text stays in the list of news.
+// subject names an item in the bot's own lines. AI agents read these, so a headline stands
+// in quotation marks, which it cannot leave: what is in them is somebody else's words. And
+// anybody can write a rumour, so its text stays in the list of news.
 func subject(n store.News) string {
 	if n.Tier >= Rumour {
 		return "A rumour (" + n.Source + ")"
 	}
-	return n.Source + ": " + n.Title
+	return n.Source + `: "` + quoted.Replace(n.Title) + `"`
 }
+
+// quoted keeps a headline from ending its own quotation.
+var quoted = strings.NewReplacer(`"`, "'", "“", "'", "”", "'")
 
 // Since says what Monero did after a news item, or "" when the bot did not see that.
 func Since(n store.News, now int64) string {
