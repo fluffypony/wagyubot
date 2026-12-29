@@ -88,6 +88,17 @@ func New(coins ...Coin) *Server {
 	return s
 }
 
+// Add puts coins in the catalogue, but none that it has already.
+func (s *Server) Add(coins ...Coin) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range coins {
+		if s.find(c.ChainID, c.Address) == nil {
+			s.coins = append(s.coins, c)
+		}
+	}
+}
+
 // Client returns a client that asks this server.
 func (s *Server) Client() *wagyu.Client { return wagyu.At(s.URL, s.srv.Client()) }
 

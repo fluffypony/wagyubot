@@ -54,7 +54,8 @@ func (a ApproveAgent) Sign(k *Key) (Signature, error) {
 	return k.sign(digest), nil
 }
 
-// SignPersonal signs a text as a wallet does with personal_sign. Only tests need it.
+// SignPersonal signs a text as a wallet does with personal_sign. Only the tests and the
+// demo need it.
 func (k *Key) SignPersonal(text string) string {
 	sig := ecdsa.SignCompact(k.priv, personalDigest(text), false)
 	return "0x" + hex.EncodeToString(append(sig[1:], sig[0]))

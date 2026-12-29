@@ -36,6 +36,11 @@ var scenes = []struct{ name, what string }{
 	{"deadkey", "live, and Hyperliquid no longer accepts the key"},
 	{"upgrade", "a new version is out"},
 	{"locked", "a browser that was not let in"},
+	{"drain", "on paper, with an account that a wallet has shown, before the first swap"},
+	{"swap", "live, with a swap that waits for the coins, and two earlier ones"},
+	{"swapping", "on paper, a swap under way"},
+	{"swapneeds", "on paper, a swap that asks for a refund address"},
+	{"swapdone", "live, a swap that is done"},
 }
 
 func known(name string) bool {
@@ -86,6 +91,7 @@ type world struct {
 	traded  time.Time
 	key     string // the name of the key for the account, or ""
 	signer  string // the account that a signature is waited for from
+	swaps   *swaps // the drain, once the demo has opened it
 }
 
 const xmrPrice = 356.0
@@ -153,7 +159,7 @@ func newWorld(scene string, now time.Time, every time.Duration) *world {
 	case "fresh", "starting", "locked":
 		age = 4 * minute
 		w.harness, w.agent, w.calls, w.seen, w.worth = "", "", 0, 0, 0
-	case "live", "keyends", "deadkey":
+	case "live", "keyends", "deadkey", "swap", "swapdone":
 		age = 9 * hour
 		w.mode, w.controls = bot.Live, engine.Controls{Budget: 2000, Risk: "steady", News: "balanced"}
 		w.full = ms + 15*hour
@@ -446,6 +452,11 @@ func (w *world) state(now time.Time) *bot.State {
 	if w.scene == "fresh" {
 		s.Agent.Can = []bot.Harness{}
 	}
+	if w.swaps != nil {
+		if s.Drain = w.swaps.Summary(); s.Drain != nil && s.Drain.Needs {
+			s.Needs = append(s.Needs, bot.Need{Kind: "swap", Text: "A swap at Wagyu needs you. Open it on this dashboard."})
+		}
+	}
 	s.Phase, s.Headline = w.describe(s)
 	return s
 }
@@ -690,7 +701,7 @@ func (w *world) check(addr string) (*bot.Check, error) {
 		c.Blocks = []string{"The account has 3 open orders. Cancel them, or use an account that is only for the bot.",
 			"The account has an open BTC position. Close it, or use an account that is only for the bot."}
 	case strings.HasSuffix(addr, "0000"):
-		c.USDC, c.Notes = 0, []string{}
+		c.USDC, c.Notes, c.Short = 0, []string{}, true
 		c.Blocks = []string{"Hyperliquid has never seen this address. Deposit USDC to it first."}
 	}
 	if addr == account {

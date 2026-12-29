@@ -7,6 +7,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -22,6 +23,7 @@ import (
 	"time"
 
 	"github.com/fluffypony/wagyubot/internal/bot"
+	"github.com/fluffypony/wagyubot/internal/drain"
 	"github.com/fluffypony/wagyubot/internal/engine"
 )
 
@@ -37,7 +39,11 @@ func main() {
 	if !known(*def) {
 		log.Fatalf("there is no scene %q", *def)
 	}
-	d := &demo{def: *def, every: *every, scenes: map[string]*world{}}
+	dir, err := os.MkdirTemp("", "wagyubot-demo-")
+	if err != nil {
+		log.Fatal(err)
+	}
+	d := &demo{def: *def, every: *every, dir: dir, scenes: map[string]*world{}}
 	log.Printf("scenes: http://%s/scenes", *addr)
 	log.Fatal(http.ListenAndServe(*addr, d.handler(*site)))
 }
@@ -47,9 +53,11 @@ func main() {
 type demo struct {
 	def   string
 	every time.Duration
+	dir   string // for the databases of the drain
 
 	mu     sync.Mutex
 	scenes map[string]*world
+	opened int
 }
 
 const sceneCookie = "scene"
@@ -69,6 +77,14 @@ func (d *demo) with(r *http.Request, f func(w *world)) {
 	w := d.scenes[name]
 	if w == nil {
 		w = newWorld(name, time.Now(), d.every)
+		d.opened++
+		var err error
+		if w.swaps, err = openSwaps(w, filepath.Join(d.dir, fmt.Sprintf("%s-%d.db", name, d.opened))); err == nil {
+			err = w.swaps.seed(name)
+		}
+		if err != nil {
+			log.Fatalf("the drain of the scene %q: %v", name, err)
+		}
 		d.scenes[name] = w
 	}
 	w.tick(time.Now())
@@ -101,6 +117,8 @@ type request struct {
 	ChainID   uint64 `json:"chainId"`
 	Key       string `json:"key"`
 	Signature string `json:"signature"`
+	Chain     int64  `json:"chain"`
+	Amount    string `json:"amount"`
 }
 
 func (d *demo) handler(site string) http.Handler {
@@ -135,6 +153,7 @@ func (d *demo) handler(site string) http.Handler {
 	get("/api/news", func(w *world, r *http.Request) any {
 		return w.newsSince(number(r, "hours", 48), number(r, "weight", 0), number(r, "n", 100))
 	})
+	get("/api/drain", func(w *world, _ *http.Request) any { return w.swaps.View() })
 	get("/api/prices", func(w *world, r *http.Request) any { return w.prices(number(r, "hours", 48)) })
 	get("/api/history", func(w *world, r *http.Request) any { return w.points(r.URL.Query().Get("range")) })
 
@@ -180,12 +199,29 @@ func (d *demo) handler(site string) http.Handler {
 	post("/api/clear", func(w *world, _ request) (any, error) { w.clear(); return nil, nil })
 	post("/api/release", func(w *world, q request) (any, error) { return nil, w.release(q.ID) })
 	post("/api/agent", func(w *world, q request) (any, error) { return nil, w.setHarness(q.Harness) })
-	post("/api/live/check", func(w *world, q request) (any, error) { return w.check(q.Address) })
+	post("/api/live/check", func(w *world, q request) (any, error) {
+		w.swaps.Choose(q.Address) // as in the bot, a proof of another account ends here
+		return w.check(q.Address)
+	})
 	post("/api/live/approval", func(w *world, q request) (any, error) { return w.approval(q.Address, q.ChainID) })
 	post("/api/live/approve", func(w *world, q request) (any, error) { return nil, w.approve(q.Signature) })
 	post("/api/live/key", func(w *world, q request) (any, error) { return nil, w.useKey(q.Address, q.Key) })
 	post("/api/live/start", func(w *world, q request) (any, error) { return nil, w.goLive(q.Budget) })
 	post("/api/live/paper", func(w *world, q request) (any, error) { return nil, w.goPaper(q.Confirm) })
+
+	asked := func(q request) drain.Request {
+		return drain.Request{Chain: q.Chain, Address: q.Address, Amount: q.Amount}
+	}
+	post("/api/drain/challenge", func(w *world, _ request) (any, error) { return w.swaps.challenge() })
+	post("/api/drain/prove", func(w *world, q request) (any, error) { return w.swaps.prove(q.Signature) })
+	post("/api/drain/coin", func(w *world, q request) (any, error) {
+		return w.swaps.Coin(context.Background(), q.Chain, q.Address)
+	})
+	post("/api/drain/quote", func(w *world, q request) (any, error) { return w.swaps.Quote(context.Background(), asked(q)) })
+	post("/api/drain/order", func(w *world, q request) (any, error) { return w.swaps.Order(context.Background(), asked(q)) })
+	post("/api/drain/refund", func(w *world, q request) (any, error) {
+		return w.swaps.Refund(context.Background(), q.ID, q.Address)
+	})
 
 	mux.HandleFunc("GET /scenes", func(rw http.ResponseWriter, _ *http.Request) {
 		rw.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -199,6 +235,9 @@ func (d *demo) handler(site string) http.Handler {
 	mux.HandleFunc("GET /", func(rw http.ResponseWriter, r *http.Request) {
 		if s := r.URL.Query().Get("scene"); known(s) {
 			d.mu.Lock()
+			if w := d.scenes[s]; w != nil {
+				w.swaps.close()
+			}
 			delete(d.scenes, s)
 			d.mu.Unlock()
 			http.SetCookie(rw, &http.Cookie{Name: sceneCookie, Value: s, Path: "/", SameSite: http.SameSiteStrictMode})

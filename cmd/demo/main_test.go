@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/fluffypony/wagyubot/internal/bot"
+	"github.com/fluffypony/wagyubot/internal/drain"
 	"github.com/fluffypony/wagyubot/internal/engine"
 )
 
@@ -50,9 +51,14 @@ func TestDashboardRulesMatchTheEngine(t *testing.T) {
 
 // Every scene must answer all that the page asks for, with the real types.
 func TestScenes(t *testing.T) {
-	d := &demo{def: "good", every: time.Hour, scenes: map[string]*world{}}
+	d := &demo{def: "good", every: time.Hour, dir: t.TempDir(), scenes: map[string]*world{}}
 	s := httptest.NewServer(d.handler(site))
 	defer s.Close()
+	defer func() {
+		for _, w := range d.scenes {
+			w.swaps.close()
+		}
+	}()
 	for _, scene := range scenes {
 		t.Run(scene.name, func(t *testing.T) {
 			jar, _ := cookiejar.New(nil)
@@ -92,6 +98,81 @@ func TestScenes(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Every scene of the drain must come up with its orders, and the drain must take a person
+// from a coin to an address without a wallet.
+func TestDrainScenes(t *testing.T) {
+	d := &demo{def: "good", every: time.Hour, dir: t.TempDir(), scenes: map[string]*world{}}
+	s := httptest.NewServer(d.handler(site))
+	defer s.Close()
+	defer func() {
+		for _, w := range d.scenes {
+			w.swaps.close()
+		}
+	}()
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar, Timeout: 5 * time.Second}
+	open := func(scene string) {
+		r, err := c.Get(s.URL + "/?scene=" + scene)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+	}
+	call := func(path, body string, into any) {
+		var r *http.Response
+		var err error
+		if body == "" {
+			r, err = c.Get(s.URL + path)
+		} else {
+			r, err = c.Post(s.URL+path, "application/json", strings.NewReader(body))
+		}
+		if err != nil {
+			t.Fatal(path, err)
+		}
+		defer r.Body.Close()
+		dec := json.NewDecoder(r.Body)
+		if r.StatusCode != 200 {
+			var no map[string]string
+			_ = dec.Decode(&no)
+			t.Fatal(path, r.StatusCode, no["error"])
+		}
+		if err := dec.Decode(into); err != nil {
+			t.Fatal(path, err)
+		}
+	}
+
+	for scene, want := range map[string][]string{"drain": {}, "swap": {"awaiting_deposit", "refunded", "completed"},
+		"swapping": {"processing"}, "swapneeds": {"action_required"}, "swapdone": {"completed"}} {
+		open(scene)
+		var v drain.View
+		call("/api/drain", "", &v)
+		var states []string
+		for _, o := range v.Orders {
+			states = append(states, o.State)
+		}
+		if !slices.Equal(states, want) && len(states)+len(want) > 0 {
+			t.Errorf("%s: %v, want %v", scene, states, want)
+		}
+		if v.Account == "" {
+			t.Errorf("%s: no account", scene)
+		}
+	}
+
+	open("good") // no account has been shown here
+	var text map[string]string
+	call("/api/drain/challenge", `{"address":"0x0000000000000000000000000000000000000001"}`, &text)
+	var v drain.View
+	call("/api/drain/prove", `{"signature":"0x`+strings.Repeat("ab", 65)+`"}`, &v)
+	for _, coin := range v.Coins {
+		var e drain.Estimate
+		call("/api/drain/quote", fmt.Sprintf(`{"chain":%d,"address":%q,"amount":"2000000"}`, coin.Chain, coin.Address), &e)
+	}
+	call("/api/drain/order", `{"chain":1,"address":"0x6982508145454Ce325dDbE47a25d4ec3d2311933","amount":"8000000"}`, &v)
+	if len(v.Orders) != 1 || v.Orders[0].Deposit == nil || v.Orders[0].Deposit.Address == "" {
+		t.Fatalf("%+v", v.Orders)
 	}
 }
 
