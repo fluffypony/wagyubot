@@ -292,7 +292,7 @@ func (r *record) bridgeNews(live string) (key, line string, urgent bool) {
 	if r.Dir == wagyu.Withdraw {
 		const needs = "The Monero that you are taking out needs you. Open it on the dashboard."
 		switch {
-		case r.State == unsent && r.Signed != nil:
+		case r.State == unsent:
 			return unsent, "The HXMR did not leave your account. See the dashboard.", false
 		case r.Left == 0:
 			return "", "", false

@@ -538,6 +538,11 @@ func TestHyperliquidRefuses(t *testing.T) {
 	if len(r.moved) != 0 {
 		t.Fatal(r.moved)
 	}
+	// Who has closed the page after the signature learns it from the journal.
+	r.after(followEvery)
+	if n := r.noted(); len(n) != 1 || !strings.Contains(n[0], "did not leave your account") {
+		t.Fatalf("%q", n)
+	}
 }
 
 // The answer to the transfer is lost, whether it went through or not. The ledger says
