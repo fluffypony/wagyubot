@@ -1557,24 +1557,25 @@ func TestRealAgainstPaper(t *testing.T) {
 	r := run(t, x, dir)
 	r.live(600)
 	x.SetStill(true)
-	// A stranger takes our best buy order each time that it has rested for a second, as its
-	// copy then has too. The copy sees the same trade.
+	// A stranger takes our best order each time that it has rested for a second, as its copy
+	// then has too: a bid, or an offer when we hold all that we may and bid for nothing. The
+	// copy sees the same trade.
 	var got paper.Tally
 	var best string
 	var since time.Time
 	r.until("fills, for real and on paper", func(*State) bool {
-		px, id := 0.0, ""
+		side, px, id := core.Sell, 0.0, ""
 		x.See(wallet, func(a *fakehl.Account) {
 			for _, o := range a.Orders {
-				if o.Coin == core.HXMR && o.Side == core.Buy && o.Px > px {
-					px, id = o.Px, fmt.Sprint(o.Cloid, o.Px)
+				if o.Coin == core.HXMR && (px == 0 || side == core.Sell && o.Side == core.Buy || side == o.Side && side.F()*(o.Px-px) > 0) {
+					side, px, id = o.Side, o.Px, fmt.Sprint(o.Cloid, o.Px)
 				}
 			}
 		})
 		if id != best {
 			best, since = id, time.Now()
 		} else if id != "" && time.Since(since) > time.Second {
-			x.Hit(wallet, core.Buy)
+			x.Hit(wallet, side)
 		}
 		r.must(r.b.do(ctx, func() error { got = r.b.shadow.Tally; return nil }))
 		return got.Real > 0 && got.Sim > 0
