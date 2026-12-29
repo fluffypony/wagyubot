@@ -227,7 +227,7 @@ func TestNewsHaveEightHours(t *testing.T) {
 	if k := d.kinds(); k != "" {
 		t.Fatal("the time of the news is used up:", k)
 	}
-	if !slices.ContainsFunc(d.told(), func(a string) bool { return strings.HasPrefix(a, "News have held") }) {
+	if !slices.ContainsFunc(d.told(), func(a string) bool { return strings.HasPrefix(a, "News has held") }) {
 		t.Fatal("the user must hear of it")
 	}
 }

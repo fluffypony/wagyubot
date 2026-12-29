@@ -247,7 +247,7 @@ func (b *Bot) confirmed(now int64, n *store.News, event *store.Event, h heard, k
 			event.Status = "Confirmed. At your setting it changes nothing."
 		}
 	case b.mem.NewsTime.used(now) >= maxHeld:
-		event.Status = fmt.Sprintf("Confirmed. News have held the bot back for %d of the last 24 hours, so it changes nothing more.", maxHeld/60)
+		event.Status = fmt.Sprintf("Confirmed. News has held the bot back for %d of the last 24 hours, so it changes nothing more.", maxHeld/60)
 	default:
 		why := fmt.Sprintf("%s and %s report it. %s", partner, n.Publisher, subject(*n))
 		b.hold(engine.News, kind, now+minutes*minute, why, n.ID)
@@ -273,17 +273,15 @@ func (b *Bot) holdsOf(id string) (out []engine.Hold, err error) {
 		if h.From != engine.News {
 			continue
 		}
-		if h.News == id {
-			out = append(out, h)
+		same := h.News == id
+		if !same && item.Event != "" {
+			r, err := b.store.Report(b.ctx, h.News)
+			if err != nil {
+				return nil, err
+			}
+			same = r.Event == item.Event
 		}
-		if h.News == id || item.Event == "" {
-			continue
-		}
-		r, err := b.store.Report(b.ctx, h.News)
-		if err != nil {
-			return nil, err
-		}
-		if r.Event == item.Event {
+		if same {
 			out = append(out, h)
 		}
 	}

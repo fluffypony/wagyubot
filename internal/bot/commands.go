@@ -335,7 +335,7 @@ func (b *Bot) spells(now int64) {
 		x.s.mark(now)
 		if x.s.used(now) >= maxHeld {
 			b.lift(x.who)
-			who := map[string]string{engine.Agent: "The agent has", engine.News: "News have"}[x.who]
+			who := map[string]string{engine.Agent: "The agent has", engine.News: "News has"}[x.who]
 			b.note(store.Urgent, "bot", "hold", fmt.Sprintf("%s held the bot back for %d of the last 24 hours. The bot trades normally again. Stop it yourself if you think that it should not.", who, maxHeld/60))
 		}
 	}
