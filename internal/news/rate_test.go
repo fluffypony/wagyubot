@@ -150,6 +150,11 @@ var titles = []struct {
 	{"Wrapped Monero volumes fall 60% on Hyperliquid", "", none},
 	{"Wagyu promises refunds after HXMR hack", "", none},
 	{"Wrapped Monero token XMR1 collapses 99% after $13 million hack", "", none},
+	// The decimals of a small move are no collapse.
+	{"Wrapped Monero drops 2.45% in a quiet session", "", none},
+	{"Wrapped Monero falls 0.52% over 24 hours", "", none},
+	{"Monero-backed token falls 1.75% as markets cool", "", none},
+	{"Wrapped Monero drops 1,45% as trading thins", "", none},
 
 	// USDC.
 	{"USDC depegs after reserve bank fails", usdcDepeg, critical},

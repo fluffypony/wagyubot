@@ -42,8 +42,9 @@ var words = strings.NewReplacer(
 	"{hl}", `\b(?:hyperliquid|hypercore)(?:'s)?:?(?: (?:l1|layer[- ]1|network|chain|blockchain|mainnet|bridge|api|exchange|platform|dex|validators?))*`,
 	// HXMR by the names that headlines give it.
 	"{hxmr}", `(?:\bhxmr\b|\bwrapped[- ]monero\b|\bmonero[- ](?:linked|backed) token\b)`,
-	// It lost much of its value. Less than 40% can be Monero's own price.
-	"{collapse}", `(?:[4-9]\d|100)(?:\.\d+)?%`,
+	// It lost much of its value. Less than 40% can be Monero's own price. What comes before
+	// the number keeps the decimals of 2.45% from reading as 45%.
+	"{collapse}", `(?:^|[^\d.,])(?:[4-9]\d|100)(?:\.\d+)?%`,
 	// Wagyu's own parts. The word alone also means beef.
 	"{wagyu}", `\bwagyu(?:\.xyz)?(?:'s)?(?: (?:bridge|protocol|exchange|swap|platform))?`,
 )
