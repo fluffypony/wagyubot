@@ -7,6 +7,7 @@ import (
 
 	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/hl"
+	"github.com/fluffypony/wagyubot/internal/market"
 	"github.com/fluffypony/wagyubot/internal/paper"
 	"github.com/fluffypony/wagyubot/internal/strategy"
 )
@@ -418,6 +419,70 @@ func TestLadderLeavesADistanceThatLosesLately(t *testing.T) {
 	}
 	if !l.Rest {
 		t.Fatalf("starts again on 1 bps a day after a month of losses: %+v", l.Rungs)
+	}
+}
+
+// While one book has only one side there is no fair price and no quote. A hedge or a
+// sale still trades where its side of the book is there.
+func TestOneSidedBook(t *testing.T) {
+	for _, c := range []struct {
+		name           string
+		noBids, noAsks string
+		bal            core.Balance
+		exit           strategy.Exit
+		hxmr, perp     float64 // what is left
+	}{
+		{"HXMR has no bids: the hedge goes", core.HXMR, "", core.Balance{USDC: 1000, HXMR: 1}, strategy.Stay, 1, -1},
+		{"HXMR has no asks: the hedge goes", "", core.HXMR, core.Balance{USDC: 1000, HXMR: 1}, strategy.Stay, 1, -1},
+		{"perp has no asks: the hedge sells to its bids", "", core.XMR, core.Balance{USDC: 1000, HXMR: 1}, strategy.Stay, 1, -1},
+		{"perp has no bids: nobody to hedge with", core.XMR, "", core.Balance{USDC: 1000, HXMR: 1}, strategy.Stay, 1, 0},
+		{"HXMR has no asks: the sale goes to its bids", "", core.HXMR, core.Balance{USDC: 1000, HXMR: 1, Perp: -1}, strategy.Flee, 0, 0},
+		{"perp has no bids: the sale goes and the short closes", core.XMR, "", core.Balance{USDC: 1000, HXMR: 1, Perp: -1}, strategy.Flee, 0, 0},
+		{"HXMR has no bids: nobody to sell to", core.HXMR, "", core.Balance{USDC: 1000, HXMR: 1, Perp: -1}, strategy.Flee, 1, -1},
+	} {
+		tr := account("main", 1, Steady)
+		tr.Bound = true
+		w := newWorld(6, tr)
+		w.run(1200, nil)
+		coins := []string{core.HXMR, core.XMR}
+		if c.noBids+c.noAsks == core.XMR {
+			coins = []string{core.XMR, core.HXMR}
+		}
+		second := func() { // the broken book comes first, so no decision ever sees two sides
+			w.now += 1000
+			for _, coin := range coins {
+				b := w.book(w.perp, 3)
+				if coin == c.noBids {
+					b.Bids = nil
+				}
+				if coin == c.noAsks {
+					b.Asks = nil
+				}
+				w.e.Apply(w.now, []core.Event{core.BookEvent{Coin: coin, Book: b}})
+			}
+			w.e.Apply(w.now+300, []core.Event{core.TickEvent{}})
+		}
+		second()
+		if w.e.Market.Problem() != market.OneSided {
+			t.Fatalf("%s: %q", c.name, w.e.Market.Problem())
+		}
+		bal := c.bal
+		bal.PerpEntry = w.perp
+		tr.Venue.(*paper.Account).Bal = bal
+		if c.exit != strategy.Stay {
+			w.e.Holds = []Hold{{From: You, Limits: strategy.Limits{Exit: c.exit}}}
+		}
+		for range 60 {
+			second()
+			for _, o := range tr.Venue.Open() {
+				if o.Tif == core.PostOnly && o.Slot != "x" {
+					t.Fatalf("%s: a quote rests: %+v", c.name, o)
+				}
+			}
+		}
+		if b := tr.Venue.Balance(); math.Abs(b.HXMR-c.hxmr) > 1e-9 || math.Abs(b.Perp-c.perp) > 1e-9 {
+			t.Errorf("%s: %.5f HXMR and %.3f XMR in the perp are left, want %v and %v", c.name, b.HXMR, b.Perp, c.hxmr, c.perp)
+		}
 	}
 }
 

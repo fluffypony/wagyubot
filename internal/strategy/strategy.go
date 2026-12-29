@@ -191,9 +191,13 @@ func Hedge(m *market.Market, bal core.Balance, g Grids, p Params, lim Limits) *c
 	if x < 0 {
 		o.Side = core.Buy
 	}
+	other := m.Perp.Side(-o.Side)
+	if len(other) == 0 {
+		return nil // nobody to trade with now
+	}
 	// Reduce-only keeps a duplicate hedge from opening a position the other way.
 	o.ReduceOnly = bal.Perp*o.Side.F() < 0 && o.Sz <= math.Abs(bal.Perp)
-	o.Px = g.Perp.RoundPx(m.Perp.Side(-o.Side)[0].Px*(1+o.Side.F()*0.003), o.Side == core.Sell)
+	o.Px = g.Perp.RoundPx(other[0].Px*(1+o.Side.F()*0.003), o.Side == core.Sell)
 	return o
 }
 

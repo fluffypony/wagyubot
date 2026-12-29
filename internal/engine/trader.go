@@ -193,7 +193,10 @@ func (t *Trader) Decide(now int64, m *market.Market, lim strategy.Limits) {
 	bal := t.Venue.Balance()
 	var out []change
 
-	if m.Problem() != "" { // blind: take every quote down and touch nothing else
+	switch p := m.Problem(); {
+	case p == market.OneSided:
+		lim.Pause = true // no fair price, so no quotes; hedges and sales go on
+	case p != "": // blind: take every quote down and touch nothing else
 		for _, o := range open {
 			if !o.Busy && o.Tif == core.PostOnly {
 				out = append(out, change{core.Action{Cancel: o.Cloid}, rankCancel})

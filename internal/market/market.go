@@ -128,6 +128,10 @@ func (m *Market) Worth() float64 { return m.Price() * (1 + m.Fast/1e4) }
 // Our orders stand on both sides of it.
 func (m *Market) Fair() float64 { return m.Price() * (1 + m.Slow/1e4) }
 
+// OneSided is the Problem of a book that has only one side. There is no fair price
+// then, but a hedge or a sale can still trade with the side that is there.
+const OneSided = "an order book has only one side"
+
 // Problem says why the data cannot be used, or "".
 func (m *Market) Problem() string {
 	switch {
@@ -136,7 +140,7 @@ func (m *Market) Problem() string {
 	case !m.fresh():
 		return "market data is stale"
 	case !m.Spot.Ok() || !m.Perp.Ok():
-		return "an order book has only one side"
+		return OneSided
 	case m.fastAt == 0 || !m.seeded || m.premN < 10:
 		return "learning how the premium moves"
 	}
