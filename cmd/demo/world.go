@@ -244,7 +244,7 @@ func newWorld(scene string, now time.Time, every time.Duration) *world {
 	case "deadkey":
 		w.needs = append(w.needs, bot.Need{Kind: "account", Text: "Hyperliquid does not accept the bot's key any more. Approve it again on the dashboard."})
 	case "upgrade":
-		w.needs = append(w.needs, bot.Need{Kind: "upgrade", Text: "Version 0.10.0 is out. Run: wagyubot upgrade"})
+		w.needs = append(w.needs, bot.Need{Kind: "upgrade", Text: "Version 0.12.0 is out. Run: wagyubot upgrade"})
 	case "sleeps":
 		w.needs = append(w.needs, bot.Need{Kind: "sleep", Text: "The bot can neither keep this computer awake nor hear when it goes to sleep, so its orders would stay at Hyperliquid then. Set the computer never to sleep while the bot trades with real money."})
 	case "badday":
