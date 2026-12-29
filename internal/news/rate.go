@@ -21,6 +21,8 @@ var (
 	record = re(`\b((?:first|1st|second|2nd|third|3rd|biggest|largest|worst|longest|latest|costliest)\b[^,;:.]{0,40}?\b(?:hack|exploit|heist|theft|breach|attack|outage|downtime|halt))(?: so far)? (?:of|in|since) 20\d\d\b`)
 	// "Loses $270 million in potential exploit": the loss is certain, and only its name is not.
 	perhaps = re(`\b(in|by|after|following|amid) (an? )?(?:potential|possible) `)
+	// "Exploit bounty" and "hack insurance" name no hack.
+	against = re(`\b(?:hack(?:ing)?|exploit|theft|breach|attack) (bount(?:y|ies)|insurance|protection|prevention|drills?)\b`)
 	tidy    = strings.NewReplacer("’", "'", "‘", "'", " 、", ", ", "、", ", ", "U.S.", "US", "U.K.", "UK", "E.U.", "EU")
 	tag     = regexp.MustCompile(`[$#](\pL)`) // "$XMR" and "#Monero"
 	ticker  = regexp.MustCompile(`(?i) ?\((?:xmr|hxmr|usdc|hype)\)`)
@@ -94,7 +96,7 @@ func sentences(s string) (out []string) {
 
 // solid returns what a sentence states as fact, or "" when it states nothing.
 func solid(s string) string {
-	s = perhaps.ReplaceAllString(record.ReplaceAllString(s, "$1"), "$1 $2")
+	s = against.ReplaceAllString(perhaps.ReplaceAllString(record.ReplaceAllString(s, "$1"), "$1 $2"), "$1")
 	if matches(noise, s) || disowned.MatchString(s) {
 		return ""
 	}

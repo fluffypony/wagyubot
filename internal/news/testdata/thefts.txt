@@ -96,6 +96,10 @@
 + PLACE pauses withdrawals after a leaked API key leads to $10.4 million theft
 + PLACE halts withdrawals after $15.5 million drained via stolen API key
 + PLACE Halts All Withdrawals Over Security Incident
++ Blockchain intelligence firms link North Korea to $6.3B hack on PLACE
++ Record hack on PLACE raises questions over security, shakes investor confidence
++ Hack at PLACE sends crypto developers scrambling to lock down API keys
++ Polkadot Confirms Exploit on PLACE's Ethereum Gateway Contract
 
 # The second group names Hyperliquid or Wagyu beside a thief or a theft, from 2025 and 2026.
 # None of them says that either was robbed. The last three were about other exchanges.

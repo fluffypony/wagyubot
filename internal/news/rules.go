@@ -44,7 +44,7 @@ var words = strings.NewReplacer(
 	// A theft as headlines tell it. {place} is the name of the place, and {it} the place itself
 	// or a part of it, and not one of its users or of the projects on it.
 	"{it}", `\b{place}(?:'s)?{part}`,
-	"{part}", `(?:[,:]?[- ](?:{type}|l1|layer[- ]1|usdc|arbitrum|deposit|smart|main|native|chain|contracts?|reserves?|treasury|hot wallets?|validators?))*`,
+	"{part}", `(?:[,:]?[- ](?:{type}|l1|layer[- ]1|usdc|arbitrum|ethereum|deposit|smart|main|native|chain|mainnet|gateway|contracts?|reserves?|treasury|hot wallets?|validators?))*`,
 	"{type}", `(?:cryptocurrency|crypto|defi|dex|perps?|perpetuals?|derivatives|trading|on-?chain|decentrali[sz]ed|centrali[sz]ed|monero|xmr|cross-chain|swap|exchange|platform|protocol|service|network|blockchain|bridge)`,
 	// The one that does or suffers something. What happens to a trader "on Hyperliquid" does
 	// not happen to Hyperliquid. Its description may follow: "Wagyu, a Monero swap service,".
@@ -52,7 +52,7 @@ var words = strings.NewReplacer(
 	// With the words that introduce it: "the UK crypto exchange PLACE".
 	"{the it}", `(?:the )?(?:(?:[\w.-]+ )?(?:(?:{type}|layer[- ]1|leading|popular|firm|company|startup|project|giant|provider|issuer) )+)?["']?{it}["']?`,
 	// The place at the end of "from" or "at", with nothing after it that is another's.
-	"{of it}", `{the it}(?: (?:bridge|contracts?|reserves?|treasury|hot wallets?)\b|$|[,.;:!)]| [(\[]| (?:in|on|as|after|by|via|through|amid|during|overnight|within|over|using|and|today|this|following|while|before|with|worth|is|was|has|[-–—])(?: |$)| (?:for|of) \$)`,
+	"{of it}", `{the it}(?: (?:bridge|contracts?|reserves?|treasury|hot wallets?)\b|$|[,.;:!)]| [(\[]| (?:in|on|as|after|by|via|through|amid|during|overnight|within|over|using|and|today|this|following|while|before|with|worth|is|was|has|that|which|could|likely|linked|blamed|confirmed|(?:send|lead|cause|raise|leave|cost|wipe|shake|trigger|prompt|force|spark|drain|expose|rattle|put|top|reache)s|(?:send|lead|caus|cost|drain|forc|rais|leav|prompt|trigger|spark)ing|sees|led|caused|sent|left|results?|resulted|[-–—|])(?: |$)| (?:for|of) \$)`,
 	// The end of what is told of a theft, where "from Drift" or "at Drift" would name another.
 	"{end}", `(?:$|[,.;:!)]| (?:in|via|through|across|as|by|during|overnight|today|and|while|linked|triggers?|sparks?|prompts?|forces?|on (?:mon|tues|wednes|thurs|fri|satur|sun)day)\b)`,
 	"{others}", `(?:users?|wallets?|traders?|whales?|accounts?|customers?)\b`,
@@ -172,15 +172,17 @@ const (
 		`|{victim}{has}(?: [a-z]+ly)? (?:halts?|halted|pauses?|paused|suspends?|suspended|stops?|stopped|freezes?|froze|frozen|disables?|disabled|shuts? down|offline|goes (?:offline|down)|went (?:offline|down))(?: [\w-]+){0,4}? (?:after|as|amid|following|over|due to) (?:{how}(?:{thief}|{deed})(?: {robs} {loot})?|{loot}{has} {gone}|(?:an? )?(?:leaked|stolen|compromised) [\w' -]{3,40} (?:leads? to|led to|causes?|caused|drains?|drained) (?:{how}{deed}|{loot})){end}` +
 		`|{victim}(?: (?:native |governance )?(?:token|coin|price))? .{0,20}{collapse}.{0,20} (?:after|as|amid|following) {how}(?:{thief}|{deed}) {robs} {loot}{end}` +
 		// The place is the one from which it was taken.
-		`|\b(?:hack|exploit|heist|theft|breach|cyber-?attack) (?:at|of|from|against|hits?|rocks|strikes) {of it}|\battack (?:on|against) {of it}` +
+		`|\b(?:hack|exploit|heist|theft|breach|cyber-?attack) (?:at|of|from|against|hits?|rocks|strikes) {of it}|(?:^|[^s'\w\s] ?|[^s] |[^']s )attack (?:on|against) {of it}` +
 		`|\b(?:(?:hack|exploit|heist|theft|breach|cyber-?attack) (?:at|of|on|against)|attack (?:on|against)) {the it} {robs} {loot}{end}` +
+		// "Hack on Hyperliquid", and not "Hypervault hack on Hyperliquid" or "theft on Hyperliquid".
+		`|(?:^|[^\w\s] ?|\b(?:for|to|behind|after|following|by|with|from|over|amid|confirms?|reports?) )(?:(?:an?|the|over|nearly|about|{sum}|million|billion|record|biggest|largest|worst|massive|major|huge|new|latest|suspected|alleged|apparent|reported|crypto|bridge|north korean|dprk)[- ])*(?:hacks?|exploit|breach|heist) on {of it}` +
 		`|(?:{thief}|{deed})(?: [\w-]+){0,4}? {robs} {loot} from {of it}` +
 		`|{thief}(?: \w+){0,3}? (?:(?:drain|hack|exploit|rob|breach|loot|hit|attack)(?:e?s|b?ed)?|empt(?:y|ies|ied)) {of it}` +
 		`|(?:{thief}|{sum}).{0,30} (?:after|by) (?:breaching|hacking|exploiting|draining|compromising|attacking|gaining (?:control of|access to)) {of it}` +
 		`|{sum} lost (?:by|at|from) {the it} (?:in|to) {how}(?:{thief}|{deed})` +
 		`|{victim} (?:hackers?|attackers?|exploiters?) {robs} {loot}`
 	// It was none, or only talk of one, or one elsewhere, or data were taken.
-	notRobbed = `\b(?:baseless|unfounded|nonsense|untrue|overblown)\b|{deed} (?:allegations?|accusations?|concerns?|fears?|scares?|threats?|bount(?:y|ies)|insurance|protection|prevention|drills?)\b|\bhackers? claims?\b|\bdata (?:breach|leak|theft)\b` +
+	notRobbed = `\b(?:baseless|unfounded|nonsense|untrue|overblown)\b|{deed} (?:allegations?|accusations?|concerns?|fears?|scares?|threats?)\b|\bhackers? claims?\b|\bdata (?:breach|leak|theft)\b` +
 		`|\b(?:hack|exploit|heist|theft)(?:[- ](?:proof|free|resistant)\b| of traditional\b| claims?(?:$|[,:;]| (?:(?:spark|surface|circulate|spread|swirl|rattle|trigger|cause|send|rock|sink)s?|by|from|about|on)\b))` +
 		`|\bno {place} (?:hack|exploit|theft)\b|\b(?:hack|exploit|theft) d(?:id|oes)(?: not|n't) (?:affect|touch|reach|hit) (?:its bridge|the bridge|{place})` +
 		`|\b{place}(?:'s)? {others}`

@@ -327,6 +327,8 @@ func TestThefts(t *testing.T) {
 		[]string{"PLACE hack claims $200M", "PLACE bridge compromised: $90M stolen", "PLACE's bridge emptied in overnight attack", "PLACE's bridge is being drained",
 			"$200M vanishes from PLACE's bridge", "$200M in Monero missing from PLACE's reserves", "PLACE bridge funds were stolen",
 			"Hackers drain PLACE bridge, no XMR left", "North Korea-linked group steals $200M from PLACE", "Rogue validator steals $200M from PLACE",
+			"Hack on PLACE", "Massive hack on PLACE", "$10M exploit on PLACE", "Hack at PLACE sees $10M stolen", "Hack of PLACE confirmed", "Exploit hits PLACE, sending HYPE tumbling",
+			"Attack on PLACE raises questions", "PLACE's mainnet hacked", "PLACE exploited for $50M despite hack protection", "PLACE loses $50M in hack, offers exploit bounty",
 			"PLACE confirms $200M hack, says it did not affect other bridges", "PLACE hack reports confirmed: $200M stolen", "PLACE hack claims are true, team confirms $200M loss"})
 	none := slices.Concat(
 		join([]string{"Rival takes market share", "$500M in TVL drained", "Trader takes $2M profit", "Hacker withdraws stolen $20M", "Drift attacker moves $20M in stolen funds",
@@ -340,7 +342,9 @@ func TestThefts(t *testing.T) {
 			// Something on it, or somebody elsewhere.
 			"Trader on PLACE loses $21M in private key hack", "Lending vault on Hyperliquid drained of $3.6M", "Hyperliquid DeFi protocol hacked for $5M",
 			"PLACE token drops 45% after hackers drain $285M from Drift", "PLACE volumes surge after $285M hack", "PLACE open interest jumps as hackers drain $285M from Drift",
-			"PLACE investigates $5M exploit of Drift", "PLACE reports exploit bounty of $5M", "PLACE, the exchange that Drift's users flee to, gains $200M after hack"})
+			"PLACE investigates $5M exploit of Drift", "PLACE reports exploit bounty of $5M", "PLACE, the exchange that Drift's users flee to, gains $200M after hack",
+			"Hypervault hack on PLACE", "$3.6M Hypervault exploit on PLACE", "Hypervault exploit on PLACE sends TVL lower", "$21M theft on PLACE", "Private key hack on PLACE costs trader $21M",
+			"Hack on PLACE user nets $21M", "Hack on Drift sends traders to PLACE", "PLACE launches hack insurance fund", "Binance founder's attack on PLACE sparks debate"})
 	real, err := os.ReadFile("testdata/thefts.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -494,6 +498,18 @@ func TestEveryKindHasAName(t *testing.T) {
 	for _, k := range kinds {
 		if bot.EventName(k) == "" {
 			t.Errorf("internal/bot has no words for %q", k)
+		}
+	}
+}
+
+// A pattern is compiled at its first use, so a wrong one would only show then.
+func TestPatterns(t *testing.T) {
+	for _, r := range rules {
+		for _, p := range r.all {
+			p()
+		}
+		if r.not != nil {
+			r.not()
 		}
 	}
 }
