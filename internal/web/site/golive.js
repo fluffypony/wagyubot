@@ -133,7 +133,7 @@ export function golive(state, drain) {
       h("p", null, `Do you have coins that you do not want? Turn them into USDC on this account. The bot needs at least $${MIN_BUDGET} on it.`),
       h("button", {
         type: "button", class: "btn",
-        onclick: () => drain.open({ address: c.address, wallet: mine.wallet, back }),
+        onclick: () => drain.open({ address: c.address, back }),
       }, "Flush coins into this account"));
   }
 
@@ -145,7 +145,8 @@ export function golive(state, drain) {
         h("div", null, h("dt", null, "HXMR"), h("dd", null, c.hxmr ? `${c.hxmr} worth ${money(c.hxmrUsd)}` : "None"))),
       ...c.blocks.map((t) => h("p", { class: "error" }, icon("cross"), t)),
       ...c.notes.map((t) => h("p", { class: "note" }, icon("info"), t)),
-      ...(c.short ? [offer(c, again)] : []),
+      // Before the bot is live, only a wallet in this browser can show whose the account is.
+      ...(c.short && found().length ? [offer(c, again)] : []),
       blocked
         ? h("p", { class: "quiet" }, "Solve this first, then check the account again.")
         : h("div", { class: "buttons" }, h("button", { type: "button", class: "btn primary", onclick: () => (c.key ? settingsStep() : keyStep()) }, "Continue")),

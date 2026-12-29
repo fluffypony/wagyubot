@@ -485,7 +485,11 @@ dialog .buttons.start { justify-content: flex-start; margin: 12px 0; }
 .drain-icon { width: 44px; height: 44px; margin-top: 2px; flex: none; fill: none; stroke: var(--ink-2); stroke-width: 2.4; stroke-linecap: round; }
 #drain label, #monero label { display: block; margin: 14px 0 6px; font-weight: 550; }
 #drain h3, #monero h3 { margin: 20px 0 8px; outline: none; }
-.to { margin-top: 12px; }
+.to { margin-top: 12px; overflow-wrap: anywhere; }
+/* A long figure goes under its name instead of squeezing it. */
+#drain .rows > div, #monero .rows > div { flex-wrap: wrap; }
+#drain .rows dd, #monero .rows dd { margin-left: auto; }
+.drain-icon.small { display: inline-block; width: 24px; height: 24px; margin: 0 8px 0 0; vertical-align: -5px; }
 .btn.another { margin-left: -19px; }
 .flushing .facts, #monero .facts { margin-top: 16px; border-top: 1px solid var(--line); }
 .flush { flex: 1; }

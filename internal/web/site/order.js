@@ -51,13 +51,23 @@ export function pay(o, said, words) {
       h("figcaption", { class: "quiet" }, words.qr)));
 }
 
-/** Says for how long each address in body may be paid, and calls ended when one may no longer. */
+/** Takes the address away once the time to send is over. sent is what is sent, and it
+ * names it again. */
+export function late(o, sent, it) {
+  delete o.deposit;
+  o.title = "Start again for a new address";
+  o.text = [`It is too late to send to this address. If you have not sent the ${sent}, make a new order.`, `If you sent ${it}, do not send again.`];
+  o.support = true;
+}
+
+/** Says for how long each address in body may be paid, and calls ended with the number of
+ * an order when its time is over. */
 export function countdown(body, ended) {
   for (const el of body.querySelectorAll("[data-until]")) {
-    const left = (Number(el.dataset.until) - performance.now()) / 1000;
+    const left = Math.min(el.dataset.until - performance.now(), el.dataset.wall - Date.now()) / 1000;
     if (left <= 0) {
       el.removeAttribute("data-until"); // once
-      ended();
+      ended(el.dataset.order);
       continue;
     }
     if (!el.dataset.ends) {
@@ -73,12 +83,15 @@ export function countdown(body, ended) {
   }
 }
 
-/** The bot counts the seconds left; what passes on this computer is counted on top. */
+/** The bot counts the seconds left, and only what passes here is counted on top: by the
+ * page's own count, and by the wall clock, which also runs while the computer sleeps. */
 export function setEnds(body, orders) {
   for (const o of orders) {
     const left = o.deposit?.left ?? o.sign?.left;
     const el = left !== undefined && body.querySelector(`[data-order="${o.id}"]`);
-    if (el) el.dataset.until = performance.now() + left * 1000;
+    if (!el) continue;
+    el.dataset.until = performance.now() + left * 1000;
+    el.dataset.wall = Date.now() + left * 1000;
   }
 }
 
@@ -90,7 +103,12 @@ export const unchanging = (value) => JSON.stringify(value, (name, v) => (name ==
 export function refund(o, flow, current, show) {
   const id = `refund-${o.id}`;
   const out = h("div", { "aria-live": "polite" });
-  const input = h("input", { id, type: "text", autocomplete: "off", spellcheck: "false", value: flow.refunds[o.id] || "", oninput: (e) => (flow.refunds[o.id] = e.target.value) });
+  const input = h("input", {
+    id, type: "text", autocomplete: "off", spellcheck: "false", value: flow.refunds[o.id] || "", oninput: (e) => {
+      flow.refunds[o.id] = e.target.value;
+      out.replaceChildren(); // what was wrong with the address may be right now
+    },
+  });
   const save = h("button", { type: "submit", class: "btn primary" }, "Save the refund address");
   return h("form", {
     novalidate: true, class: "refund", onsubmit: async (e) => {

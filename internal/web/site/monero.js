@@ -5,7 +5,7 @@ import { $, h, icon, text, changed } from "./dom.js";
 import { get, post } from "./api.js";
 import { clock, when, money } from "./format.js";
 import { wallets, lookForWallets } from "./wallets.js";
-import { short, link, failure, copy, number, pay, refund, countdown, setEnds, unchanging } from "./order.js";
+import { short, link, failure, copy, number, pay, refund, late, countdown, setEnds, unchanging } from "./order.js";
 
 const BRIDGE = "https://wagyu.xyz/bridge";
 const QUIET = 700; // ms without typing before the bot asks Wagyu for a quote
@@ -72,7 +72,18 @@ export function monero(state, swaps) {
   $("take-monero").addEventListener("click", () => open("withdraw"));
   document.addEventListener("visibilitychange", () => flow && !document.hidden && refresh());
 
-  const tick = () => countdown(body, refresh);
+  // The time to send, or to sign, is over. The bot may not answer any more, so the page
+  // takes an address away by itself.
+  function ended(id) {
+    const o = view.orders.find((x) => String(x.id) === id);
+    if (o?.deposit) {
+      late(o, "Monero", "it");
+      orders();
+    }
+    refresh();
+  }
+
+  const tick = () => countdown(body, ended);
 
   function open(kind) {
     lookForWallets();
@@ -107,6 +118,7 @@ export function monero(state, swaps) {
 
   function show(answer) {
     view = answer;
+    for (const o of view.orders) if (o.kind && o.deposit && o.deposit.left <= 0) late(o, "Monero", "it");
     if (!parts) build();
     orders();
     const mine = view.orders.filter((o) => o.kind);
