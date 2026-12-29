@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"time"
@@ -25,7 +26,9 @@ const slipMost = 5 * time.Second
 
 var (
 	errAwake = errors.New("the computer is awake again")
-	// What the journal says when nobody confirmed that the orders are down.
+	// What the journal says when nobody confirmed that the orders are down. That is no
+	// alarm yet: a Linux desktop cuts the network off in the same moment, and the orders
+	// are down all the same. What became of them, the bot says when it is awake.
 	errUnconfirmed = errors.New("it did not confirm in time that they are down")
 	errNoKey       = errors.New("it does not accept the bot's key, so nobody can take them down")
 )
@@ -135,8 +138,12 @@ func (b *Bot) slept(err error) {
 	switch {
 	case !b.e.Asleep:
 	case err != nil && b.mem.Mode == Live:
-		b.mayRest = true
-		b.note(store.Urgent, "bot", "trouble", "The computer goes to sleep, and orders of the bot may still rest at Hyperliquid: "+err.Error()+". Nobody hedges what they buy while it sleeps.")
+		b.mayRest, b.missed = true, &missed{}
+		l := store.Notice
+		if errors.Is(err, errNoKey) {
+			l = store.Urgent
+		}
+		b.note(l, "bot", "trouble", "The computer goes to sleep, and orders of the bot may still rest at Hyperliquid: "+err.Error()+". Nobody hedges what they buy while it sleeps.")
 	case b.mem.Mode == Live:
 		b.note(store.Notice, "bot", "trouble", "The computer goes to sleep, so the bot has taken its orders down. Hyperliquid shows none. The HXMR and its hedge stay as they are.")
 	default:
@@ -164,6 +171,7 @@ func (b *Bot) mind() {
 		b.client.Rebase()
 		b.power(false)
 		if b.mem.Mode == Live {
+			b.missed = &missed{}
 			b.note(store.Notice, "bot", "trouble", "The clock of this computer has jumped by "+slip.Round(time.Second).String()+". It slept without a warning, or somebody has set the clock. The bot reads the account before it trades.")
 		}
 	}
@@ -187,4 +195,33 @@ func (b *Bot) woke() {
 		l, text = store.Notice, "The computer is awake again. The bot reads the account before it trades."
 	}
 	b.note(l, "bot", "start", text)
+}
+
+// missed is what orders did that may have rested while the computer slept, in HXMR.
+type missed struct{ bought, sold float64 }
+
+func (m *missed) add(f core.Fill) {
+	switch {
+	case m == nil || f.Coin != core.HXMR:
+	case f.Side == core.Buy:
+		m.bought += f.Sz
+	default:
+		m.sold += f.Sz
+	}
+}
+
+// back says what they did, as soon as the account has been read again. It runs in the loop.
+func (b *Bot) back() {
+	m := b.missed
+	if m == nil || b.e.Asleep || b.acc != nil && !b.acc.Sure() {
+		return
+	}
+	b.missed = nil
+	switch {
+	case b.acc == nil: // the user has gone back to paper money
+	case m.bought+m.sold == 0:
+		b.note(store.Notice, "bot", "start", "None of the bot's orders was filled while the computer slept.")
+	default:
+		b.note(store.Urgent, "bot", "trouble", fmt.Sprintf("While the computer slept, orders of the bot were filled: it bought %.2f HXMR and sold %.2f. The bot looks after the hedge now.", m.bought, m.sold))
+	}
 }

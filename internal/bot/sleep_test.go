@@ -43,12 +43,12 @@ func wire(t *testing.T, x *fakehl.Exchange) (*line, func(*Options)) {
 }
 
 // sleeper is a bot that trades with real money on a still exchange.
-func sleeper(t *testing.T) (*rig, *line) {
+func sleeper(t *testing.T, change ...func(*Options)) (*rig, *line) {
 	x := exchange(t)
 	x.SetStill(true)
 	x.AddUser(wallet, "0xnobody", 1000)
 	l, through := wire(t, x)
-	r := run(t, x, t.TempDir(), through)
+	r := run(t, x, t.TempDir(), append(change, through)...)
 	r.live(1000)
 	return r, l
 }
@@ -240,9 +240,12 @@ func TestSleepWithLostAnswers(t *testing.T) {
 	r.quiet(time.Second)
 }
 
+// On a Linux desktop the network is gone before the exchange can confirm anything. So
+// that is no alarm, and only a fill that nobody saw is.
 func TestSleepWithADeadExchange(t *testing.T) {
 	t.Parallel()
-	r, l := sleeper(t)
+	alerts := make(chan string, 10)
+	r, l := sleeper(t, func(o *Options) { o.Alert = func(s string) { alerts <- s } })
 	l.dead.Store(true)
 	if took := r.sleep(2 * time.Second); took < 1500*time.Millisecond {
 		t.Fatalf("it gave up after %v", took)
@@ -257,6 +260,30 @@ func TestSleepWithADeadExchange(t *testing.T) {
 	l.dead.Store(false)
 	r.b.Woke()
 	r.until("only new orders", func(s *State) bool { return trading(s) && !s.Unsure && r.resting() == len(s.Orders) })
+	r.until("word that nothing was filled", func(*State) bool { return strings.HasPrefix(r.lines()[0], "None of the bot's orders was filled") })
+	if j := r.lines(); len(j) != 3 {
+		t.Fatalf("%q", j)
+	}
+	if len(alerts) > 0 {
+		t.Fatalf("an alarm about nothing: %q", <-alerts)
+	}
+
+	// Once more, and now somebody sells to the bot before it has looked.
+	l.dead.Store(true)
+	r.sleep(2 * time.Second)
+	r.b.Woke()
+	if !r.x.Hit(wallet, core.Buy) {
+		t.Fatal("no buy order rested")
+	}
+	l.dead.Store(false)
+	select {
+	case s := <-alerts:
+		if !strings.Contains(s, "were filled: it bought ") || strings.Contains(s, "bought 0.00") || !strings.Contains(s, "sold 0.00") {
+			t.Fatal(s)
+		}
+	case <-time.After(40 * time.Second):
+		t.Fatalf("no word about the fill: %q", r.lines())
+	}
 }
 
 // The bot is asked to stop while the hook waits for the exchange.
@@ -342,7 +369,8 @@ func TestAwakeInTheDark(t *testing.T) {
 		t.Fatalf("it thought that it was awake: %q", l)
 	}
 	r.must(r.b.do(ctx, func() error {
-		r.b.mem.Harness = "claude"
+		// Today's report is written, or it would start the agent when the computer is awake.
+		r.b.mem.Harness, r.b.mem.Reported = "claude", time.UnixMilli(r.b.now()).Format(time.DateOnly)
 		if r.b.wake("in the dark") {
 			t.Error("an agent starts while the computer sleeps")
 		}
@@ -379,7 +407,8 @@ func TestSleepWithoutAWord(t *testing.T) {
 		return yes
 	})
 	r.until("quotes", func(s *State) bool { return trading(s) && r.resting() == len(s.Orders) })
-	if l := r.lines(); len(l) != 1 || !strings.Contains(l[0], "jumped by 1h0m0s") {
+	r.until("word about the orders", func(*State) bool { return len(r.lines()) == 2 })
+	if l := r.lines(); !strings.Contains(l[1], "jumped by 1h0m0s") || !strings.HasPrefix(l[0], "None of") {
 		t.Fatalf("%q", l)
 	}
 }

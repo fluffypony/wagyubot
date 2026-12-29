@@ -172,6 +172,7 @@ type Bot struct {
 	silent    []Silent        // news sources that do not answer
 	sleptAt   time.Time       // when the computer said that it will sleep
 	mayRest   bool            // it sleeps, and nobody confirmed that the orders are down
+	missed    *missed         // what they do until the bot has looked again
 	looked    time.Time       // the last look at the clock that stands still in sleep
 	wall      time.Time       // and at the one that does not
 }
@@ -551,6 +552,7 @@ func (b *Bot) everySecond(now int64) {
 			b.note(store.Notice, "bot", "trouble", "Hyperliquid takes the bot's orders again.")
 		}
 	}
+	b.back()
 	b.e.Purse.Disk(now, b.unsaved())
 	b.e.Purse.Key(now, b.mem.Mode == Live && b.mem.KeyEnds != 0 && b.mem.KeyEnds-now < day)
 	b.watch(now)
@@ -683,6 +685,7 @@ func (b *Bot) filled(t *engine.Trader, f core.Fill) {
 	if t != b.e.Main {
 		return
 	}
+	b.missed.add(f)
 	worth := b.e.Market.Worth()
 	if f.Coin == core.XMR {
 		worth = b.e.Market.Price()
