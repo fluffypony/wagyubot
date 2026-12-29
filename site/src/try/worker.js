@@ -104,7 +104,6 @@ async function live({ budget, risk }) {
     ws.onclose = ws.onmessage = ws.onopen = null;
     ws.close();
     link(false);
-    postMessage({ type: "lost" });
     clearTimeout(again);
     again = setTimeout(connect, wait);
     wait = Math.min(2 * wait, 60_000);

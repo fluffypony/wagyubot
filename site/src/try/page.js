@@ -150,10 +150,11 @@ function draw() {
   const over = run?.done && end === FRAMES - 1;
   const start = run?.summary?.start;
 
-  set("#clock", t - MARK >= 86_400 ? "24:00" : clock(t));
+  const shown = t - MARK >= 86_400 ? "24:00" : clock(t);
+  set("#clock", shown);
   const seek = $("#seek");
   seek.value = Math.round((t - MARK) / 60);
-  seek.setAttribute("aria-valuetext", frame ? `${clock(t)} UTC, HXMR ${dollars(frame[F.last])}, account ${dollars(frame[F.value])}` : "00:00 UTC");
+  seek.setAttribute("aria-valuetext", frame ? `${shown} UTC, HXMR ${dollars(frame[F.last])}, account ${dollars(frame[F.value])}` : "00:00 UTC");
 
   set("#f-fall", frame ? dollars(frame[F.fall]) : "–");
   set("#f-fall-at", frame && frame[F.fall] >= 0.005 ? `at ${clock(frame[F.fallAt])}, ${((100 * frame[F.fall]) / run.budget).toFixed(1)}% of the budget` : "\u00a0");
@@ -205,8 +206,10 @@ function tick(now) {
   // A tab that was away goes on where it was.
   const dt = Math.min(now - before, 100) / 1000;
   before = now;
+  // Never beyond what the bot has computed, and never back: after other settings the
+  // playhead waits where it is until the bot has got that far.
   const most = pace[run.count];
-  position = Math.min(position + (dt * pace[FRAMES]) / SECONDS, most);
+  position = Math.max(position, Math.min(position + (dt * pace[FRAMES]) / SECONDS, most));
   if (run.done && position >= most) playing = false;
   draw();
   if (playing) requestAnimationFrame(tick);
@@ -221,11 +224,12 @@ function play(on) {
   redraw();
 }
 
-/** Puts the playhead on the frame that ends at time t, and stops there. */
+/** Puts the playhead on the frame that ends at time t, and stops there. A frame that
+ * is not computed yet shows as soon as it is. */
 function goTo(t) {
   if (!run) return;
   play(false);
-  const frames = Math.min(run.count, Math.max(0, Math.ceil((t - MARK) / EVERY)));
+  const frames = Math.min(FRAMES, Math.max(0, Math.ceil((t - MARK) / EVERY)));
   position = pace[frames];
   redraw();
 }
@@ -245,7 +249,10 @@ function fail(text) {
 function replayWorker() {
   if (worker) return worker;
   worker = new Worker("/try/worker.js");
-  worker.onerror = () => fail("The bot could not be loaded. Check the connection and try again.");
+  worker.onerror = (e) => {
+    e.preventDefault();
+    fail("The bot could not be loaded. Check the connection and try again.");
+  };
   worker.onmessage = ({ data: m }) => {
     if (m.type === "error") return fail(m.what === "load" ? "The bot could not be loaded. Check the connection and that your browser has WebAssembly." : "The recorded day could not be loaded. Check the connection and try again.");
     if (m.type !== "chunk" || m.id !== wanted || !run) return;
@@ -369,7 +376,7 @@ $("#table-button").addEventListener("click", () => table(true));
 
 const LIVE = 600; // seconds that the live chart shows
 let liveWorker;
-let live; // {frames, count, events, budget, fills, problem, lost}
+let live; // {frames, count, events, budget, fills, problem}
 const liveView = { id: "live" };
 
 const drawLive = chart($("#live-chart"), (s, w, h) => {
@@ -383,8 +390,7 @@ const drawLive = chart($("#live-chart"), (s, w, h) => {
 function showLive() {
   const frame = live.count ? live.frames.subarray((live.count - 1) * WIDTH, live.count * WIDTH) : null;
   let text = "Loading the bot and the last two days of prices…";
-  if (live.lost) text = "The connection to Hyperliquid was lost. Trying again. The bot quotes nothing until then.";
-  else if (frame) text = live.problem ? `Not quoting: ${live.problem}.` : "Quoting on live prices, with play money.";
+  if (frame) text = live.problem ? `Not quoting: ${live.problem}.` : "Quoting on live prices, with play money.";
   set("#live-status", text);
   set("#l-value", frame ? dollars(frame[F.value]) : "–");
   set("#l-value-note", `started with ${dollars(live.budget, 0)}`);
@@ -412,14 +418,15 @@ function startLive() {
   live = { id: ++lives, frames: new Float64Array(LIVE * WIDTH), count: 0, events: [], budget };
   liveWorker = new Worker("/try/worker.js");
   const gone = "The bot could not be loaded. Check the connection and that your browser has WebAssembly, then try again.";
-  liveWorker.onerror = () => stopLive(gone);
+  liveWorker.onerror = (e) => {
+    e.preventDefault();
+    stopLive(gone);
+  };
   liveWorker.onmessage = ({ data: m }) => {
     if (m.type === "error") return stopLive(m.what === "exchange" ? "Hyperliquid does not answer right now. Try again in a minute." : gone);
-    if (m.type === "lost") live.lost = true;
     if (m.type === "live") {
       const n = m.frames.length / WIDTH;
       if (n) {
-        live.lost = false;
         const drop = Math.max(0, live.count + n - LIVE);
         live.frames.copyWithin(0, drop * WIDTH, live.count * WIDTH);
         live.count -= drop;
