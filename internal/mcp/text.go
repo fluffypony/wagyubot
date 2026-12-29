@@ -469,7 +469,8 @@ func (s *server) news(ctx context.Context, x call, in newsIn) (string, error) {
 			line(&e, "\nEvent reported by %s: %s", bot.Plain(bot.Publishers(g), 300), status)
 			in = "  "
 		}
-		for _, n := range g {
+		shown, more := bot.Shown(g)
+		for _, n := range shown {
 			if status == "" {
 				line(&e, "")
 			}
@@ -495,6 +496,9 @@ func (s *server) news(ctx context.Context, x call, in newsIn) (string, error) {
 			if n.Verdict != "" {
 				line(&e, "%sverdict: %s. %s", in, n.Verdict, n.Note)
 			}
+		}
+		if more != "" {
+			line(&e, "%s%s", in, more)
 		}
 		if b.Len()+e.Len() > maxResult-100 {
 			line(&b, "\n%d older items left out; ask for fewer hours.", left)

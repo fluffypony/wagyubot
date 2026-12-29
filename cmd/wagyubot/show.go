@@ -259,11 +259,7 @@ func (c *cli) newsCmd(f *flag.FlagSet) func(context.Context, []string) error {
 		slices.SortStableFunc(items, func(a, b store.News) int { return cmp.Compare(a.Time, b.Time) })
 		// The reports of one event are told together.
 		for _, g := range bot.ByEvent(items) {
-			lead := g[0]
-			grave := lead.Grade
-			if grave == 0 {
-				grave = lead.Weight
-			}
+			lead, grave := g[0], bot.Gravity(g)
 			weight := []string{"noise", "worth knowing", "serious", "critical"}[min(max(grave, 0), 3)]
 			switch grave {
 			case bot.Critical:
@@ -280,8 +276,12 @@ func (c *cli) newsCmd(f *flag.FlagSet) func(context.Context, []string) error {
 			}
 			c.line(fmt.Sprintf("%s  %s  %s", when(lead.Time), weight, c.dim(from)))
 			c.wrapped("  ", bot.Plain(lead.Title, 200))
-			for _, n := range g[1:] {
+			shown, more := bot.Shown(g)
+			for _, n := range shown[1:] {
 				c.wrapped("  ", fmt.Sprintf("%s (%s, %s, %s)", bot.Plain(n.Title, 200), bot.Plain(n.Source, 40), tiers[n.Tier], when(n.Time)))
+			}
+			if more != "" {
+				c.wrapped("  ", more)
 			}
 			if since := bot.Since(lead, s.Time); since != "" {
 				c.wrapped("  ", "Monero after it: "+since)

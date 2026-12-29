@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -318,6 +319,24 @@ func TestNews(t *testing.T) {
 	r.ok("news", nil, "verdict: harmless. No explorer shows it.", "verdict: real. Their page says so.")
 	secret(t, "history after the verdict", r.ok("history", nil, "Judged as harmless: A rumour (monero.town). No explorer shows it."))
 	secret(t, "status after the verdict", r.ok("status", nil))
+}
+
+// A story that many carry pushes neither itself nor the other events out of the answer.
+func TestNewsOfAFlood(t *testing.T) {
+	r := newRig(t, false)
+	r.ok("status", nil)
+	if err := r.b.Set(ctx, r.controls("balanced"), false); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UnixMilli()
+	items := []store.News{{ID: "old", Time: now - time.Hour.Milliseconds(), Source: "KuCoin", Publisher: "KuCoin", Tier: bot.Official, Title: "KuCoin will delist XMR", Kind: "delisting", Venue: "kucoin", Weight: bot.Serious}}
+	for i := range 60 {
+		items = append(items, store.News{ID: fmt.Sprint("r", i), Time: now, Source: "monero.town", Publisher: "monero.town", Tier: bot.Rumour, Title: "Monero is under attack", Kind: "chain_attack", Weight: bot.Critical})
+	}
+	if err := r.b.React(ctx, items); err != nil {
+		t.Fatal(err)
+	}
+	r.ok("news", nil, "Event reported by monero.town", "And 55 more reports, from rumours.", "id old")
 }
 
 func TestForecast(t *testing.T) {

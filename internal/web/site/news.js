@@ -8,6 +8,8 @@ const HEIGHT = 220;
 const HOURS = { day: 24, week: 168, month: 720 };
 const WEIGHTS = ["Noise", "Worth knowing", "Serious", "Critical"];
 const TIERS = ["", "official", "press", "rumour"];
+const RUMOUR = 3;
+const SHOWN = 5; // reports of one event: a story that many carry must not fill the list
 const HOUR = 3600e3;
 
 // What Monero did an hour and a day after an item, or has done so far.
@@ -18,7 +20,8 @@ const mark = (weight) => h("span", { class: "mark-box" }, h("span", { class: `ma
 
 // The reports of one event are told together. An official one speaks for it before the
 // press and a rumour, and of those the earliest. It is as grave as two publishers make
-// it, or as it says itself.
+// it, and before that as the gravest of those who could. A rumour is neither, unless
+// there is nothing else.
 function events(items) {
   const groups = new Map();
   for (const n of items) {
@@ -28,12 +31,22 @@ function events(items) {
   return [...groups.values()].map((reports) => {
     reports.sort((a, b) => a.tier - b.tier || a.time - b.time);
     const [lead] = reports;
-    const from = reports.length > 1 ? [...new Set(reports.map((r) => r.publisher || r.source))].join(", ") : lead.source;
-    return { ...lead, weight: lead.grade || lead.weight, from, reports };
+    const counted = lead.tier < RUMOUR ? reports.filter((r) => r.tier < RUMOUR) : reports;
+    const from = reports.length > 1 ? [...new Set(counted.map((r) => r.publisher || r.source))].join(", ") : lead.source;
+    return { ...lead, weight: lead.grade || Math.max(...counted.map((r) => r.weight)), from, reports };
   });
 }
 
 const outlet = (n) => `${n.source}, ${TIERS[n.tier]}`;
+
+// What is said of the reports that are not listed.
+function others(reports) {
+  const left = reports.slice(SHOWN);
+  if (!left.length) return null;
+  const rumours = left.filter((r) => r.tier >= RUMOUR).length;
+  const which = !rumours ? "" : rumours === left.length ? ", from rumours" : `, ${rumours} of them rumours`;
+  return h("span", { class: "also" }, h("span", { class: "sub" }, `And ${left.length} more report${left.length > 1 ? "s" : ""}${which}.`));
+}
 const title = (n) => (/^https:\/\//.test(n.url) ? h("a", { href: n.url, target: "_blank", rel: "noopener noreferrer" }, n.title) : n.title);
 
 export function news() {
@@ -90,7 +103,8 @@ export function news() {
         return h("tr", { role: "row" }, [
           [title(n),
             h("span", { class: "sub" }, mark(n.weight), `${WEIGHTS[n.weight]} · ${n.reports.length > 1 ? n.from : outlet(n)} · ${when(n.time)}`),
-            n.reports.slice(1).map((r) => h("span", { class: "also" }, title(r), h("span", { class: "sub" }, `${outlet(r)} · ${when(r.time)}`)))],
+            n.reports.slice(1, SHOWN).map((r) => h("span", { class: "also" }, title(r), h("span", { class: "sub" }, `${outlet(r)} · ${when(r.time)}`))),
+            others(n.reports)],
           h("span", null, moves(n, last.time).map(([move, name]) => h("span", { class: "move" }, h("strong", null, move), ` ${name}`))),
           h("span", null, n.status || n.did, by("rule")),
           h("span", null, verdicts.map((r) => [h("span", null, r.verdict[0].toUpperCase() + r.verdict.slice(1)), r.note && h("span", { class: "sub" }, r.note)]), by("agent")),

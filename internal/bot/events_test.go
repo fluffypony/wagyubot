@@ -368,7 +368,8 @@ func TestByEvent(t *testing.T) {
 		}
 		ids = append(ids, s)
 	}
-	want := []string{"Exchange, Paper, Forum exchange early late forum", " source noise", " source old noise"}
+	// A forum that repeats it is not among those who report it.
+	want := []string{"Exchange, Paper exchange early late forum", " source noise", " source old noise"}
 	if !slices.Equal(ids, want) {
 		t.Fatalf("%q", ids)
 	}
@@ -642,5 +643,41 @@ func TestACrashKeepsTheHold(t *testing.T) {
 	r.until("the hold of before the crash", func(s *State) bool { return r.kinds() == "news:pause" })
 	if !r.b.Store().Known("a") || !r.b.Store().Known("b") {
 		t.Fatal("the items are gone")
+	}
+}
+
+func TestShown(t *testing.T) {
+	g := []store.News{
+		{Source: "Exchange", Tier: Official, Weight: Worth},
+		{Source: "Paper", Tier: Press, Weight: Critical},
+		{Source: "Paper", Tier: Press, Weight: Serious},
+		{Source: "Forum", Tier: Rumour, Weight: Critical},
+	}
+	// An event that waits is as grave as the gravest report that could count, a confirmed
+	// one as two publishers make it, and a rumour alone as it says.
+	confirmed := []store.News{{Tier: Official, Weight: Critical, Grade: Serious}}
+	for want, group := range map[int][]store.News{Critical: g, Serious: confirmed, Worth: {{Tier: Official, Weight: Worth}, {Tier: Rumour, Weight: Critical}}} {
+		if got := Gravity(group); got != want {
+			t.Error(want, got)
+		}
+	}
+	if shown, more := Shown(g); len(shown) != 4 || more != "" {
+		t.Error(len(shown), more)
+	}
+	for extra, want := range map[int]string{
+		2:  "And 1 more report, from rumours.",
+		55: "And 54 more reports, from rumours.",
+	} {
+		l := slices.Clone(g)
+		for range extra {
+			l = append(l, store.News{Tier: Rumour})
+		}
+		if shown, more := Shown(l); len(shown) != 5 || shown[1].Weight != Critical || more != want {
+			t.Error(len(shown), more)
+		}
+	}
+	mixed := append(slices.Clone(g[:3]), g[1], g[1], g[1], g[3], g[3])
+	if _, more := Shown(mixed); more != "And 3 more reports, 2 of them rumours." {
+		t.Error(more)
 	}
 }

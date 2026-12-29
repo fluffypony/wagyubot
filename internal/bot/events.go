@@ -413,13 +413,63 @@ func ByEvent(l []store.News) [][]store.News {
 	return out
 }
 
-// Publishers names who reports an event, in the order of the group.
+// counted is the reports of a group of ByEvent that can confirm its event: a rumour
+// counts for nothing, so it is all there is only when nobody else reports it.
+func counted(g []store.News) []store.News {
+	i := slices.IndexFunc(g, func(n store.News) bool { return n.Tier >= Rumour })
+	if i <= 0 {
+		return g
+	}
+	return g[:i]
+}
+
+// Publishers names who reports an event, in the order of the group. Somebody who reads it
+// sees from this whether there are two.
 func Publishers(g []store.News) string {
 	var names []string
-	for _, n := range g {
+	for _, n := range counted(g) {
 		if name := cmp.Or(n.Publisher, n.Source); !slices.Contains(names, name) {
 			names = append(names, name)
 		}
 	}
 	return strings.Join(names, ", ")
+}
+
+// Gravity is how grave a group of ByEvent is shown: as two publishers make it, and before
+// that as the gravest of those who could.
+func Gravity(g []store.News) int {
+	if g[0].Grade > 0 {
+		return g[0].Grade
+	}
+	return slices.MaxFunc(counted(g), func(a, b store.News) int { return cmp.Compare(a.Weight, b.Weight) }).Weight
+}
+
+// shownReports is how many reports of one event are told. A story that many carry must
+// not push the other events out of what is read.
+const shownReports = 5
+
+// Shown is what to tell of a group of ByEvent: its first reports, and a sentence on the
+// others, or "".
+func Shown(g []store.News) ([]store.News, string) {
+	if len(g) <= shownReports {
+		return g, ""
+	}
+	left, rumours := len(g)-shownReports, 0
+	for _, n := range g[shownReports:] {
+		if n.Tier >= Rumour {
+			rumours++
+		}
+	}
+	more := fmt.Sprintf("And %d more reports", left)
+	if left == 1 {
+		more = "And 1 more report"
+	}
+	switch rumours {
+	case 0:
+	case left:
+		more += ", from rumours"
+	default:
+		more += fmt.Sprintf(", %d of them rumours", rumours)
+	}
+	return g[:shownReports], more + "."
 }
