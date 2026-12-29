@@ -1380,3 +1380,15 @@ func TestADepositAddressThatIsNone(t *testing.T) {
 		}
 	}
 }
+
+// Where a coin that is not on the list says that it is ETH, the card to send it from shows
+// that the word is its own.
+func TestAStrangersSymbolIsMarked(t *testing.T) {
+	const address = "0x2222222222222222222222222222222222222222"
+	r := newRig(t, fakewagyu.Coin{Token: wagyu.Token{ChainID: wagyu.Ethereum, Address: address, Symbol: "ETH", Name: "Ether", Decimals: 18}, Price: 1})
+	v, err := r.s.Order(ctx, r.asSeen(Request{Chain: wagyu.Ethereum, Address: address, Amount: "1000"}))
+	r.must(err)
+	if d := v.Orders[0].Deposit; d == nil || d.Symbol != "“ETH”" || d.Rules[0] != "Send only the coin with the contract above, on Ethereum. Anything else can be lost." {
+		t.Fatalf("%+v", d)
+	}
+}

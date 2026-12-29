@@ -98,10 +98,15 @@ func (r *record) shown(now int64, live string, trouble bool) Shown {
 	}
 	owed := r.owed()
 	if owed != "" && !r.late(now) {
-		s.Deposit = &Deposit{Address: r.Address, Amount: wholes(owed, r.Coin.Decimals), Grouped: amount(owed, r.Coin), Symbol: r.Coin.Symbol,
+		symbol, only := r.Coin.Symbol, "Send only "+sym+" on "+chainName(r.Swap.FromChain)
+		if !r.Coin.Listed {
+			symbol = "“" + symbol + "”" // a stranger's word, also where it says ETH or USDC
+			only = "Send only the coin with the contract above, on " + chainName(r.Swap.FromChain)
+		}
+		s.Deposit = &Deposit{Address: r.Address, Amount: wholes(owed, r.Coin.Decimals), Grouped: amount(owed, r.Coin), Symbol: symbol,
 			Chain: chainName(r.Swap.FromChain), Ends: r.Expires, Left: (r.Expires - hideBefore.Milliseconds() - now) / 1000,
 			Rules: []string{
-				"Send only " + sym + " on " + chainName(r.Swap.FromChain) + ". Anything else can be lost.",
+				only + ". Anything else can be lost.",
 				"Send from a wallet of your own, not from an exchange: a refund goes back to the wallet that paid.",
 				"Send it once.",
 			}}
