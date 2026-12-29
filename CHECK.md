@@ -76,18 +76,20 @@ Answer each part below with a table, and give the file and line for each entry.
 
 - Find every use of the private key, every function that signs, and every kind of action that is sent to the exchange. Who calls each, and when?
 - What can the holder of this key do at Hyperliquid? Look it up in Hyperliquid's own documentation. A key that cannot withdraw can still lose all the money by trading badly, so it must not leave the computer.
-- The dashboard asks the user's own wallet for a signature, and that wallet holds everything. Read the script that asks and the code that writes the message. What exactly is signed, and for which address?
+- The dashboard asks the user's own wallet for a signature, and that wallet holds everything. Read the script that asks and the code that writes the message. What exactly is signed, and for which address? Some of these messages only prove who owns an account, one gives the bot its key, and one can send HXMR away. Can one pass for another?
+- The dashboard shows addresses that the user sends coins to, for swaps through Wagyu. Where does each address come from, what is compared before it is shown, and what else could put another address on that page?
 - Is there any fee, referral or builder address in what is sent? Where else could money flow to somebody?
 
 ### 4.2 Every host
 
 - Find every place that opens a connection, resolves a name, serves a port or starts another program. A list of URLs in the source is not enough.
 - For each: where does the address come from (a constant, parts put together, an answer from a server, a file, the environment), what is sent (path, query, headers, body), how are redirects handled, and why does the bot need it?
+- The claim to test: everything goes through `internal/outside`, which reaches only the hosts that its caller names, and the news go only to the hosts in `sources/publishers.toml`. Find whatever opens a connection without it.
 - A host with a harmless name, such as a status page, an update check or a source of news, can receive anything that is put into a request. Check what each request carries.
 
 ### 4.3 Every secret
 
-- List the secrets: the trading key, the tokens of the dashboard and the agent, sign-in codes and sessions, and whatever else you find. Where is each made and stored, and who can read the file?
+- List the secrets: the trading key, the tokens of the dashboard and the agent, sign-in codes and sessions, the sessions that own a swap at Wagyu, and whatever else you find. Where is each made and stored, and who can read the file?
 - Follow each value from every read to every place it can end up: files, logs, error messages, the journal, desktop messages, answers to the dashboard, answers to the agent (which go on to the agent's provider), arguments and environment of other programs, and requests.
 - Follow it also through copies, such as a struct that holds it, a hash of it, or a variable with another name.
 
@@ -98,10 +100,10 @@ Answer each part below with a table, and give the file and line for each entry.
 
 ### 4.5 What the agent and the news may do
 
-- The claim to test: the agent and the news can only hold the bot back, for a limited time. They cannot sell, raise the risk, change settings or go live. One exception is meant: the agent may judge a story harmless, which ends the hold that it caused unless the story is from an official source.
+- The claim to test: the agent and the news can only hold the bot back, for a limited time. They cannot sell, raise the risk, change settings, go live, move money or start a swap, and nothing that the agent says ends a hold that the news caused.
 - List everything that the agent's token reaches. Check what each handler does with the caller, not only which callers it lets in.
 - Follow every path from a news item and from the agent's input to orders, limits, settings and mode. For each limit that they can set, read what the engine does with it: can holding back make the bot sell, or sell cheaper? Can the time limits be passed by repeating, overlapping or renewing?
-- How many sources must agree before news changes an order, and can one publisher pass for several?
+- The claim to test: news changes an order only when two publishers report the same kind of event within six hours. Read how an item gets its publisher. Can one publisher pass for two, can a copied story count twice, can a rumour count, and can the text of an item choose any of this?
 - Which outside text reaches the agent, and what may the agent that the bot starts by itself do? Can that text reach a shell, a file or a web address?
 
 ### 4.6 Anything that hides
