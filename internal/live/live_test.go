@@ -173,6 +173,7 @@ func TestLiveOnACalmExchange(t *testing.T) {
 		r.x.See(user, func(*fakehl.Account) { n = r.x.Actions["cancelByCloid"] })
 		return n
 	}
+	r.x.SetStill(true) // or the last order may be filled before it is taken down
 	r.until("an order", func() bool { return len(r.acc.Open()) > 0 })
 	before := cancels()
 	r.e.Holds = []engine.Hold{{From: engine.You, Limits: strategy.Limits{Pause: true}}}
