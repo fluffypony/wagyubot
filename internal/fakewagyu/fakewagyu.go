@@ -4,6 +4,7 @@
 package fakewagyu
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -300,19 +301,18 @@ func address(chain int64) string {
 
 func (s *Server) create(_ *http.Request, body []byte) (any, *Fault) {
 	s.bodies = append(s.bodies, string(body))
-	q, c, amount, f := s.swap(body)
+	q, c, _, f := s.swap(body)
 	if f != nil {
 		return nil, f
 	}
 	o := &order{session: random(16), Order: wagyu.Order{
-		OrderID: "ord_" + random(8), Status: "awaiting_deposit", ToAddress: q.To, DepositAddress: address(q.FromChain),
+		OrderID: "ord_" + random(8), ToAddress: q.To, DepositAddress: address(q.FromChain),
 		FromChain: q.FromChain, DepositChain: q.FromChain, ToChain: q.ToChain, FromToken: q.FromToken, DepositToken: q.FromToken,
 		ToToken: q.ToToken, FromAmount: q.Amount, DepositAmount: q.Amount, Decimals: c.Decimals, ToDecimals: wagyu.USDCDecimals,
-		Expected:  strconv.FormatInt(int64(math.Round(math.Max(out(c, worth(c, amount)), 0)*1e8)), 10),
 		ExpiresAt: s.now().Add(time.Hour).UTC().Format(time.RFC3339Nano), State: wagyu.State{Kind: "awaiting_deposit"},
 	}}
 	answer := map[string]any{"orderId": o.OrderID, "sessionId": o.session, "depositAddress": o.DepositAddress, "expiresAt": o.ExpiresAt,
-		"depositAmount": o.DepositAmount, "customerState": o.State, "status": o.Status, "toAddress": o.ToAddress}
+		"depositAmount": o.DepositAmount, "customerState": o.State, "status": "awaiting_deposit", "toAddress": o.ToAddress}
 	if s.change != nil {
 		s.change(&o.Order)
 	}
@@ -337,7 +337,9 @@ func (s *Server) read(r *http.Request, _ []byte) (any, *Fault) {
 	// The real read carries the session too.
 	b, _ := json.Marshal(o.Order)
 	var all map[string]any
-	_ = json.Unmarshal(b, &all)
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.UseNumber() // a figure goes out as it was put in, however long
+	_ = d.Decode(&all)
 	all["sessionId"], all["product"], all["errorMessage"] = o.session, "swap", nil
 	if o.Direction != "" {
 		all["product"] = "bridge"

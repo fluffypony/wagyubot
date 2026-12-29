@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,14 +24,8 @@ import (
 	"github.com/fluffypony/wagyubot/internal/outside"
 )
 
-const (
-	// URL is where the API is.
-	URL = "https://api.wagyu.xyz"
-	// Support is where a person goes with an order that only Wagyu can help with.
-	Support = "https://t.me/wagyu_support"
-	// Policy says whom Wagyu serves and when it holds money.
-	Policy = "https://docs.wagyu.xyz/compliance-policy"
-)
+// URL is where the API is.
+const URL = "https://api.wagyu.xyz"
 
 // Chains, by the numbers that Wagyu gives them.
 const (
@@ -76,7 +71,6 @@ type Token struct {
 type Quote struct {
 	ToAmount      string      `json:"toAmount"`
 	FromAmountUSD string      `json:"fromAmountUsd"`
-	ToAmountUSD   string      `json:"toAmountUsd"`
 	MinDepositUSD json.Number `json:"minDepositUsd"`
 }
 
@@ -104,7 +98,6 @@ type Created struct {
 // cannot travel on with the rest.
 type Order struct {
 	OrderID   string `json:"orderId"`
-	Status    string `json:"status"`
 	ToAddress string `json:"toAddress"`
 	Payees    []struct {
 		Address string `json:"address"`
@@ -120,7 +113,6 @@ type Order struct {
 	DepositAmount  string `json:"depositAmount"`
 	Decimals       int    `json:"depositTokenDecimals"`
 	ToDecimals     int    `json:"toTokenDecimals"`
-	Expected       string `json:"expectedOutput,omitempty"`
 	ExpiresAt      string `json:"expiresAt"`
 	State          State  `json:"customerState"`
 
@@ -282,6 +274,34 @@ func (c *Client) Create(ctx context.Context, s Swap) (*Created, error) {
 	return &out, nil
 }
 
+// Limits on what an order says. An answer beyond them is not kept: its figures and words
+// are shown, written to the disk and worked out again with every state of the bot.
+const (
+	maxDecimals = 36
+	maxWord     = 128
+)
+
+// readable says that the amounts of an order are whole numbers of an ordinary length, and
+// that its decimals are few and its words short.
+func (o *Order) readable() bool {
+	amounts := []string{o.FromAmount, o.DepositAmount, o.Arrived, o.Output, o.State.Minimum}
+	words := []string{o.ToAddress, o.DepositAddress, o.FromToken, o.DepositToken, o.ToToken, o.ExpiresAt,
+		o.State.Kind, o.State.Stage, o.State.Action, o.State.Reason, string(o.Confirmations), string(o.Required)}
+	decimals := []int{o.Decimals, o.ToDecimals}
+	if n := o.State.Notice; n != nil {
+		amounts, words = append(amounts, n.Minimum), append(words, n.Kind)
+	}
+	if d := o.Delivered; d != nil {
+		words, decimals = append(words, d.Symbol), append(decimals, d.Decimals)
+	}
+	if r := o.Refund; r != nil {
+		words = append(words, r.ToAddress)
+	}
+	return !slices.ContainsFunc(amounts, func(a string) bool { return a != "" && !atomic.MatchString(a) }) &&
+		!slices.ContainsFunc(words, func(w string) bool { return len(w) > maxWord }) &&
+		!slices.ContainsFunc(decimals, func(d int) bool { return d < 0 || d > maxDecimals })
+}
+
 // Order reads an order with the session that owns it.
 func (c *Client) Order(ctx context.Context, id, owner string) (*Order, error) {
 	return c.order(ctx, "/v2/swaps/", id, owner)
@@ -297,6 +317,9 @@ func (c *Client) order(ctx context.Context, path, id, owner string) (*Order, err
 	}
 	if o.OrderID != id || o.State.Kind == "" {
 		return nil, errors.New("Wagyu answered about something else")
+	}
+	if !o.readable() {
+		return nil, errors.New("Wagyu sent an order that the bot cannot read")
 	}
 	return &o, nil
 }

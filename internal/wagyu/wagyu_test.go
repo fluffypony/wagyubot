@@ -2,6 +2,7 @@ package wagyu_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -139,6 +140,59 @@ func TestNoRedirect(t *testing.T) {
 	defer srv.Close()
 	if _, err := wagyu.At(srv.URL, srv.Client()).Create(ctx, wagyu.Swap{}); err == nil || asked != 1 {
 		t.Fatal(asked, err)
+	}
+}
+
+// What an order says is shown to a person and worked out again with every state of the
+// bot, so an amount that is no whole number, too many decimals or endless words are not
+// taken at all.
+func TestAnOrderThatCannotBeRead(t *testing.T) {
+	s := fakewagyu.New()
+	defer s.Close()
+	c := s.Client()
+	made, err := c.Create(ctx, wagyu.Swap{FromChain: wagyu.Ethereum, ToChain: wagyu.Hyperliquid, FromToken: "0x0000000000000000000000000000000000000000",
+		ToToken: wagyu.USDC, Amount: "20000000000000000", To: account})
+	must(t, err)
+	right := *s.Newest()
+	read := func(change string) error {
+		t.Helper()
+		s.See(func(o *wagyu.Order) {
+			*o = right
+			must(t, json.Unmarshal([]byte(change), o))
+		})
+		_, err := c.Order(ctx, made.OrderID, made.Session)
+		return err
+	}
+	long := strings.Repeat("9", 79)
+	for _, change := range []string{
+		`{"fromAmount":"` + long + `"}`,
+		`{"depositAmount":"-1"}`,
+		`{"depositAmount":"1e9"}`,
+		`{"observedDepositAmount":"` + strings.Repeat("9", 100_000) + `"}`,
+		`{"observedDepositAmount":"-92000000000000000000000000"}`,
+		`{"actualOutput":"12.5"}`,
+		`{"customerState":{"kind":"paused","minimumDepositAmount":"+5"}}`,
+		`{"customerState":{"kind":"awaiting_deposit","notice":{"kind":"below_minimum","minimumDepositAmount":"` + long + `"}}}`,
+		`{"depositTokenDecimals":37}`,
+		`{"toTokenDecimals":-1}`,
+		`{"deliveredToken":{"symbol":"X","decimals":4611686018427387904}}`,
+		`{"deliveredToken":{"symbol":"` + strings.Repeat("A", 129) + `","decimals":8}}`,
+		`{"refund":{"toAddress":"` + strings.Repeat("a", 129) + `"}}`,
+		`{"confirmations":` + strings.Repeat("3", 129) + `}`,
+		`{"customerState":{"kind":"` + strings.Repeat("a", 129) + `"}}`,
+	} {
+		if err := read(change); err == nil || !strings.Contains(err.Error(), "cannot read") {
+			t.Errorf("%.90s: %v", change, err)
+		}
+	}
+	for _, change := range []string{
+		`{}`,
+		`{"depositAmount":"` + strings.Repeat("9", 78) + `","observedDepositAmount":"0"}`,
+		`{"depositTokenDecimals":36,"deliveredToken":{"symbol":"USDT","decimals":0}}`,
+	} {
+		if err := read(change); err != nil {
+			t.Errorf("%.90s: %v", change, err)
+		}
 	}
 }
 
