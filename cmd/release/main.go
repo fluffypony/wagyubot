@@ -4,6 +4,7 @@
 //	release keygen                           make a signing key
 //	release -version 1.2.3 [-date …] <dir>   build a release into dir
 //	release verify [-version 1.2.3] [file]   is that program built from this source?
+//	release licences                         write THIRD-PARTY.txt again
 //
 // A release is built from a clean checkout of the tag of its version, v1.2.3, so
 // that anybody can build the same bytes again.
@@ -79,8 +80,11 @@ func run(args []string, out io.Writer) error {
 	if f.Arg(0) == "keygen" && f.NArg() == 1 {
 		return keygen(out)
 	}
+	if f.Arg(0) == "licences" && f.NArg() == 1 {
+		return writeLicences()
+	}
 	if f.NArg() != 1 || !release.Valid(*version) {
-		return errors.New("usage: release keygen\n       release -version 1.2.3 <output folder>\n       release verify [-version 1.2.3] [file]")
+		return errors.New("usage: release keygen\n       release -version 1.2.3 <output folder>\n       release verify [-version 1.2.3] [file]\n       release licences")
 	}
 	key, err := signingKey()
 	if err != nil {

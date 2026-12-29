@@ -19,6 +19,7 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/fluffypony/wagyubot"
 	"github.com/fluffypony/wagyubot/internal/api"
 )
 
@@ -111,6 +112,7 @@ func init() {
 		{"run", "", "Run the bot in this terminal.", "This is what the background service runs.", (*cli).runCmd},
 		{"mcp", "", "Serve an AI agent over MCP on standard input and output.", "", (*cli).mcpCmd},
 		{"version", "[--json]", "The version of this program.", "", (*cli).versionCmd},
+		{"licences", "", "The licences of WagyuBot and of the code in it.", "", (*cli).licencesCmd},
 		{"help", "[command]", "This help, or the help of one command.", "", nil},
 	}
 }
@@ -263,6 +265,16 @@ func (c *cli) versionCmd(f *flag.FlagSet) func(context.Context, []string) error 
 		}
 		// The upgrade reads this line.
 		fmt.Fprintln(c.out, "wagyubot "+version)
+		return nil
+	}
+}
+
+func (c *cli) licencesCmd(*flag.FlagSet) func(context.Context, []string) error {
+	return func(_ context.Context, args []string) error {
+		if err := none(args); err != nil {
+			return err
+		}
+		fmt.Fprintf(c.out, "%s\n%s", wagyubot.Own, wagyubot.Others)
 		return nil
 	}
 }

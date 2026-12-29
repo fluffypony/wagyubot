@@ -581,6 +581,7 @@ func TestCommands(t *testing.T) {
 		{[]string{"clear"}, done, "No alarm"},
 		{[]string{"set", "--help"}, done, "--yes"},
 		{[]string{"help"}, done, "wagyubot uninstall"},
+		{[]string{"licences"}, done, "golang.org/x/net"},
 		{[]string{"version"}, done, "wagyubot dev"},
 		// On paper nobody has to agree to anything.
 		{[]string{"set", "budget", "$2,000", "risk", "calm"}, done, "$1,000 -> $2,000"},
