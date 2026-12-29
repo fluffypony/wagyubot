@@ -271,4 +271,6 @@ func TestCalls(t *testing.T) {
 		return nil
 	}))
 	r.until("why no HXMR is bought", func(s *State) bool { return strings.Contains(s.Headline, "your Monero is on its way") })
+	// On paper the bot would not look after the HXMR that comes.
+	r.refused(r.b.GoPaper(ctx, true), "Monero deposit is still open")
 }

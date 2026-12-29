@@ -402,6 +402,9 @@ func (b *Bot) GoPaper(ctx context.Context, sure bool) error {
 		if b.e.Sending {
 			return errors.New("HXMR is on its way out of the account. Cancel that on the dashboard, or wait until it is done")
 		}
+		if b.drain.Coming() {
+			return errors.New("a Monero deposit is still open, and on paper money the bot would not hedge the HXMR that it brings. Wait until that order has ended. If you sent no Monero, that takes 45 minutes at most")
+		}
 		account, works = b.mem.Account, b.trouble == ""
 		blind = works && !b.seen()
 		switch {

@@ -670,3 +670,88 @@ func TestOutOnlyOnWhatWasShown(t *testing.T) {
 		t.Fatal(n)
 	}
 }
+
+// A ledger that cannot be read does not hold the standstill for good, and nothing claims
+// that the HXMR did not leave.
+func TestLostAnswerAndNoLedger(t *testing.T) {
+	for name, end := range map[string]func(*rig){
+		"after the time": func(r *rig) { r.ms.Add(ledgerFor.Milliseconds()) },
+		"for a sale":     func(r *rig) { r.mu.Lock(); defer r.mu.Unlock(); r.sell = "sell" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.fund(0.5, 100)
+			s := r.startOut()
+			sig := r.wallet(s.ID, r.k, nil)
+			r.x.SetChaos(fakehl.Chaos{Lose: 1})
+			r.blind.Store(true)
+			_, err := r.s.Sign(s.ID, sig)
+			r.must(err)
+			r.state(sending)
+			r.x.SetChaos(fakehl.Chaos{})
+			end(r)
+			r.over()
+			r.expect(r.newest(), sending, "Do not send it again")
+			if !r.s.Leaving() || !r.s.View().Busy || len(r.moved) != 0 {
+				t.Fatal("it is not settled yet", r.moved)
+			}
+			r.blind.Store(false)
+			r.after(ledgerEvery)
+			r.expect(r.newest(), awaitingDeposit, "The HXMR left your account")
+			if r.s.Leaving() || r.x.Actions["spotSend"] != 1 || !slices.Equal(r.moved, []bool{true}) {
+				t.Fatal(r.x.Actions["spotSend"], r.moved)
+			}
+		})
+	}
+}
+
+// A second page asks for the message before the first has signed, with a wallet on
+// another chain. The first signature is still that of the account.
+func TestTwoPagesSign(t *testing.T) {
+	r := newRig(t)
+	r.fund(0.5, 100)
+	id := r.startOut().ID
+	first := r.wallet(id, r.k, nil)
+	_, err := r.s.Message(id, 1)
+	r.must(err)
+	_, err = r.s.Sign(id, first)
+	r.must(err)
+	r.over()
+	r.expect(r.newest(), awaitingDeposit, "The HXMR left your account")
+}
+
+// Monero that goes back brings no HXMR, so it holds back no buying. The order stays the
+// one that is unfinished.
+func TestInGoingBack(t *testing.T) {
+	for _, state := range []wagyu.State{{Kind: actionRequired, Action: "refund_address"}, {Kind: paused, Reason: "preparing_refund"}} {
+		r := newRig(t)
+		r.fund(0, 1000)
+		r.call = 1
+		_, err := r.s.In(ctx, back)
+		r.must(err)
+		r.see(func(o *wagyu.Order) { o.State = state })
+		if r.s.Coming() || !r.s.View().Busy {
+			t.Fatal(state, r.s.Coming())
+		}
+	}
+}
+
+// An account that the bot has left is not said to be hedged.
+func TestInToAnAccountThatWasLeft(t *testing.T) {
+	r := newRig(t)
+	r.fund(0, 1000)
+	r.call = 1
+	_, err := r.s.In(ctx, back)
+	r.must(err)
+	r.mu.Lock()
+	r.live = ""
+	r.mu.Unlock()
+	s := r.see(func(o *wagyu.Order) { o.State, o.Output = wagyu.State{Kind: completed}, "500000000000" })
+	r.expect(s, completed, "0.5 HXMR arrived", "does not hedge or sell")
+	if strings.Contains(text(s), "The bot hedges it") {
+		t.Fatal(text(s))
+	}
+	if got := r.noted(); !slices.Equal(got, []string{"URGENT The Monero arrived as HXMR on an account that the bot no longer trades on. Look after it at Hyperliquid."}) {
+		t.Fatal(got)
+	}
+}

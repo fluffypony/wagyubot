@@ -3,6 +3,7 @@ package drain
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/fluffypony/wagyubot/internal/wagyu"
 )
@@ -22,13 +23,13 @@ const reviewing = "needs_review"
 func (r *record) needsReview() bool { return r.Read != nil && r.Read.Status == reviewing }
 
 // bridgeShown is shown for an order of the bridge. worth is the USD value of one HXMR.
-func (r *record) bridgeShown(now int64, worth float64, trouble bool) Shown {
+func (r *record) bridgeShown(now int64, live string, worth float64, trouble bool) Shown {
 	s := Shown{ID: r.ID, Kind: r.Dir, Made: r.Made, State: r.State, OrderID: r.OrderID, Account: r.Swap.To, Coin: r.Coin,
 		Amount: amount(r.Swap.Amount, r.Coin), Monero: r.Monero, Open: r.interval(now) == followEvery || r.unfinished(now)}
 	if r.Dir == wagyu.Withdraw {
 		r.outShown(&s, now)
 	} else {
-		r.inShown(&s, now, worth)
+		r.inShown(&s, now, live, worth)
 	}
 	if trouble && r.interval(now) > 0 {
 		s.Text = append(s.Text, noAnswer)
@@ -144,7 +145,10 @@ func (r *record) outShown(s *Shown, now int64) {
 	}
 }
 
-func (r *record) inShown(s *Shown, now int64, worth float64) {
+// leftAlone says what becomes of HXMR on an account that the bot has left.
+const leftAlone = "The bot no longer trades on the account of this order, so it does not hedge or sell the HXMR. Look after it at Hyperliquid."
+
+func (r *record) inShown(s *Shown, now int64, live string, worth float64) {
 	say := func(title string, text ...string) { s.Title, s.Text = title, text }
 	support := func(title string, text ...string) {
 		say(title, text...)
@@ -159,6 +163,11 @@ func (r *record) inShown(s *Shown, now int64, worth float64) {
 	}
 	xmr := func(atomic string) string { return grouped(wholes(atomic, wagyu.XMRDecimals)) + " XMR" }
 	takes := "The bot takes the HXMR when it arrives, also if the call has ended: it hedges it and sells it. Until this order ends, the bot buys no HXMR itself."
+	sells := "The bot hedges it and sells it at the best price it can get. No price is promised."
+	here := strings.EqualFold(live, r.Swap.To)
+	if !here {
+		takes, sells = leftAlone, leftAlone
+	}
 	owed := r.owed()
 	if owed != "" && !r.late(now) {
 		s.Deposit = &Deposit{Address: r.Address, Amount: wholes(owed, wagyu.XMRDecimals), Grouped: grouped(wholes(owed, wagyu.XMRDecimals)),
@@ -215,7 +224,7 @@ func (r *record) inShown(s *Shown, now int64, worth float64) {
 				text = append(text, fmt.Sprintf("It is worth about $%.2f now.", f*worth))
 			}
 		}
-		say(title, append(text, "The bot hedges it and sells it at the best price it can get. No price is promised.")...)
+		say(title, append(text, sells)...)
 	case actionRequired:
 		if o.State.Action == "refund_address" {
 			s.Refund = "Monero"
@@ -247,7 +256,7 @@ func (r *record) inShown(s *Shown, now int64, worth float64) {
 }
 
 // bridgeNews is news for an order of the bridge.
-func (r *record) bridgeNews() (key, line string, urgent bool) {
+func (r *record) bridgeNews(live string) (key, line string, urgent bool) {
 	if r.Dir == wagyu.Withdraw {
 		const needs = "The Monero that you are taking out needs you. Open it on the dashboard."
 		switch {

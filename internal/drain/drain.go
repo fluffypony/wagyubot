@@ -629,7 +629,16 @@ func (s *Service) Coming() bool {
 	now := s.o.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.ContainsFunc(s.orders, func(r *record) bool { return r.Dir == wagyu.Deposit && r.unfinished(now) })
+	return slices.ContainsFunc(s.orders, func(r *record) bool { return r.Dir == wagyu.Deposit && r.unfinished(now) && !r.goingBack() })
+}
+
+// Leaving says that a transfer was signed and the ledger has not yet settled whether the
+// HXMR left.
+func (s *Service) Leaving() bool {
+	now := s.o.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.orders, func(r *record) bool { return r.held() && r.interval(now) > 0 })
 }
 
 var errBusy = errors.New("there is an unfinished order; it has to end before the next one")

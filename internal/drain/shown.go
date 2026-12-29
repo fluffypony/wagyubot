@@ -63,7 +63,7 @@ func called(c Coin) string {
 // one HXMR, or 0.
 func (r *record) show(now int64, live string, worth float64, trouble bool) Shown {
 	if r.Dir != "" {
-		return r.bridgeShown(now, worth, trouble)
+		return r.bridgeShown(now, live, worth, trouble)
 	}
 	return r.shown(now, live, trouble)
 }
@@ -271,7 +271,7 @@ func (r *record) refundChain() int64 {
 // something new, the line, and whether a person must act. It names no number and no address.
 func (r *record) news(live string) (key, line string, urgent bool) {
 	if r.Dir != "" {
-		return r.bridgeNews()
+		return r.bridgeNews(live)
 	}
 	what := "a swap"
 	if r.Coin.Listed {

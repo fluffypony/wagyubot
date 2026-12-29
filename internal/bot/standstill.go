@@ -164,15 +164,20 @@ func (b *Bot) moved(ctx context.Context, out bool) {
 	})
 }
 
-// recountLeft counts the loss limits from here when money that left made them too small
-// for what was lost already. It runs in the loop, after the budget has taken its size.
+// recountLeft counts the loss limits from here when what was lost already passes them
+// only because money that left made the budget smaller. That can happen before anybody
+// knows that it left, so it is watched until the transfer is settled. It runs in the
+// loop, after the budget has taken its size.
 func (b *Bot) recountLeft() {
-	if b.sent == nil || !b.seen() || b.acc != nil && !b.acc.Sure() {
+	if b.mem.Before == 0 || !b.seen() || b.acc == nil || !b.acc.Sure() {
 		return
 	}
-	was := *b.sent
-	b.sent = nil
-	if !was && b.tooMuch() {
+	t := b.e.Main
+	day, total := t.Score.Update(b.now(), t.Score.Profit(t.Equity(b.e.Market)))
+	over := func(budget float64) bool {
+		return day > b.e.Losses.Day*budget || total > b.e.Losses.Total*budget
+	}
+	if over(t.Params.Budget) && !over(b.mem.Before) {
 		b.recount()
 		b.note(store.Info, "bot", "setting", "Money left the account, so the loss limits count from here.")
 	}

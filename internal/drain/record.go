@@ -168,6 +168,11 @@ func (r *record) unfinished(now int64) bool {
 	return false
 }
 
+// goingBack says that Wagyu is returning the Monero of a deposit, so no HXMR will come.
+func (r *record) goingBack() bool {
+	return r.State == actionRequired && r.Read.State.Action == "refund_address" || r.State == paused && r.Read.State.Reason == "preparing_refund"
+}
+
 // short is the notice that less than the amount has arrived.
 func (r *record) short() string {
 	if r.State != awaitingDeposit || r.arrived() == "" || r.Read.State.Notice == nil {
