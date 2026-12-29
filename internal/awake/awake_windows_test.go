@@ -1,6 +1,7 @@
 package awake
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,5 +28,13 @@ func TestKeep(t *testing.T) {
 	release()
 	if holds() {
 		t.Error("the hold did not end")
+	}
+}
+
+// The word that the computer is awake can get lost. The program runs, so it is awake.
+func TestAwakeWithoutTheWord(t *testing.T) {
+	heard(suspend, func(context.Context) {}, func() { t.Error("awake already") })
+	if !Full() {
+		t.Error("asleep for ever if no word comes")
 	}
 }

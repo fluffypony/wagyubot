@@ -3,7 +3,6 @@ package awake
 import (
 	"context"
 	"runtime"
-	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -31,25 +30,26 @@ type subscription struct {
 	callback, context uintptr
 }
 
-// suspended is what Windows has said last. Its clocks run on while it sleeps, so nobody
-// can tell from the time that passed.
-var suspended atomic.Bool
+// A program that runs on Windows is awake. What Windows said last must not say
+// otherwise, or the bot would stand still for ever when the word of the wake gets lost.
+func full() bool { return true }
 
-func full() bool { return !suspended.Load() }
+// heard answers one notice. Windows waits for before to return.
+func heard(kind uintptr, before func(context.Context), after func()) {
+	switch kind {
+	case suspend:
+		ctx, stop := context.WithTimeout(context.Background(), sleepIn)
+		defer stop()
+		before(ctx)
+	case resumeAutomatic, resumeSuspend:
+		after()
+	}
+}
 
 // watch needs no window: Windows calls us on a thread of its own.
 func watch(before func(context.Context), after func()) (func(), error) {
 	to := &subscription{callback: windows.NewCallback(func(_, kind, _ uintptr) uintptr {
-		switch kind {
-		case suspend:
-			suspended.Store(true)
-			ctx, stop := context.WithTimeout(context.Background(), sleepIn)
-			defer stop()
-			before(ctx)
-		case resumeAutomatic, resumeSuspend:
-			suspended.Store(false)
-			after()
-		}
+		heard(kind, before, after)
 		return 0
 	})}
 	if err := register.Find(); err != nil {

@@ -17,9 +17,9 @@ import (
 	"github.com/fluffypony/wagyubot/internal/strategy"
 )
 
-// dozeMost is how long the bot waits for word that the computer is awake again when it
-// seems to be. Without that it would wait for ever if the word got lost. Tests make it
-// shorter.
+// dozeMost is how long the bot runs, without a break, before it takes it that the
+// computer is awake although no word of that came. Without that it would wait for ever
+// if the word got lost. Tests make it shorter.
 var dozeMost = 2 * time.Minute
 
 // gapMost is how far the clock on the wall may move between two looks of the bot, which
@@ -214,6 +214,10 @@ func (b *Bot) mind() {
 	b.wall = wall
 	full := b.opt.Full == nil || b.opt.Full()
 	switch {
+	case b.e.Asleep && gap > gapMost:
+		// The bot did not run: the computer slept. The clocks of Windows run on then, so
+		// the wait begins again.
+		b.sleptAt = now
 	case b.e.Asleep && full && now.Sub(b.sleptAt) > dozeMost:
 		b.woke()
 	case b.e.Asleep:
