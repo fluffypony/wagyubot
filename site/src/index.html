@@ -141,7 +141,7 @@
       </div>
       <div>
         <h3>More bots earn less each</h3>
-        <p>The total returns of all bots are limited. Below is what a budget of $1,000 would earn per day in the backtest for various combined usage of all bots:</p>
+        <p>There is a cap on the combined profits of bots. Here is how much $1,000 would make in a day in the backtest at different levels of total bot usage. We cut off at $25,000 because in the backtest, a bigger amount is simpler to hedge than it is in reality, making results for a larger sum overly rosy:</p>
         <noscript><p>$15.70 with $1,000 in all bots, $15.62 with $3,000, $13.75 with $10,000 and $11.42 with $25,000.</p></noscript>
         <div id="crowd" class="crowd"></div>
       </div>
@@ -278,7 +278,7 @@
     <div class="columns">
       <div>
         <h3>One report is not enough</h3>
-        <p>The bot monitors announcements from Monero, Hyperliquid and six exchanges, and reports from the crypto press and some analysts. One report alone changes nothing. If two publishers report a similar event within six hours, then the bot will respond: if a major exchange delists Monero or there is an outage at Hyperliquid, then it will remove its orders for an hour; if there is a less serious problem, then it will stop buying. How sensitive the bot is to such reports is up to you. It can also wake up your agent to investigate.</p>
+        <p>The bot follows news from Monero, Hyperliquid and six exchanges as well as the crypto press and some analysts. A single report is not enough. Two reports of the same kind of event by different publishers within six hours that are as serious as, for example, a big exchange delisting Monero or an outage at Hyperliquid will cause the bot to remove its orders for an hour. You can increase its sensitivity so that it pauses purchases for less serious issues, too. You can have it wake your agent to look into it.</p>
       </div>
       <div>
         <h3>What the wait costs</h3>
@@ -351,7 +351,7 @@
     <details><summary>What does it cost?</summary><p>WagyuBot is free to use and does not charge any fees. Hyperliquid charges 0.04% in fees on HXMR trades made by the bot from resting limit orders, and 0.045% in fees on hedges. Performance shown on this page is net of these fees.</p></details>
     <details><summary>What do I need to trade with real money?</summary><p>A Hyperliquid account for the bot with a minimum of $100 in USDC, and an API key for the bot authorised using your wallet. This process is guided in the dashboard. If you have no USDC there, <a href="#drain">the drain</a> can turn other coins into it.</p></details>
     <details><summary>Can it take my money?</summary><p>The bot's API key can create and delete orders. Hyperliquid does not permit the key to withdraw or transfer funds. The key is stored in a local file that is only accessible to you. It could be accessed by a process run by you or an AI agent with access to a shell.</p></details>
-    <details><summary>Does it send data about me anywhere?</summary><p>Only when you swap coins through it. It communicates with Hyperliquid, three exchanges that show the price of Monero, Wagyu's public pages, the news sites that it reads, and this website when it checks for updates. Hyperliquid has to see your orders. Nobody else hears from the bot who you are or what you earn, with one exception: if you use it to swap coins, then Wagyu learns the coin, the amount and your accounts. This website does not use cookies or track anybody. The live prices on it go straight from Hyperliquid to your browser.</p></details>
+    <details><summary>Does it send data about me anywhere?</summary><p>Not unless you transfer money with it or hook up an AI agent. It connects to Hyperliquid and three exchanges displaying the price of Monero, to Wagyu's public pages, the news sites that it reads and this website when it checks for updates. Your orders will be visible to Hyperliquid. Your identity or earnings are not reported to anyone else, with two exceptions. If you use it to swap coins or to move Monero in or out, then the amount, your accounts and the addresses that you enter are reported to Wagyu. And if you have an AI agent manage your bot, then its operator sees what the agent reads, including your profit. This website does not use cookies or track anybody. The live prices on it go straight from Hyperliquid to your browser.</p></details>
     <details><summary>Which orders does it place?</summary><p>Resting limit orders in the HXMR/USDC market shown on Wagyu's Pro page, and hedges using Hyperliquid's XMR perpetual. These can be monitored there.</p></details>
     <details><summary>How do I get rid of it?</summary><p>Stop and unwind the bot and run <code>wagyubot uninstall</code>. This will delete the software, background process and integrations with your AI tools.</p></details>
   </div>
