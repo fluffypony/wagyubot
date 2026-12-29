@@ -3,7 +3,7 @@
 -- https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir
 --
 --   mkdir tape && cd tape
---   duckdb -f ../cmd/lab/archive.sql    (some ten minutes; keeps 250 MB)
+--   duckdb -f ../cmd/lab/archive.sql    (some ten minutes; keeps 120 MB)
 --   duckdb -f ../cmd/lab/tape.sql
 --   go run ../cmd/lab -tape . -funding -from 2026-11-23 -to 2026-12-21
 --
