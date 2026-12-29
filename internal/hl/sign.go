@@ -65,6 +65,20 @@ func addressOf(pub *secp256k1.PublicKey) string {
 	return "0x" + hex.EncodeToString(sum[12:])
 }
 
+// Checksummed writes an address with the letters in the case that EIP-55 gives them, by
+// which one can tell that it was copied whole.
+func Checksummed(address string) string {
+	a := strings.ToLower(strings.TrimPrefix(address, "0x"))
+	sum := hex.EncodeToString(keccak([]byte(a)))
+	out := []byte(a)
+	for i := range out {
+		if i < len(sum) && out[i] >= 'a' && sum[i] >= '8' {
+			out[i] -= 'a' - 'A'
+		}
+	}
+	return "0x" + string(out)
+}
+
 func keccak(parts ...[]byte) []byte {
 	h := sha3.NewLegacyKeccak256()
 	for _, p := range parts {

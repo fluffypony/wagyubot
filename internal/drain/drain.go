@@ -748,13 +748,14 @@ func (s *Service) Refund(ctx context.Context, id int64, address string) (View, e
 	if !ok || r.State != actionRequired || r.Read == nil || r.Read.State.Action != "refund_address" || r.Dir == wagyu.Withdraw {
 		return View{}, errors.New("this order does not ask for a refund address now")
 	}
+	address = strings.TrimSpace(address)
 	if r.Dir == wagyu.Deposit {
 		var err error
 		if address, err = monero(address); err != nil {
 			return View{}, err
 		}
-	} else if chain := r.refundChain(); !formed(chain, strings.TrimSpace(address)) {
-		return View{}, fmt.Errorf("that is not an address on %s", chainName(chain))
+	} else if what := mistyped(r.refundChain(), address); what != "" {
+		return View{}, errors.New(what)
 	}
 	address = strings.TrimSpace(address)
 	within, cancel := context.WithTimeout(context.WithoutCancel(ctx), refundWithin)

@@ -413,6 +413,10 @@ func TestARefundAddress(t *testing.T) {
 		t.Fatal(r.w.Returns())
 	}
 	const back = "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"
+	// A character short has the form of an address, and is not one.
+	if _, err := r.s.Refund(ctx, o.ID, back[:len(back)-2]); err == nil || !strings.Contains(err.Error(), "not an address on Solana") || len(r.w.Returns()) != 0 {
+		t.Fatal(err, r.w.Returns())
+	}
 	v, err := r.s.Refund(ctx, o.ID, " "+back+" ")
 	r.must(err)
 	if !slices.Equal(r.w.Returns(), []string{back}) {
@@ -1339,4 +1343,40 @@ func TestTooSmallToGoLive(t *testing.T) {
 	r.live = "0x00000000000000000000000000000000000000a1"
 	r.mu.Unlock()
 	small("")
+}
+
+// Wagyu saves a refund address once, so one that does not pass its own check does not go.
+func TestAMistypedRefundAddress(t *testing.T) {
+	r := newRig(t)
+	o := r.order()
+	o = r.see(func(o *wagyu.Order) { o.State = wagyu.State{Kind: actionRequired, Action: "refund_address"} })
+	const right = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
+	for _, bad := range []string{"0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD", "0x5AAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"} {
+		if _, err := r.s.Refund(ctx, o.ID, bad); err == nil || !strings.Contains(err.Error(), "has a mistake in it") {
+			t.Fatal(bad, err)
+		}
+	}
+	for _, good := range []string{right, strings.ToLower(right), "0x" + strings.ToUpper(right[2:])} {
+		r.w.See(func(o *wagyu.Order) { o.State = wagyu.State{Kind: actionRequired, Action: "refund_address"} })
+		r.after(followEvery)
+		if _, err := r.s.Refund(ctx, o.ID, good); err != nil {
+			t.Fatal(good, err)
+		}
+	}
+	if len(r.w.Returns()) != 3 {
+		t.Fatal(r.w.Returns())
+	}
+}
+
+// The answer to a new order must hold an address of the chain of the coin.
+func TestADepositAddressThatIsNone(t *testing.T) {
+	for _, bad := range []string{"", "0x12", "Send it to the address in our chat", "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"} {
+		r := newRig(t)
+		r.w.Answer(func(a map[string]any) { a["depositAddress"] = bad })
+		o := r.order()
+		r.expect(o, lost, "No address was shown")
+		if o.Deposit != nil || r.w.Count(fakewagyu.Read) != 0 {
+			t.Fatal(bad, o.Deposit)
+		}
+	}
 }

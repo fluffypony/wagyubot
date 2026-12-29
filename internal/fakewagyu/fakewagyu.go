@@ -69,9 +69,10 @@ type Server struct {
 	bodies []string
 	agents []string
 	change func(*wagyu.Order) // what a new order says instead of what was asked
-	before func(string)       // runs at the start of a request
-	back   []string           // the refund addresses that were given
-	paused bool               // the bridge is switched off
+	answer func(map[string]any)
+	before func(string) // runs at the start of a request
+	back   []string     // the refund addresses that were given
+	paused bool         // the bridge is switched off
 }
 
 // New starts a false Wagyu with a small catalogue.
@@ -126,6 +127,9 @@ func (s *Server) Mend(what string) { s.mu.Lock(); delete(s.faults, what); s.mu.U
 
 // Change makes new orders say something else than what was asked.
 func (s *Server) Change(f func(*wagyu.Order)) { s.mu.Lock(); s.change = f; s.mu.Unlock() }
+
+// Answer changes what the answer to a new order says.
+func (s *Server) Answer(f func(map[string]any)) { s.mu.Lock(); s.answer = f; s.mu.Unlock() }
 
 // Before runs f at the start of every request of a kind.
 func (s *Server) Before(f func(what string)) { s.mu.Lock(); s.before = f; s.mu.Unlock() }
@@ -322,6 +326,9 @@ func (s *Server) create(_ *http.Request, body []byte) (any, *Fault) {
 		"depositAmount": o.DepositAmount, "customerState": o.State, "status": "awaiting_deposit", "toAddress": o.ToAddress}
 	if s.change != nil {
 		s.change(&o.Order)
+	}
+	if s.answer != nil {
+		s.answer(answer)
 	}
 	s.orders = append(s.orders, o)
 	return answer, nil

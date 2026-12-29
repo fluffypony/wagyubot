@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/big"
 	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/fluffypony/wagyubot/internal/hl"
 	"github.com/fluffypony/wagyubot/internal/wagyu"
 )
 
@@ -101,6 +103,30 @@ func formed(chain int64, address string) bool {
 		return solanaForm.MatchString(address)
 	}
 	return evmForm.MatchString(address)
+}
+
+// mistyped says what is wrong with an address that a person typed, or "". Wagyu saves a
+// refund address once, so the form alone is not enough: a Solana address is 32 bytes, and
+// on chains like Ethereum the case of the letters checks the rest, where both are used.
+func mistyped(chain int64, address string) string {
+	if !formed(chain, address) || chain == wagyu.Solana && !bytes32(address) {
+		return "that is not an address on " + chainName(chain)
+	}
+	if hex := address[2:]; chain != wagyu.Solana && hex != strings.ToLower(hex) && hex != strings.ToUpper(hex) && address != hl.Checksummed(address) {
+		return "that address has a mistake in it; copy it again from your wallet"
+	}
+	return ""
+}
+
+// bytes32 says that a word of base58 stands for 32 bytes.
+func bytes32(word string) bool {
+	const letters = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+	n := new(big.Int)
+	for _, c := range word {
+		n.Add(n.Mul(n, big.NewInt(58)), big.NewInt(int64(strings.IndexRune(letters, c))))
+	}
+	zeros := len(word) - len(strings.TrimLeft(word, "1"))
+	return zeros+len(n.Bytes()) == 32
 }
 
 // sameAddress compares two addresses of a chain. Letters of either case mean the same on
