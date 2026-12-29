@@ -92,11 +92,16 @@ func xmrFloat(atomic string) float64 {
 type OutRequest struct {
 	Amount  string `json:"amount"`
 	Address string `json:"address"`
+	// What the estimate showed, for the order itself, as in Request.
+	SeenAccount string `json:"seenAccount,omitempty"`
+	SeenOut     string `json:"seenOut,omitempty"`
 }
 
 // OutEstimate is what taking Monero out would bring and cost now. Each cost is also a
 // share of the amount, in percent.
 type OutEstimate struct {
+	Account      string `json:"account"` // that the HXMR leaves
+	Out          string `json:"out"`     // what arrives in the smallest unit, to send back with an order
 	Amount       string `json:"amount"`
 	Address      string `json:"address"`
 	Arrives      string `json:"arrives"` // XMR
@@ -110,7 +115,7 @@ type OutEstimate struct {
 	Dear         bool   `json:"dear,omitempty"` // under $50, where the 1 USDC weighs
 	First        bool   `json:"first,omitempty"`
 
-	atomic, net string
+	atomic string
 }
 
 // QuoteOut says what taking Monero out would bring.
@@ -151,12 +156,12 @@ func (s *Service) QuoteOut(ctx context.Context, q OutRequest) (*OutEstimate, err
 	first := !slices.ContainsFunc(s.orders, func(r *record) bool { return r.Dir == wagyu.Withdraw && r.State == completed })
 	s.mu.Unlock()
 	return &OutEstimate{
-		Amount: wholes(amount, wagyu.XMRDecimals), Address: to,
+		Account: live, Out: quote.Net, Amount: wholes(amount, wagyu.XMRDecimals), Address: to,
 		Arrives: wholes(quote.Net, wagyu.XMRDecimals), Fee: wholes(quote.Fee, wagyu.XMRDecimals), FeePercent: share(xmrFloat(quote.Fee) / xmrFloat(amount)),
 		USDC: strconv.Itoa(newAccountFee), USDCPercent: share(newAccountFee / value),
 		Hedge: strconv.FormatFloat(value*h.Hedge, 'f', 2, 64), HedgePercent: share(h.Hedge),
 		Value: strconv.FormatFloat(value, 'f', 2, 64), Dear: value < dearUnder, First: first,
-		atomic: amount, net: quote.Net,
+		atomic: amount,
 	}, nil
 }
 
@@ -181,8 +186,15 @@ func (s *Service) Out(ctx context.Context, q OutRequest) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
+	// The order is made on what the person saw, or not at all.
+	if !strings.EqualFold(q.SeenAccount, e.Account) {
+		return View{}, errors.New("the account is not the one that was shown; look at the estimate again")
+	}
+	if muchLess(e.Out, q.SeenOut) {
+		return View{}, fmt.Errorf("Wagyu now gives less than was shown, about %s XMR; look at the estimate again", e.Arrives)
+	}
 	now := s.o.Now()
-	r := record{Dir: wagyu.Withdraw, State: stilling, Made: now, Since: now, Coin: hxmrCoin, Expected: e.net, Monero: e.Address,
+	r := record{Dir: wagyu.Withdraw, State: stilling, Made: now, Since: now, Coin: hxmrCoin, Expected: e.Out, Monero: e.Address,
 		Swap: wagyu.Swap{To: s.o.Live(), Amount: e.atomic}}
 	if err := s.add(ctx, &r); err != nil {
 		return View{}, err

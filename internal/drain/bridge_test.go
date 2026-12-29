@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math/big"
 	"net/http"
 	"slices"
 	"strings"
@@ -153,10 +154,20 @@ func (r *rig) over() {
 
 var out = OutRequest{Amount: "0.1", Address: standard}
 
+// out takes Monero out as the page does: on the estimate that it has just shown.
+func (r *rig) out(q OutRequest) (View, error) {
+	e, err := r.s.QuoteOut(ctx, q)
+	if err != nil {
+		return View{}, err
+	}
+	q.SeenAccount, q.SeenOut = e.Account, e.Out
+	return r.s.Out(ctx, q)
+}
+
 // start takes 0.1 XMR out, up to the signature.
 func (r *rig) startOut() Shown {
 	r.t.Helper()
-	_, err := r.s.Out(ctx, out)
+	_, err := r.out(out)
 	r.must(err)
 	return r.state(signing)
 }
@@ -200,10 +211,10 @@ func TestOut(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 
-	_, err = r.s.Out(ctx, out)
+	_, err = r.out(out)
 	r.must(err)
 	// A second tab presses the button too: one withdrawal at a time.
-	if _, err := r.s.Out(ctx, out); err == nil {
+	if _, err := r.out(out); err == nil {
 		t.Fatal("two at once")
 	}
 	s := r.state(signing)
@@ -253,24 +264,24 @@ func TestOut(t *testing.T) {
 
 func TestOutRefusesBeforeAnything(t *testing.T) {
 	r := newRig(t)
-	if _, err := r.s.Out(ctx, out); err == nil {
+	if _, err := r.out(out); err == nil {
 		t.Fatal("without a live account")
 	}
 	r.fund(0.5, 100)
 	for _, q := range []OutRequest{
-		{"0.00499999", standard}, // the least, less one unit
-		{"0.100000001", standard}, {"0.6", standard}, {"0", standard}, {"-0.1", standard}, {"0,1", standard}, {"1e-2", standard},
-		{"0.1", ""}, {"0.1", standard[:94] + "Q"}, {"0.1", address(19, 72)},
+		{Amount: "0.00499999", Address: standard}, // the least, less one unit
+		{Amount: "0.100000001", Address: standard}, {Amount: "0.6", Address: standard}, {Amount: "0", Address: standard}, {Amount: "-0.1", Address: standard}, {Amount: "0,1", Address: standard}, {Amount: "1e-2", Address: standard},
+		{Amount: "0.1", Address: ""}, {Amount: "0.1", Address: standard[:94] + "Q"}, {Amount: "0.1", Address: address(19, 72)},
 	} {
-		if _, err := r.s.Out(ctx, q); err == nil {
+		if _, err := r.out(q); err == nil {
 			t.Errorf("%+v passed", q)
 		}
 	}
-	if _, err := r.s.QuoteOut(ctx, OutRequest{"0.005", sub}); err != nil {
+	if _, err := r.s.QuoteOut(ctx, OutRequest{Amount: "0.005", Address: sub}); err != nil {
 		t.Error("the least:", err)
 	}
 	r.w.Pause(true)
-	if _, err := r.s.Out(ctx, out); err == nil || !strings.Contains(err.Error(), "switched its bridge off") {
+	if _, err := r.out(out); err == nil || !strings.Contains(err.Error(), "switched its bridge off") {
 		t.Error(err)
 	}
 	if r.stands != 0 || r.w.Count(fakewagyu.Create) != 0 || len(r.s.View().Orders) != 0 {
@@ -319,7 +330,7 @@ func TestOutEndsBeforeTheSignature(t *testing.T) {
 			r := newRig(t)
 			r.fund(0.5, 100)
 			c.break_(r)
-			_, err := r.s.Out(ctx, out)
+			_, err := r.out(out)
 			r.must(err)
 			r.over()
 			s := r.state(c.state)
@@ -342,7 +353,7 @@ func TestAddressComesLater(t *testing.T) {
 	r.fund(0.5, 100)
 	var real string
 	r.w.Change(func(o *wagyu.Order) { real, o.SendTo = o.SendTo, "" })
-	_, err := r.s.Out(ctx, out)
+	_, err := r.out(out)
 	r.must(err)
 	r.until("a read", func() bool { return r.w.Count(fakewagyu.Read) > 0 })
 	r.w.See(func(o *wagyu.Order) { o.SendTo = real })
@@ -479,7 +490,7 @@ func TestRestartDuringOut(t *testing.T) {
 		r.fund(0.5, 100)
 		hold := make(chan struct{})
 		r.onStand = func() { <-hold }
-		_, err := r.s.Out(ctx, out)
+		_, err := r.out(out)
 		r.must(err)
 		go func() { time.Sleep(50 * time.Millisecond); close(hold) }()
 		r.restart()
@@ -586,7 +597,7 @@ func TestIn(t *testing.T) {
 	if _, err := r.s.In(ctx, back); err == nil {
 		t.Fatal("a second one at once")
 	}
-	if _, err := r.s.Out(ctx, out); err == nil {
+	if _, err := r.out(out); err == nil {
 		t.Fatal("a withdrawal at the same time")
 	}
 	// The call ends, and the order goes on.
@@ -636,5 +647,26 @@ func TestInReadsBackSomethingElse(t *testing.T) {
 	r.after(time.Hour)
 	if r.w.Count(fakewagyu.Create) != 1 {
 		t.Fatal("asked again")
+	}
+}
+
+// Nothing is taken down for an account or an estimate other than the one that was shown.
+func TestOutOnlyOnWhatWasShown(t *testing.T) {
+	r := newRig(t)
+	r.fund(2, 100)
+	e, err := r.s.QuoteOut(ctx, out)
+	r.must(err)
+	more, _ := new(big.Int).SetString(e.Out, 10)
+	more.Mul(more, big.NewInt(2))
+	for want, q := range map[string]OutRequest{
+		"not the one that was shown": {Amount: out.Amount, Address: out.Address, SeenOut: e.Out},
+		"less than was shown":        {Amount: out.Amount, Address: out.Address, SeenAccount: e.Account, SeenOut: more.String()},
+	} {
+		if _, err := r.s.Out(ctx, q); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+	if n := len(r.s.View().Orders); n != 0 {
+		t.Fatal(n)
 	}
 }

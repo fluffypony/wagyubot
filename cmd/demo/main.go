@@ -226,10 +226,10 @@ func (d *demo) handler(site string) http.Handler {
 	post("/api/drain/quote", func(w *world, q request) (any, error) { return w.swaps.Quote(context.Background(), asked(q)) })
 	post("/api/drain/order", func(w *world, q request) (any, error) { return w.swaps.Order(context.Background(), asked(q)) })
 	post("/api/drain/out/quote", func(w *world, q request) (any, error) {
-		return w.swaps.QuoteOut(context.Background(), drain.OutRequest{Amount: q.Amount, Address: q.Address})
+		return w.swaps.QuoteOut(context.Background(), drain.OutRequest{Amount: q.Amount, Address: q.Address, SeenAccount: q.SeenAt, SeenOut: q.SeenOut})
 	})
 	post("/api/drain/out", func(w *world, q request) (any, error) {
-		return w.swaps.Out(context.Background(), drain.OutRequest{Amount: q.Amount, Address: q.Address})
+		return w.swaps.Out(context.Background(), drain.OutRequest{Amount: q.Amount, Address: q.Address, SeenAccount: q.SeenAt, SeenOut: q.SeenOut})
 	})
 	post("/api/drain/out/message", func(w *world, q request) (any, error) { return w.swaps.message(q.ID, q.ChainID) })
 	post("/api/drain/out/sign", func(w *world, q request) (any, error) { return w.swaps.sign(q.ID, q.Signature) })

@@ -158,7 +158,7 @@ func (r *record) inShown(s *Shown, now int64, worth float64) {
 		}
 	}
 	xmr := func(atomic string) string { return grouped(wholes(atomic, wagyu.XMRDecimals)) + " XMR" }
-	takes := "The bot takes the HXMR when it arrives, also if the call has ended: it hedges it and sells it."
+	takes := "The bot takes the HXMR when it arrives, also if the call has ended: it hedges it and sells it. Until this order ends, the bot buys no HXMR itself."
 	owed := r.owed()
 	if owed != "" && !r.late(now) {
 		s.Deposit = &Deposit{Address: r.Address, Amount: wholes(owed, wagyu.XMRDecimals), Grouped: grouped(wholes(owed, wagyu.XMRDecimals)),

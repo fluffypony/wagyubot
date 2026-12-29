@@ -92,7 +92,13 @@ func (d *swaps) seedBridge(scene string) error {
 	}
 	switch scene {
 	case "outsign", "outdone":
-		if _, err := d.Out(ctx, drain.OutRequest{Amount: "0.25", Address: demoMonero}); err != nil {
+		q := drain.OutRequest{Amount: "0.25", Address: demoMonero}
+		e, err := d.QuoteOut(ctx, q)
+		if err != nil {
+			return err
+		}
+		q.SeenAccount, q.SeenOut = e.Account, e.Out
+		if _, err := d.Out(ctx, q); err != nil {
 			return err
 		}
 		if err := d.await("signing"); err != nil || scene == "outsign" {

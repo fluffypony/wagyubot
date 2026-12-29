@@ -44,7 +44,7 @@ func (r *rig) newest() drain.Shown {
 // out takes 0.5 XMR out, up to the signature.
 func (r *rig) out() drain.Shown {
 	r.t.Helper()
-	_, err := r.b.Drain().Out(ctx, drain.OutRequest{Amount: "0.5", Address: moneroAt})
+	_, err := takeOut(r.b, "0.5")
 	r.must(err)
 	r.until("something to sign", func(*State) bool { return r.newest().State == "signing" })
 	return r.newest()
@@ -192,7 +192,7 @@ func TestLossLimitsAfterMoneyLeft(t *testing.T) {
 	if n := r.b.State().Needs; len(n) != 0 {
 		t.Fatal(n)
 	}
-	_, err := r.b.Drain().Out(ctx, drain.OutRequest{Amount: "1.8", Address: moneroAt})
+	_, err := takeOut(r.b, "1.8")
 	r.must(err)
 	r.until("something to sign", func(*State) bool { return r.newest().State == "signing" })
 	r.sign(r.newest().ID)
@@ -201,4 +201,15 @@ func TestLossLimitsAfterMoneyLeft(t *testing.T) {
 	if s := r.b.State(); len(s.Needs) != 0 || s.Phase != Trading || s.Controls.Budget != 1000 {
 		t.Fatal(s.Phase, s.Headline, s.Needs, s.Controls)
 	}
+}
+
+// takeOut takes Monero out as the page does: on the estimate that it has just shown.
+func takeOut(b *Bot, amount string) (drain.View, error) {
+	q := drain.OutRequest{Amount: amount, Address: moneroAt}
+	e, err := b.Drain().QuoteOut(ctx, q)
+	if err != nil {
+		return drain.View{}, err
+	}
+	q.SeenAccount, q.SeenOut = e.Account, e.Out
+	return b.Drain().Out(ctx, q)
 }

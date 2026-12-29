@@ -203,7 +203,7 @@ export function monero(state, swaps) {
   const holding = () => `The account holds ${view.hxmr} HXMR, also what rests in the bot's offers.`;
 
   // Shared by both forms: the errors, and one request at a time.
-  function submit(button, words, out, path, request, done) {
+  function submit(button, words, out, path, request, done, failed) {
     return async (event) => {
       event.preventDefault();
       const q = request();
@@ -220,7 +220,10 @@ export function monero(state, swaps) {
         parts.newest.querySelector("h3")?.focus();
         parts.newest.scrollIntoView({ block: "nearest" });
       } catch (error) {
-        if (same()) out.replaceChildren(failure(error.message));
+        if (same()) {
+          out.replaceChildren(failure(error.message));
+          failed?.();
+        }
       } finally {
         button.disabled = false;
         text(button, words);
@@ -247,11 +250,13 @@ export function monero(state, swaps) {
     let timer;
     let quoted = 0;
     const request = () => (amount.value.trim() && address.value.trim() ? { amount: amount.value.trim(), address: address.value.trim() } : null);
-    function quote() {
+    let estimated; // the estimate that is on the screen
+    // keep leaves the reason why nothing was done on the screen.
+    function quote(keep) {
       clearTimeout(timer);
       const n = ++quoted;
       decide.hidden = true;
-      out.replaceChildren();
+      if (keep !== true) out.replaceChildren();
       const q = request();
       if (!q) return estimate.replaceChildren();
       estimate.replaceChildren(h("p", { class: "quiet" }, "Asking Wagyu what it brings\u2026"));
@@ -259,6 +264,7 @@ export function monero(state, swaps) {
         try {
           const e = await post("/api/drain/out/quote", q);
           if (!flow || n !== quoted) return;
+          estimated = e;
           estimate.replaceChildren(
             h("dl", { class: "rows" },
               row("You send", `${e.amount} HXMR, worth about $${e.value}`),
@@ -277,7 +283,7 @@ export function monero(state, swaps) {
     }
     amount.addEventListener("input", quote);
     address.addEventListener("input", quote);
-    return h("form", { novalidate: true, onsubmit: submit(button, words, out, "/api/drain/out", () => (decide.hidden ? null : request()), () => { amount.value = ""; quote(); }) },
+    return h("form", { novalidate: true, onsubmit: submit(button, words, out, "/api/drain/out", () => (decide.hidden ? null : { ...request(), seenAccount: estimated.account, seenOut: estimated.out }), () => { amount.value = ""; quote(); }, () => quote(true)) },
       h("p", { class: "to", "data-holds": true }, holding()),
       amountLabel, amount, addressLabel, address, estimate, decide);
   }
