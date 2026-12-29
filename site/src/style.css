@@ -151,7 +151,16 @@ h1 {
   font-weight: 600;
   transition: transform 140ms var(--ease-out);
 }
-.copy:active { transform: scale(0.97); }
+.go {
+  min-height: 46px;
+  padding-inline: 1.4rem;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  transition: transform 140ms var(--ease-out);
+}
+.copy:active, .go:active { transform: scale(0.97); }
 .fine { margin-top: 0.9rem; font-size: 0.95rem; color: var(--ink-2); }
 
 /* Live figures */
@@ -315,6 +324,16 @@ td + td, th + th { text-align: right; }
 .risks dd { font-size: 1rem; line-height: 1.55; }
 .risks dd:nth-of-type(1) { color: var(--ink-2); }
 
+/* The drain: a basin, a pipe and the bot's bowl */
+
+.flush { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem 1.2rem; }
+.basins { display: flex; align-items: center; margin: 2.2rem 8px 1.8rem; }
+.basins canvas { display: block; min-width: 0; aspect-ratio: 1; border-radius: 50%; border: 1px solid var(--line-strong); box-shadow: 0 0 0 7px var(--sunken), 0 0 0 8px var(--line-strong); }
+#drain-in { flex: 0 1 23rem; }
+#drain-out { flex: 0 1 13rem; }
+.pipe { flex: 1 1 3rem; height: 16px; margin-inline: 8px; border-block: 1px solid var(--line-strong); background: var(--sunken); overflow: hidden; }
+.pipe i { display: block; width: 32%; height: 100%; border-radius: 8px; background: linear-gradient(to right, var(--ink), var(--buy)); transform: translateX(-105%); }
+
 /* The agent */
 
 .rights ul { display: grid; gap: 0.7rem; }
@@ -399,7 +418,7 @@ footer a { color: var(--ink); }
 
 @media (hover: hover) and (pointer: fine) {
   .top nav a:hover, .name:hover { color: var(--buy-text); }
-  .copy:hover { filter: brightness(1.08); }
+  .copy:hover, .go:hover { filter: brightness(1.08); }
   .tabs button:hover, .steps button:hover, .segments span:hover { color: var(--ink); }
 }
 
@@ -430,6 +449,10 @@ footer a { color: var(--ink); }
   .figures { grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr)); }
   .steps button { padding-right: 0; }
   .cmd { flex-direction: column; align-items: stretch; padding: 0.9rem; }
+  .basins { flex-direction: column; }
+  #drain-in { flex: none; width: min(100%, 18rem); }
+  #drain-out { flex: none; width: min(60%, 10rem); }
+  .pipe { flex: none; width: 2.6rem; margin: 1.3rem 0; rotate: 90deg; }
   .cmd code { font-size: 0.85rem; text-wrap: balance; }
   footer { grid-template-columns: 1fr; }
   .text h2 { margin-top: 3.4rem; padding-top: 1.8rem; }
@@ -445,7 +468,7 @@ footer a { color: var(--ink); }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .copy:active { transform: none; }
+  .copy:active, .go:active { transform: none; }
 }
 
 /* These themes drop the backgrounds and shadows that show what is chosen */
@@ -453,12 +476,13 @@ footer a { color: var(--ink); }
   .segments input:checked + span { outline: 2px solid Highlight; outline-offset: -2px; }
   .segments input:focus-visible + span { outline-offset: 2px; }
   .tabs button::after { background: Highlight; forced-color-adjust: none; }
+  .go { border: 2px solid ButtonText; }
   .steps [aria-current] { border-top-color: Highlight; }
 }
 
 /* Without scripts: what they fill or move goes, and a line says so */
 @media (scripting: none) {
-  .live dl, .tabs, .copy, .result, .trip, #trip-note, .real figure, #news figure, #tests figure, #ink-note { display: none; }
+  .live dl, .tabs, .copy, .result, .trip, #trip-note, .real figure, #drain figure, #news figure, #tests figure, #ink-note { display: none; }
   .big + noscript { display: block; margin-top: 1rem; }
 }
 

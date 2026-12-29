@@ -7,7 +7,7 @@
 .stage { padding-bottom: clamp(3rem, 7vw, 6rem); font-variant-numeric: tabular-nums; }
 .stage > * + *, #live-view > * + * { margin-top: 1.4rem; }
 .setup { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem 1.4rem; }
-.go, .play {
+.play {
   min-height: 46px;
   padding-inline: 1.4rem;
   border-radius: 10px;
@@ -24,7 +24,7 @@
   font-weight: 500;
   transition: transform 140ms var(--ease-out);
 }
-.go:active, .play:active, .jump:active { transform: scale(0.97); }
+.play:active, .jump:active { transform: scale(0.97); }
 .stage button:disabled { opacity: 0.45; cursor: default; transform: none; }
 
 /* Two lines are kept free, so that nothing below jumps when the text changes. */
@@ -102,7 +102,7 @@ circle.fill.asks { fill: var(--sell); }
 .last .install .cmd { margin-top: 0; max-width: none; }
 
 @media (hover: hover) and (pointer: fine) {
-  .go:hover, .play:not(:disabled):hover { filter: brightness(1.08); }
+  .play:not(:disabled):hover { filter: brightness(1.08); }
   .jump:not(:disabled):hover, .log button:hover { background: var(--sunken); }
 }
 
@@ -125,7 +125,7 @@ circle.fill.asks { fill: var(--sell); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .go:active, .play:active, .jump:active { transform: none; }
+  .play:active, .jump:active { transform: none; }
 }
 
 @media (forced-colors: active) {
@@ -135,7 +135,7 @@ circle.fill.asks { fill: var(--sell); }
   circle.fill.bids { fill: CanvasText; }
   circle.fill.asks { fill: Highlight; }
   .keys .key::before { forced-color-adjust: none; }
-  .go, .play { border: 2px solid ButtonText; }
+  .play { border: 2px solid ButtonText; }
 }
 
 @media (scripting: none) {

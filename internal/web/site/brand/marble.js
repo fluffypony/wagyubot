@@ -10,8 +10,8 @@ const SHORTEST_EDGE = 1.3; // a shorter one loses one
 const MOST_POINTS = 700;
 
 const INKS = {
-  light: { paper: "#fbfcfd", buy: ["#0072e5", "#4da6ff", "#083a86", "#a3d1ff"], sell: ["#f26822", "#ff9d63", "#a83a00", "#ffc9a8"] },
-  dark: { paper: "#0a0e14", buy: ["#0081ff", "#5db0ff", "#0b4fb3", "#a5d3ff"], sell: ["#f26822", "#ff9d63", "#b8450a", "#ffc9a8"] },
+  light: { paper: "#fbfcfd", buy: ["#0072e5", "#4da6ff", "#083a86", "#a3d1ff"], sell: ["#f26822", "#ff9d63", "#a83a00", "#ffc9a8"], coin: ["#0b1220", "#2c3849", "#475468", "#0b1220"] },
+  dark: { paper: "#0a0e14", buy: ["#0081ff", "#5db0ff", "#0b4fb3", "#a5d3ff"], sell: ["#f26822", "#ff9d63", "#b8450a", "#ffc9a8"], coin: ["#eef3fa", "#c3ccd9", "#9aa7ba", "#eef3fa"] },
 };
 
 /** The size of a trade's drop in CSS pixels, for a picture of a certain width. */
@@ -26,6 +26,9 @@ export class Marble {
     this.rings = []; // oldest first: {points, n, ink: [side, shade] or null for clear water}
     this.growing = [];
     this.waves = [];
+    this.floats = []; // words that swim along: {x, y, turned, gone()}, drawn by over
+    this.drains = [];
+    this.over = null; // draws what is above the ink
     this.breath = 0;
     this.frame = 0;
     this.dark = matchMedia("(prefers-color-scheme: dark)");
@@ -49,6 +52,10 @@ export class Marble {
           p[i + 1] += dy;
         }
       }
+      for (const f of [...this.floats, ...this.drains]) {
+        f.x += dx;
+        f.y += dy;
+      }
     }
     this.width = width;
     this.height = height;
@@ -62,15 +69,18 @@ export class Marble {
    * Drops the ink of one trade.
    * @param {{x: number, y: number, size: number, side: "buy"|"sell", rings?: number, time?: number, breath?: number}} trade
    *   Place and size in CSS pixels. rings is how many lines it leaves, time how many ms
-   *   it takes, breath how much the water moves afterwards.
+   *   it takes, breath how much the water moves afterwards. The side "coin" is a meme coin:
+   *   a dark disc with a rim.
    */
   drop({ x, y, size, side, rings = 2, time = 900, breath = 1 }) {
     const first = Math.floor(Math.random() * 4);
     const layers = [];
-    for (let i = 0; i < rings; i++) {
+    for (let i = 0; i < rings && side !== "coin"; i++) {
       const r = size * (1 - i / (rings + 1));
       layers.push({ ink: [side, (first + i) % 4], r }, { ink: null, r: r * 0.885 });
     }
+    // Each layer pushes the one before outward, so these give a disc of 0.8 and a thin rim.
+    if (side === "coin") layers.push({ ink: ["coin", 0], r: size * 0.475 }, { ink: null, r: size * 0.367 }, { ink: ["coin", first], r: size * 0.8 });
     this.growing.push({ x, y, layers, at: 0, area: 0, spent: 0, time: time / layers.length, ring: null });
     this.breath = Math.max(this.breath, breath);
     this.stir();
@@ -79,6 +89,59 @@ export class Marble {
     while (this.growing.length) this.move(16);
     this.breath = 0;
     this.draw();
+  }
+
+  /**
+   * Opens a drain for some ms. All that floats turns around it, the nearer the faster,
+   * and what is nearer than reach goes down. It is the opposite of a drop: it takes area
+   * away at one place. Several may be open at once.
+   * @param {{x: number, y: number, reach: number, turns?: number, ms?: number}} drain
+   *   turns is how often the water goes round at half of the reach.
+   */
+  open({ x, y, reach, turns = 1, ms = 2600 }) {
+    const area = reach * reach;
+    this.drains.push({ x, y, area, turn: (turns * TAU * area) / 4, ms, spent: 0 });
+    if (!this.calm.matches) return this.run();
+    while (this.move(16));
+    this.draw();
+  }
+
+  /** Lets some ms of water go down the drains. */
+  sink(ms) {
+    for (const d of this.drains) {
+      const until = (t) => (t >= d.ms ? 1 : (t / d.ms) ** 2 * (3 - (2 * t) / d.ms)); // opens and closes gently
+      const part = until(d.spent + ms) - until(d.spent);
+      d.spent += ms;
+      const steps = Math.max(1, Math.ceil(part * 120)); // or a line that turns fast gets corners
+      const [less, turn] = [(d.area * part) / steps, (d.turn * part) / steps];
+      for (let i = 0; i < steps; i++) {
+        for (const ring of this.rings) {
+          const { points: p, n } = ring;
+          for (let k = 0; k < n * 2; k += 2) {
+            const [a, b] = around(p[k] - d.x, p[k + 1] - d.y, less, turn);
+            p[k] = d.x + a;
+            p[k + 1] = d.y + b;
+          }
+          refine(ring);
+        }
+        for (const f of this.floats) {
+          const [a, b, w] = around(f.x - d.x, f.y - d.y, less, turn);
+          f.x = d.x + a;
+          f.y = d.y + b;
+          f.turned += w;
+        }
+      }
+      this.rings = this.rings.filter(({ points: p, n }) => {
+        for (let k = 0; k < n * 2; k += 2) if (Math.abs(p[k] - d.x) > CORE || Math.abs(p[k + 1] - d.y) > CORE) return true;
+        return false;
+      });
+      this.floats = this.floats.filter((f) => {
+        if (Math.hypot(f.x - d.x, f.y - d.y) > CORE) return true;
+        f.gone?.();
+        return false;
+      });
+    }
+    this.drains = this.drains.filter((d) => d.spent < d.ms);
   }
 
   /** The water is never quite still: a few slow waves bend every ring a little. */
@@ -142,7 +205,7 @@ export class Marble {
       const steps = Math.min(12, Math.ceil((Math.sqrt(area) - from) / 4));
       for (let i = 1; i <= steps; i++) {
         const r = from + ((Math.sqrt(area) - from) * i) / steps;
-        push(this.rings, g.x, g.y, r * r - g.area);
+        push(this.rings, this.floats, g.x, g.y, r * r - g.area);
         g.area = r * r;
         for (const ring of this.rings) refine(ring);
       }
@@ -168,7 +231,11 @@ export class Marble {
 
   /** Lets some ms pass: drops grow and the water moves. Says whether anything still does. */
   move(ms) {
-    const busy = this.step(ms) || this.combed;
+    let busy = this.step(ms) || this.combed;
+    if (this.drains.length) {
+      this.sink(ms);
+      busy = true;
+    }
     this.combed = false;
     if (!busy) this.breath *= Math.exp(-ms / 800);
     const moves = this.breath > 0.02;
@@ -207,6 +274,7 @@ export class Marble {
       ctx.fillStyle = ink ? inks[ink[0]][ink[1]] : inks.paper;
       ctx.fill();
     }
+    this.over?.(ctx);
   }
 }
 
@@ -221,17 +289,36 @@ function circle(x, y, ink) {
 }
 
 /** Everything makes room for more area (a squared radius) at a place. */
-function push(rings, x, y, more) {
+function push(rings, floats, x, y, more) {
   if (more <= 0) return;
+  const f = (a, b) => Math.sqrt(1 + more / Math.max(a * a + b * b, 0.01));
   for (const { points: p, n } of rings) {
     for (let i = 0; i < n * 2; i += 2) {
       const a = p[i] - x;
       const b = p[i + 1] - y;
-      const f = Math.sqrt(1 + more / Math.max(a * a + b * b, 0.01));
-      p[i] = x + a * f;
-      p[i + 1] = y + b * f;
+      const by = f(a, b);
+      p[i] = x + a * by;
+      p[i + 1] = y + b * by;
     }
   }
+  for (const w of floats) {
+    const by = f(w.x - x, w.y - y);
+    w.x = x + (w.x - x) * by;
+    w.y = y + (w.y - y) * by;
+  }
+}
+
+const CORE = 7; // CSS pixels; under a drain nobody sees what happens
+
+/** Where a point at a, b goes when a drain at 0, 0 takes some area, and how far it turned. */
+function around(a, b, less, turn) {
+  const d = a * a + b * b;
+  if (d <= less) return [0, 0, 0];
+  const f = Math.sqrt(1 - less / d);
+  const w = turn / Math.max(d, CORE * CORE);
+  const c = Math.cos(w) * f;
+  const s = Math.sin(w) * f;
+  return [a * c - b * s, a * s + b * c, w];
 }
 
 /** Keeps the points of a line about evenly far apart while it stretches and shrinks. */

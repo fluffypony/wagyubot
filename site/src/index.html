@@ -20,6 +20,7 @@
 <link rel="stylesheet" href="/brand/tokens.css">
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/main.js"></script>
+<script type="module" src="/drain.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the content</a>
@@ -173,6 +174,38 @@
         <dd>The bot starts by paper trading and uses 25% of the budget, but at least $100, for the first day of real trading. Its key is able to trade but not withdraw. Give it a separate account and start with a small budget.</dd>
       </div>
     </dl>
+  </div>
+</section>
+
+<section class="wide part" id="drain">
+  <h2>Flush your near-worthless meme coins down the WagyuBot drain</h2>
+  <div class="body">
+    <p class="big">TEXT</p>
+    <figure class="drain">
+      <form class="flush" id="flush">
+        <fieldset class="segments">
+          <legend>Meme coin</legend>
+          <label><input type="radio" name="coin" value="PEPE" checked><span>PEPE</span></label>
+          <label><input type="radio" name="coin" value="SHIB"><span>SHIB</span></label>
+          <label><input type="radio" name="coin" value="BONK"><span>BONK</span></label>
+          <label><input type="radio" name="coin" value="FARTCOIN"><span>FARTCOIN</span></label>
+          <label><input type="radio" name="coin" value="BRETT"><span>BRETT</span></label>
+        </fieldset>
+        <fieldset class="segments">
+          <legend>Amount</legend>
+          <label><input type="radio" name="usd" value="25"><span>$25</span></label>
+          <label><input type="radio" name="usd" value="100" checked><span>$100</span></label>
+          <label><input type="radio" name="usd" value="1000"><span>$1,000</span></label>
+        </fieldset>
+        <button class="go" type="submit">Flush</button>
+      </form>
+      <div class="basins" aria-hidden="true">
+        <canvas id="drain-in"></canvas>
+        <span class="pipe"><i id="plug"></i></span>
+        <canvas id="drain-out"></canvas>
+      </div>
+      <figcaption><span id="flushed" role="status"></span> This is a drawing: the real drain is on your dashboard.</figcaption>
+    </figure>
   </div>
 </section>
 
