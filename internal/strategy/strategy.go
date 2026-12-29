@@ -73,6 +73,7 @@ type Quotes struct {
 	Centre float64      `json:"centre"` // the usual premium after leaning for inventory, bps
 	Half   float64      `json:"half"`   // distance from the centre to the first order, bps
 	Limit  float64      `json:"limit"`  // most HXMR we may hold now, USD
+	Free   float64      `json:"-"`      // what is left of it for bids, USD
 	Orders []core.Order `json:"-"`
 }
 
@@ -108,7 +109,7 @@ func Want(m *market.Market, bal core.Balance, fees core.Fees, g Grids, p Params,
 	have := bal.HXMR * math.Max(m.Worth(), perp)
 
 	swing := Swing(m)
-	q := Quotes{Swing: swing, Limit: limit}
+	q := Quotes{Swing: swing, Limit: limit, Free: limit - have}
 	// A smaller limit stops purchases, but it must not make the HXMR cheaper: whoever can
 	// make the bot careful could otherwise make it sell.
 	lean := 0.0
@@ -128,7 +129,7 @@ func Want(m *market.Market, bal core.Balance, fees core.Fees, g Grids, p Params,
 		coins, usd := bal.HXMR, math.Inf(1)
 		if side == core.Buy {
 			// Perps need margin and fees need room, so a quarter of the dollars stays free.
-			coins, usd = math.Inf(1), math.Min(limit-have, bal.USDC*0.75)
+			coins, usd = math.Inf(1), math.Min(q.Free, bal.USDC*0.75)
 		}
 		for i := range p.Levels {
 			px := perp * (1 + (q.Centre-side.F()*(q.Half+float64(i)*p.Step*swing))/1e4)

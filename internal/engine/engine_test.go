@@ -367,14 +367,62 @@ func TestOffersFitTheBalance(t *testing.T) {
 	if !tr.fit(&w, open, bal) || w.Sz != 0.0783 {
 		t.Fatal("its own old size must not count")
 	}
-	w = core.Order{Slot: "b1", Coin: core.HXMR, Side: core.Buy, Px: 300, Sz: 0.3}
-	if !tr.fit(&w, open, bal) || w.Sz != 0.1 {
-		t.Fatalf("bids %v with 30 dollars", w.Sz)
+	bid := func(limit float64) float64 {
+		tr.Quotes.Free = limit
+		w := core.Order{Slot: "b1", Coin: core.HXMR, Side: core.Buy, Px: 300, Sz: 0.3}
+		if !tr.fit(&w, open, bal) {
+			return 0
+		}
+		return w.Sz
+	}
+	if sz := bid(400); sz != 0.1 {
+		t.Fatalf("bids %v with 30 dollars", sz)
+	}
+	if sz := bid(85); sz != 0.05 {
+		t.Fatalf("bids %v with 15 dollars below the limit", sz)
+	}
+	open[1].Busy, open[1].Next = true, 0.25 // the other bid is about to grow
+	if sz := bid(400); sz != 0.04166 {
+		t.Fatalf("bids %v with 12.50 dollars", sz)
+	}
+	if sz := bid(85); sz != 0 {
+		t.Fatalf("bids %v above the limit", sz)
 	}
 	open[0].Sz = 0.49
 	w = core.Order{Slot: "a0", Coin: core.HXMR, Side: core.Sell, Px: 355.9, Sz: 0.4215}
 	if tr.fit(&w, open, bal) {
 		t.Fatal("too little is left for an order")
+	}
+}
+
+// A crash fills bids faster than the bot can take the others down, and while it changes
+// their sizes. Together they must not buy more than the limit allows.
+func TestACrashStopsAtTheLimit(t *testing.T) {
+	worst := 0.0
+	for seed := range uint64(40) {
+		tr := account("main", 1, Controls{Budget: 600, Risk: "bold"}.Params())
+		w := newWorld(seed, tr)
+		w.run(1200, nil)
+		for range 60 {
+			w.now += 1000
+			for i := range int64(5) {
+				now := w.now + 200*i
+				w.e.Apply(now, []core.Event{core.BookEvent{Coin: core.XMR, Book: w.book(w.perp, 1)}, core.TickEvent{}})
+				for _, o := range tr.Venue.Open() { // somebody sells into the best bid
+					if o.Slot == "b0" || o.Slot == "b1" {
+						w.id++
+						w.e.Apply(now+50, []core.Event{core.TradeEvent{Coin: core.HXMR, Time: now + 40, Side: core.Sell, Px: o.Px * (1 - 1e-4), Sz: 0.4 * w.r.Float64(), ID: w.id}})
+						break
+					}
+				}
+			}
+			worst = math.Max(worst, tr.Venue.Balance().HXMR*math.Max(w.e.Market.Worth(), w.e.Market.Price())/tr.Quotes.Limit)
+		}
+	}
+	// A little more is possible: a bid that is filled in part while its change is on its way
+	// then rests with the whole new size.
+	if worst > 1.2 {
+		t.Fatalf("the bids bought %.2f times the limit", worst)
 	}
 }
 

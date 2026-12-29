@@ -305,25 +305,26 @@ func (t *Trader) Hedge(now int64, m *market.Market) {
 	}
 }
 
-// fit cuts a HXMR order to what the other orders on its side leave free, because the
-// exchange refuses one that needs more. It reports whether enough is left to order.
+// fit cuts a HXMR order to what the other orders on its side leave free: the exchange
+// refuses one that needs more than there is, and in a crash all the bids are filled that
+// rest, also those that were about to go. It reports whether enough is left to order.
 func (t *Trader) fit(w *core.Order, open []core.Order, bal core.Balance) bool {
 	if w.Coin != core.HXMR {
 		return true
 	}
 	free := bal.HXMR
 	if w.Side == core.Buy {
-		free = bal.USDC / w.Px
+		free = math.Min(bal.USDC, t.Quotes.Free) / w.Px
 	}
 	for _, o := range open {
 		if o.Coin != core.HXMR || o.Side != w.Side || o.Slot == w.Slot {
 			continue
 		}
+		sz := math.Max(o.Sz, o.Next)
 		if o.Side == core.Buy {
-			free -= o.Sz * o.Px / w.Px
-		} else {
-			free -= o.Sz
+			sz *= o.Px / w.Px
 		}
+		free -= sz
 	}
 	w.Sz = math.Min(w.Sz, t.grids.Spot.RoundSz(free))
 	return w.Sz*w.Px >= core.MinOrderUSD

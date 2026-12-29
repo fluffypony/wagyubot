@@ -434,6 +434,9 @@ func (a *Account) Open() []core.Order {
 	for i, o := range a.orders {
 		out[i] = o.Order
 		out[i].Busy, out[i].Refused = o.busy(), o.over && o.oid == 0
+		if o.next != nil {
+			out[i].Next = o.next.Sz
+		}
 	}
 	return out
 }

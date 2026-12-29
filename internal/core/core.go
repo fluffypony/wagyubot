@@ -435,6 +435,7 @@ type Order struct {
 	Tif        string  `json:"tif"`
 	ReduceOnly bool    `json:"reduceOnly,omitempty"`
 	Busy       bool    `json:"busy,omitempty"`    // a change is on its way to the exchange
+	Next       float64 `json:"-"`                 // the size that this change gives it, if it gives one
 	Refused    bool    `json:"refused,omitempty"` // it does not rest: it only keeps its job until the next try
 }
 

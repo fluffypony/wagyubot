@@ -97,11 +97,13 @@ func (a *Account) Load(s Saved) {
 func (a *Account) Deposit(hxmr float64) { a.Bal.HXMR += hxmr }
 
 // Scale makes everything the account holds larger or smaller. The perp comes in whole
-// lots, and lots cuts a size to them.
+// lots, and lots cuts a size to them. Orders of the old size could be too large for what
+// is there now, so they go.
 func (a *Account) Scale(r float64, lots func(float64) float64) {
 	a.Bal.USDC *= r
 	a.Bal.HXMR *= r
 	a.Bal.Perp = math.Copysign(lots(math.Abs(a.Bal.Perp)*r), a.Bal.Perp)
+	a.orders = nil
 }
 
 // Submit takes orders at a local time. Results come back from Handle.
@@ -430,6 +432,9 @@ func (a *Account) Open() []core.Order {
 	for _, o := range a.orders {
 		x := o.Order
 		x.Busy = !o.ready || o.until != 0
+		if o.next != nil {
+			x.Next = o.next.Sz
+		}
 		out = append(out, x)
 	}
 	return out
