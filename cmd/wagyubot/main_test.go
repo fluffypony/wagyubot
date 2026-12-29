@@ -241,19 +241,21 @@ func (w *world) orders() (n int) {
 
 func trading(s *bot.State) bool { return s.Phase == bot.Trading && len(s.Orders) > 0 }
 
-// goLive types the three steps at a terminal.
-func (w *world) goLive() {
+// goLive types the three steps at a terminal, with another risk if one is given. It
+// returns what was shown.
+func (w *world) goLive(risk ...string) string {
 	w.t.Helper()
 	old := secret
 	w.t.Cleanup(func() { secret = old })
 	secret = func(*cli, context.Context, string) (string, error) { return w.key, nil }
-	code, out := w.command(true, wallet+"\n600\n\n600\n", "live")
+	code, out := w.command(true, wallet+"\n600\n"+strings.Join(risk, "")+"\n600\n", "live")
 	if code != 0 || !strings.Contains(out, "now trades with real money") {
 		w.t.Fatalf("exit %d\n%s", code, out)
 	}
 	if strings.Contains(out, w.key) {
 		w.t.Fatal("the key was printed")
 	}
+	return out
 }
 
 // The promise that matters most: whatever asks the program to end, no live order
@@ -623,11 +625,17 @@ func TestCommands(t *testing.T) {
 	// what it finds: a trading one would soon sell it.
 	w.must(done, "stop")
 	w.x.See(wallet, func(a *fakehl.Account) { a.HXMR = 0.5 })
-	w.goLive()
+	// Calls stay on through going live with another risk, and the facts name them.
+	w.must(done, "set", "calls", "on")
+	if out := w.goLive("calm"); !strings.Contains(out, "may ask you to sell") {
+		t.Fatal(out)
+	}
 	s := w.until("the HXMR", func(s *bot.State) bool { return s.Mode == bot.Live && s.Money.HXMRUSD > 100 })
-	if s.Controls.Budget != 600 {
+	if s.Controls.Budget != 600 || s.Controls.Risk != "calm" || !s.Controls.Calls {
 		t.Fatalf("%+v", s.Controls)
 	}
+	w.must(done, "set", "calls", "off")
+	w.must(done, "set", "risk", "steady", "--yes")
 	if out := w.must(done, "status"); !strings.Contains(out, "REAL MONEY on 0x1111") || !strings.Contains(out, "the first day") {
 		t.Fatal(out)
 	}

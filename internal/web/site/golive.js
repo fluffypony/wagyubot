@@ -266,7 +266,8 @@ export function golive(state, drain) {
         h("li", null, `The most you can lose is the whole balance of this account, now ${money(c.usdc + c.hxmrUsd)}. The loss limits make that unlikely, not impossible.`),
         h("li", null, inHXMR),
         h("li", null, "Hyperliquid's fees are paid from the profit."),
-        h("li", null, "Live trading with this program is new. Start small.")),
+        h("li", null, "Live trading with this program is new. Start small."),
+        state().controls.calls && h("li", null, "Calls for Monero are on: the bot may ask you to sell some of your Monero.")),
       h("form", {
         novalidate: true, onsubmit: (e) => {
           e.preventDefault();
