@@ -458,6 +458,7 @@ func TestLostAnswer(t *testing.T) {
 		if !r.still() {
 			t.Fatal("orders may be placed before anybody knows")
 		}
+		r.until("the send", func() bool { hxmr, _ := r.holding(); return hxmr == 0.4 })
 		r.x.SetChaos(fakehl.Chaos{})
 		r.blind.Store(false)
 		r.over()
@@ -479,8 +480,9 @@ func TestLostAnswer(t *testing.T) {
 		r.ms.Add(ledgerFor.Milliseconds())
 		r.over()
 		r.expect(r.newest(), unsent, "Hyperliquid shows no transfer", "keeps looking")
-		if r.x.Actions["spotSend"] != 0 || len(r.moved) != 0 {
-			t.Fatal("sent")
+		// The account is read again all the same.
+		if r.x.Actions["spotSend"] != 0 || !slices.Equal(r.moved, []bool{false}) {
+			t.Fatal("sent", r.moved)
 		}
 	})
 }
@@ -691,17 +693,20 @@ func TestLostAnswerAndNoLedger(t *testing.T) {
 			_, err := r.s.Sign(s.ID, sig)
 			r.must(err)
 			r.state(sending)
+			// The state says so before the request is under way.
+			r.until("the send", func() bool { hxmr, _ := r.holding(); return hxmr == 0.4 })
 			r.x.SetChaos(fakehl.Chaos{})
 			end(r)
 			r.over()
 			r.expect(r.newest(), sending, "Do not send it again")
-			if !r.s.Leaving() || !r.s.View().Busy || len(r.moved) != 0 {
+			// The account is read again, so that the bot trades on what it holds now.
+			if !r.s.Leaving() || !r.s.View().Busy || !slices.Equal(r.moved, []bool{false}) {
 				t.Fatal("it is not settled yet", r.moved)
 			}
 			r.blind.Store(false)
 			r.after(ledgerEvery)
 			r.expect(r.newest(), awaitingDeposit, "The HXMR left your account")
-			if r.s.Leaving() || r.x.Actions["spotSend"] != 1 || !slices.Equal(r.moved, []bool{true}) {
+			if r.s.Leaving() || r.x.Actions["spotSend"] != 1 || !slices.Equal(r.moved, []bool{false, true}) {
 				t.Fatal(r.x.Actions["spotSend"], r.moved)
 			}
 		})

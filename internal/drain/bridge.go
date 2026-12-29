@@ -369,13 +369,18 @@ func (s *Service) withdraw(op *withdrawal, r record) {
 	// shows.
 	for !s.lookAgain(ctx, r.ID) {
 		if s.o.Now()-r.Since >= ledgerFor.Milliseconds() || s.o.MustSell(ctx) != "" {
-			return
+			break
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(step * 5):
 		}
+	}
+	// Unless the transfer was seen, what the bot last knew may be HXMR that is gone: the
+	// account is read again before the standstill ends.
+	if now, _ := s.get(r.ID); now.Left == 0 {
+		s.o.Moved(ctx, false)
 	}
 }
 

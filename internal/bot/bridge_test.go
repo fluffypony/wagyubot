@@ -292,6 +292,31 @@ func (r *rig) watched() (yes bool) {
 	return yes
 }
 
+// Hyperliquid takes the transfer, its answer is lost and the ledger cannot be read. The
+// standstill then ends for a sale, and the sale must be of what the account holds now.
+func TestALostAnswerAndASale(t *testing.T) {
+	t.Parallel()
+	x := exchange(t)
+	x.SetStill(true)
+	x.AddUser(wallet, "0xnobody", 500)
+	x.See(wallet, func(a *fakehl.Account) { a.HXMR = 2 })
+	w := fakewagyu.New()
+	t.Cleanup(w.Close)
+	var cut atomic.Bool
+	line := lossy(t, x, &cut, &cut)
+	r := run(t, x, t.TempDir(), func(o *Options) { o.Wagyu, o.API = w.Client(), line })
+	r.live(1000)
+	r.until("a hedge", func(s *State) bool { return s.Money.HXMR > 1.9 && math.Abs(s.Money.HXMR+s.Money.Perp) < 0.1 })
+	_, err := takeOut(r.b, "2")
+	r.must(err)
+	r.until("something to sign", func(*State) bool { return r.newest().State == "signing" })
+	cut.Store(true)
+	r.sign(r.newest().ID)
+	r.until("sending", func(*State) bool { return r.newest().State == "sending" })
+	r.must(r.b.Stop(ctx, true))
+	r.until("a closed hedge", func(s *State) bool { return math.Abs(s.Money.HXMR) < 0.01 && math.Abs(s.Money.Perp) < 0.01 })
+}
+
 // lossy is a line to the exchange that can lose the answer to a transfer, which
 // Hyperliquid carries out all the same, and fail to read the ledger.
 func lossy(t *testing.T, x *fakehl.Exchange, lost, blind *atomic.Bool) string {
