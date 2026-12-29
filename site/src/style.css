@@ -326,7 +326,7 @@ td + td, th + th { text-align: right; }
 
 /* The drain: a basin, a pipe and the bot's bowl */
 
-.flush { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem 1.2rem; }
+.flush, .flush > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem 1.2rem; }
 .basins { display: flex; align-items: center; margin: 2.2rem 8px 1.8rem; }
 .basins canvas { display: block; min-width: 0; aspect-ratio: 1; border-radius: 50%; border: 1px solid var(--line-strong); box-shadow: 0 0 0 7px var(--sunken), 0 0 0 8px var(--line-strong); }
 #drain-in { flex: 0 1 23rem; }
