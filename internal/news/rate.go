@@ -1,6 +1,7 @@
 package news
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strings"
@@ -17,6 +18,20 @@ var (
 	afterwards = regexp.MustCompile(`(?i) (after|following|despite|amid|(?:(?:that|which) )?(?:could|might|may) (?:allow|let|lead|expose|drain|enable|affect|crash|hit|send|sink|hurt|trigger|push|cost)) `)
 	tidy       = strings.NewReplacer("’", "'", "‘", "'", " 、", ", ", "、", ", ", "U.S.", "US", "U.K.", "UK", "E.U.", "EU")
 	ticker     = regexp.MustCompile(`(?i) ?\(\$?(?:xmr|hxmr|usdc|hype)\)`)
+	// disowned finds a headline that says of itself that it is not to be taken as news. The
+	// words count only where they speak of the headline: "a fake deposit attack" is an attack.
+	disowned = re(strings.NewReplacer(
+		"{no}", `(?:rumou?r(?:s|ed)?|unconfirmed|unverified|false|fake|hoax|denied|debunked)`,
+		"{item}", `(?:news|reports?|claims?|rumou?rs?|alarm|stor(?:y|ies)|headline|posts?|announcement)`,
+	).Replace(strings.Join([]string{
+		`\bfact[- ]?check`,
+		// A label in front: "Rumour: ...", "[FAKE] ...", "Unconfirmed report: ...".
+		`^\W*(?:\w+\W+){0,2}?{no}(?: {item}| has it)?\W*(?::|\||\.|!|\]|\)| [-–—] |$)`,
+		// Or behind: "... (unconfirmed)", "... - rumour". Or said in words: "the report is false".
+		`(?:[:;,|(\[]| [-–—]) ?{no}(?: {item})?\W*$`,
+		`\b{item} (?:is|are|was|were) (?:an? )?{no}\b|\b(?:unconfirmed|unverified) {item}\b`,
+		`\brumou?r has it\b|\baccording to (?:an? )?(?:unconfirmed )?rumou?rs?\b`,
+	}, "|")))
 )
 
 // text turns a piece of a web page into plain lines: no tags, comments, scripts or
@@ -72,7 +87,7 @@ func sentences(s string) (out []string) {
 
 // solid returns what a sentence states as fact, or "" when it states nothing.
 func solid(s string) string {
-	if matches(noise, s) {
+	if matches(noise, s) || disowned.MatchString(s) {
 		return ""
 	}
 	s = afterwards.ReplaceAllString(s, " | $1 ")
@@ -125,6 +140,12 @@ const (
 func rate(about, title, body string) (j judgement) {
 	// Every rule needs one of these names, and most items have none.
 	if !named.MatchString(about + " " + title + " " + body) {
+		return j
+	}
+	// A headline that disowns itself reports nothing, and neither do the lines under it,
+	// which tell the same. It is read whole: the cuts below would take the label off.
+	heading, _, _ := strings.Cut(cmp.Or(title, body), "\n")
+	if disowned.MatchString(tidy.Replace(heading)) {
 		return j
 	}
 	var lines []string

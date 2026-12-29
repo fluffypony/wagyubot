@@ -279,6 +279,40 @@ func TestTitles(t *testing.T) {
 	}
 }
 
+// A headline that calls itself a rumour, false or a fact check is no report, also not with its
+// label in front of a colon, which would else be cut off.
+func TestDisowned(t *testing.T) {
+	const claim = "KuCoin will delist Monero"
+	for _, title := range []string{
+		"Rumour: " + claim, "RUMOR - " + claim, "False: " + claim, "FAKE NEWS: " + claim, "[Fake] " + claim,
+		"Hoax! " + claim, "Denied: " + claim, "Unconfirmed: " + claim, "Unconfirmed report: " + claim,
+		"Breaking (unconfirmed): " + claim, "Market rumour has it: " + claim, "Fact check: " + claim,
+		claim + " (unconfirmed)", claim + " - rumour", claim + ", unconfirmed reports say", claim + " [fact-check]",
+		claim + ", according to rumours", "The report is false: " + claim, "Reports of Monero leaving: claim is a hoax",
+	} {
+		// The lines under it repeat the claim, and a post has no title.
+		for _, j := range []judgement{rate("", title, claim+"."), rate("", "", title+"\n"+claim+".")} {
+			if j.kind != "" {
+				t.Errorf("%q: %s %d", title, j.kind, j.weight)
+			}
+		}
+	}
+	for title, kind := range map[string]string{
+		"Breaking: " + claim:                                       delisting,
+		"Update: " + claim:                                         delisting,
+		"Just in: " + claim:                                        delisting,
+		"KuCoin: we will delist Monero":                            delisting,
+		claim + " after fake volume claims":                        delisting,
+		claim + ", ending weeks of rumours":                        delisting,
+		"Binance delists Monero, denies hack":                      delisting,
+		"Monero network hit by 51% attack, fake deposits accepted": chainAttack,
+	} {
+		if j := rate("", title, ""); j.kind != kind {
+			t.Errorf("%q: %q, want %q", title, j.kind, kind)
+		}
+	}
+}
+
 // Real titles, each with Monero in the place of a coin where it was another one.
 func TestRemovals(t *testing.T) {
 	// It counts only in the exchange's own notices, and with their time.
