@@ -276,6 +276,9 @@ func TestVenue(t *testing.T) {
 		{"The Block", "Huobi to delist Monero", "", "htx"},
 		{"The Block", "Monero is to go", "KuCoin will delist Monero next week.", "kucoin"},
 		{"The Block", "A top exchange delists Monero", "", ""},
+		{"The Block", "After Binance, KuCoin to delist Monero", "", "kucoin"},
+		{"The Block", "Like Binance, OKX and Bitfinex, KuCoin is delisting Monero", "", "kucoin"},
+		{"The Block", "Monero Price Drops 15% Following Binance Delisting Announcement", "", "binance"},
 	} {
 		if got := venueOf(sourceNamed(c.source).name, c.title, c.line); got != c.want {
 			t.Errorf("%s %q: %q", c.source, c.title, got)

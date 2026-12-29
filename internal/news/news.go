@@ -386,7 +386,9 @@ func (s source) published(at, now time.Time) time.Time {
 // others name it. It is "" when none is named.
 func venueOf(texts ...string) string {
 	for _, t := range texts {
-		for _, v := range venue.FindAllString(t, -1) {
+		// First without the exchanges that are only named to compare with. A title that
+		// names no other, as "drops after Binance delisting", means that one.
+		for _, v := range venue.FindAllString(compared.ReplaceAllString(t, "")+"; "+t, -1) {
 			if v = strings.ToLower(v); !strings.Contains(v, "exchange") {
 				return strings.Replace(v, "huobi", "htx", 1)
 			}
@@ -395,7 +397,11 @@ func venueOf(texts ...string) string {
 	return ""
 }
 
-var venue = re(`{top}`)
+var (
+	venue    = re(`{top}`)
+	// A list ends with "and": the comma before "KuCoin to delist" is not part of one.
+	compared = re(`\b(?:after|like|following) {top}(?:(?:, {top})* (?:and|&) {top})?`)
+)
 
 // story is what is kept of a title, to know it again.
 type story struct {
