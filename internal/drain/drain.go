@@ -624,7 +624,7 @@ func (s *Service) usual(ctx context.Context, swap wagyu.Swap) string {
 // createWithin is how long Wagyu gets to make an order.
 const createWithin = 20 * time.Second
 
-// Coming says that Monero of a deposit may be on its way.
+// Coming says that a deposit may still bring HXMR to the account.
 func (s *Service) Coming() bool {
 	now := s.o.Now()
 	s.mu.Lock()

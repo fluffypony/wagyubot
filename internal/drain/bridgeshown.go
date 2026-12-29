@@ -279,6 +279,8 @@ func (r *record) bridgeNews(live string) (key, line string, urgent bool) {
 	}
 	const needs = "The Monero that you sent needs you. Open it on the dashboard."
 	switch {
+	case r.State == completed && !strings.EqualFold(live, r.Swap.To):
+		return completed, "The Monero arrived as HXMR on an account that the bot no longer trades on. Look after it at Hyperliquid.", true
 	case r.State == completed:
 		return completed, "The Monero arrived as HXMR. The bot hedges it and sells it at the best price it can get.", false
 	case r.State == refunded:
