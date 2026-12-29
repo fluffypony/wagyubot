@@ -180,7 +180,7 @@ func (r *record) open(now int64) bool {
 		return false
 	}
 	switch r.State {
-	case awaitingDeposit, wrong, locked:
+	case awaitingDeposit, wrong, locked, unknown:
 		return now < r.Expires+arriveFor.Milliseconds()
 	}
 	return false
@@ -199,11 +199,11 @@ func (r *record) unfinished(now int64) bool {
 		return false
 	}
 	switch r.State {
-	case asking, processing, actionRequired, paused, unknown:
+	case asking, processing, actionRequired, paused:
 		return true
 	case checking:
 		return !r.late(now)
-	case awaitingDeposit:
+	case awaitingDeposit, unknown:
 		return !r.late(now) || r.Paid
 	case wrong:
 		return r.interval(now) > 0 && (!r.late(now) || r.Paid)

@@ -207,6 +207,22 @@ func TestMoneroCanStillArriveAfterTheAddressIsGone(t *testing.T) {
 		t.Fatal("still open 15 minutes after the deadline")
 	}
 
+	// Nor does a state that the program does not know, as long as no money was seen.
+	r = deposit()
+	r.see(kind("on_hold"))
+	r.after(28 * time.Minute)
+	if !open(r) {
+		t.Fatal("not open before the end of the wait, in an unknown state")
+	}
+	r.after(2 * time.Minute)
+	if r.newest().State != unknown || open(r) || r.s.View().Busy {
+		t.Fatal("still open 15 minutes after the deadline, in an unknown state:", text(r.newest()))
+	}
+	r.see(func(o *wagyu.Order) { kind("on_hold")(o); o.DepositSeen = true })
+	if !open(r) {
+		t.Fatal("not open although Wagyu has seen money")
+	}
+
 	// One that only Wagyu's support can see may hold what was sent.
 	r = deposit()
 	r.w.Fail(fakewagyu.Read, fakewagyu.Fault{Status: 409, Code: "conflict", Message: "support only"})
