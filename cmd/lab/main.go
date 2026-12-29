@@ -14,15 +14,10 @@ import (
 	"github.com/fluffypony/wagyubot/internal/core"
 	"github.com/fluffypony/wagyubot/internal/engine"
 	"github.com/fluffypony/wagyubot/internal/feed"
-	"github.com/fluffypony/wagyubot/internal/hl"
 	"github.com/fluffypony/wagyubot/internal/paper"
 	"github.com/fluffypony/wagyubot/internal/strategy"
+	"github.com/fluffypony/wagyubot/internal/tape"
 )
-
-var grids = strategy.Grids{
-	Spot: hl.Market{Coin: core.HXMR, Asset: 11193, SzDecimals: 5, Spot: true},
-	Perp: hl.Market{Coin: core.XMR, Asset: 224, SzDecimals: 3, MaxLev: 5},
-}
 
 func main() {
 	budget := flag.Float64("budget", 1000, "USD per account")
@@ -57,11 +52,11 @@ func main() {
 	for i, v := range strings.Split(list, ":") {
 		p := base
 		apply(&p, name+"="+v)
-		e.Traders = append(e.Traders, engine.NewTrader(name+" "+v, byte(i), p, account(*budget), grids))
+		e.Traders = append(e.Traders, engine.NewTrader(name+" "+v, byte(i), p, account(*budget), tape.Grids))
 	}
 	if *adapt {
 		open := func(name string, p strategy.Params) *engine.Trader {
-			t := engine.NewTrader(name, byte(100+len(e.Traders)), p, account(p.Budget), grids)
+			t := engine.NewTrader(name, byte(100+len(e.Traders)), p, account(p.Budget), tape.Grids)
 			e.Traders = append(e.Traders, t)
 			return t
 		}
@@ -149,7 +144,7 @@ func main() {
 	if *dir != "" {
 		a, _ := time.Parse(time.DateOnly, *from)
 		b, _ := time.Parse(time.DateOnly, *to)
-		first, last = tape(*dir, a.Unix(), b.Unix(), e, watch, max(each.Milliseconds()/1000, 3600), report)
+		first, last = play(*dir, a.Unix(), b.Unix(), e, watch, max(each.Milliseconds()/1000, 3600), report)
 	}
 	days := float64(last-first) / 86_400_000
 	if *short {
