@@ -255,8 +255,16 @@ func (c *cli) newsCmd(f *flag.FlagSet) func(context.Context, []string) error {
 			return c.printJSON(items)
 		}
 		// The bot also finds old items when it looks at a source for the first time.
-		items = slices.DeleteFunc(items, func(n store.News) bool { return n.Time < s.Time-int64(*hours)*time.Hour.Milliseconds() })
-		slices.SortStableFunc(items, func(a, b store.News) int { return cmp.Compare(a.Time, b.Time) })
+		// One without a time counts from when the bot saw it.
+		at := func(n store.News) int64 { return cmp.Or(n.Time, n.Seen) }
+		dated := func(n store.News) string {
+			if n.Time == 0 {
+				return "first seen " + when(n.Seen)
+			}
+			return when(n.Time)
+		}
+		items = slices.DeleteFunc(items, func(n store.News) bool { return at(n) < s.Time-int64(*hours)*time.Hour.Milliseconds() })
+		slices.SortStableFunc(items, func(a, b store.News) int { return cmp.Compare(at(a), at(b)) })
 		// The reports of one event are told together.
 		for _, g := range bot.ByEvent(items) {
 			lead, grave := g[0], bot.Gravity(g)
@@ -274,11 +282,11 @@ func (c *cli) newsCmd(f *flag.FlagSet) func(context.Context, []string) error {
 			if len(g) > 1 {
 				from = bot.Plain(bot.Publishers(g), 200)
 			}
-			c.line(fmt.Sprintf("%s  %s  %s", when(lead.Time), weight, c.dim(from)))
+			c.line(fmt.Sprintf("%s  %s  %s", dated(lead), weight, c.dim(from)))
 			c.wrapped("  ", bot.Plain(lead.Title, 200))
 			shown, more := bot.Shown(g)
 			for _, n := range shown[1:] {
-				c.wrapped("  ", fmt.Sprintf("%s (%s, %s, %s)", bot.Plain(n.Title, 200), bot.Plain(n.Source, 40), tiers[n.Tier], when(n.Time)))
+				c.wrapped("  ", fmt.Sprintf("%s (%s, %s, %s)", bot.Plain(n.Title, 200), bot.Plain(n.Source, 40), tiers[n.Tier], dated(n)))
 			}
 			if more != "" {
 				c.wrapped("  ", more)

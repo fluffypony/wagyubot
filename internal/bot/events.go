@@ -134,7 +134,13 @@ func (b *Bot) React(ctx context.Context, items []store.News) error {
 					slog.Error("cannot read the reports", "err", err)
 				}
 			}
-			b.store.AddNews(n)
+			// What has no time is kept without one, so that nothing shows a time that nobody
+			// gave, or compares a price for it.
+			kept := n
+			if kept.Undated {
+				kept.Time = 0
+			}
+			b.store.AddNews(kept)
 			b.removes(now, n)
 			// A rumour alone is no reason to start an agent.
 			if n.Weight >= Serious && n.Tier != Rumour && !n.Undated && now-n.Time <= oldNews {
@@ -417,7 +423,9 @@ func ByEvent(l []store.News) [][]store.News {
 		out = append(out, []store.News{n})
 	}
 	for _, g := range out {
-		slices.SortStableFunc(g, func(a, b store.News) int { return cmp.Or(cmp.Compare(a.Tier, b.Tier), cmp.Compare(a.Time, b.Time)) })
+		slices.SortStableFunc(g, func(a, b store.News) int {
+			return cmp.Or(cmp.Compare(a.Tier, b.Tier), cmp.Compare(cmp.Or(a.Time, a.Seen), cmp.Or(b.Time, b.Seen)))
+		})
 	}
 	return out
 }

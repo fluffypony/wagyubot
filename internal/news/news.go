@@ -346,10 +346,14 @@ func (s source) news(it item, now time.Time) (store.News, bool) {
 		}
 	}
 	n := store.News{
-		ID: s.id(it.guid), Time: s.published(it.at, now).UnixMilli(), Source: s.name, Publisher: s.publisher, Tier: s.tier,
+		ID: s.id(it.guid), Source: s.name, Publisher: s.publisher, Tier: s.tier,
 		Title: bot.Plain(title, 200), URL: s.link(it.url), Kind: j.kind, Weight: j.weight,
 		Undated: it.at.IsZero(),
 		Removal: s.removals && !it.at.IsZero() && j.kind == delisting && j.weight == bot.Critical && removal(title),
+	}
+	// A report without a time keeps none: the bot shows when it first saw it.
+	if !n.Undated {
+		n.Time = s.published(it.at).UnixMilli()
 	}
 	// A post without a title is all text. Its Words come from that text and not from the
 	// title that was chosen for it, so that a text which starts with another's title is known.
@@ -376,16 +380,12 @@ func (s *source) id(guid string) string {
 // could take the other's item for its own.
 func (s *source) prefix() string { return strings.ReplaceAll(strings.ToLower(s.name), " ", "-") }
 
-// published is the time an item counts from. A time that is not known counts from the
-// start of the day, and so does one that a search for rumours has clearly rounded, so
-// that it does not look new. The bot judges a time in the future by its own clock.
-func (s source) published(at, now time.Time) time.Time {
-	day := func(t time.Time) time.Time { return t.UTC().Truncate(24 * time.Hour) }
-	switch {
-	case at.IsZero():
-		return day(now)
-	case s.tier == bot.Rumour && at.Minute() == 0 && at.Second() == 0 && (at.UTC().Hour() == 7 || at.UTC().Hour() == 8):
-		return day(at)
+// published is the time an item counts from. One that a search for rumours has clearly
+// rounded counts from the start of the day, so that it does not look new. The bot judges a
+// time in the future by its own clock.
+func (s source) published(at time.Time) time.Time {
+	if s.tier == bot.Rumour && at.Minute() == 0 && at.Second() == 0 && (at.UTC().Hour() == 7 || at.UTC().Hour() == 8) {
+		return at.UTC().Truncate(24 * time.Hour)
 	}
 	return at
 }

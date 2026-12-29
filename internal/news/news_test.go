@@ -314,7 +314,6 @@ func TestManyItems(t *testing.T) {
 }
 
 func TestTimes(t *testing.T) {
-	now := time.Date(2026, 12, 23, 15, 30, 0, 0, time.UTC)
 	at := func(s string) time.Time { v, _ := time.Parse(time.RFC3339, s); return v }
 	gn, binance := sourceNamed("Google News Monero"), sourceNamed("Binance")
 	for _, c := range []struct {
@@ -324,12 +323,11 @@ func TestTimes(t *testing.T) {
 		{binance, at("2026-12-23T07:00:12Z"), at("2026-12-23T07:00:12Z")},
 		{binance, at("2027-01-01T00:00:00Z"), at("2027-01-01T00:00:00Z")}, // the bot judges it
 		{binance, at("2019-05-01T12:00:00Z"), at("2019-05-01T12:00:00Z")},
-		{binance, time.Time{}, at("2026-12-23T00:00:00Z")},
 		{gn, at("2026-12-22T08:00:00Z"), at("2026-12-22T00:00:00Z")},
 		{gn, at("2026-12-23T07:00:00Z"), at("2026-12-23T00:00:00Z")},
 		{gn, at("2026-12-23T09:00:00Z"), at("2026-12-23T09:00:00Z")},
 	} {
-		if got := c.s.published(c.in, now); !got.Equal(c.want) {
+		if got := c.s.published(c.in); !got.Equal(c.want) {
 			t.Errorf("%s %v: %v, want %v", c.s.name, c.in, got, c.want)
 		}
 	}
@@ -502,7 +500,7 @@ func TestNoTime(t *testing.T) {
 	now := time.Date(2026, 12, 23, 1, 30, 0, 0, time.UTC)
 	s := sourceNamed("The Block")
 	n, _ := s.news(item{guid: "1", title: "Binance will delist Monero"}, now)
-	if !n.Undated || n.Time != now.Truncate(24*time.Hour).UnixMilli() {
+	if !n.Undated || n.Time != 0 {
 		t.Errorf("%+v", n)
 	}
 	if n, _ := s.news(item{guid: "2", title: "Binance will delist Monero", at: now}, now); n.Undated {

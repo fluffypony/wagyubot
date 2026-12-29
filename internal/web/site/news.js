@@ -38,6 +38,7 @@ function events(items) {
 }
 
 const outlet = (n) => `${n.source}, ${TIERS[n.tier]}`;
+const dated = (n) => `${n.undated ? "first seen " : ""}${when(n.time)}`;
 
 // What is said of the reports that are not listed.
 function others(reports) {
@@ -76,7 +77,9 @@ export function news() {
     const [n, p] = await Promise.all([get(`/api/news?hours=${HOURS[span]}&weight=${level}&n=300`), get(`/api/prices?hours=${HOURS[span]}`)]);
     if (want !== `${span} ${level}`) return;
     // The bot also finds old items when it looks at a source for the first time.
-    [items, prices, loaded] = [n.filter((x) => x.time >= last.time - HOURS[span] * HOUR).sort((a, b) => b.time - a.time), p, want];
+    // One without a time stands where the bot first saw it, and says so.
+    const timed = n.map((x) => (x.time ? x : { ...x, time: x.seen, undated: true }));
+    [items, prices, loaded] = [timed.filter((x) => x.time >= last.time - HOURS[span] * HOUR).sort((a, b) => b.time - a.time), p, want];
     fill();
     if (!hovered) draw();
   }
@@ -102,8 +105,8 @@ export function news() {
         const verdicts = n.reports.filter((r) => r.verdict);
         return h("tr", { role: "row" }, [
           [title(n),
-            h("span", { class: "sub" }, mark(n.weight), `${WEIGHTS[n.weight]} · ${n.reports.length > 1 ? n.from : outlet(n)} · ${when(n.time)}`),
-            n.reports.slice(1, SHOWN).map((r) => h("span", { class: "also" }, title(r), h("span", { class: "sub" }, `${outlet(r)} · ${when(r.time)}`))),
+            h("span", { class: "sub" }, mark(n.weight), `${WEIGHTS[n.weight]} · ${n.reports.length > 1 ? n.from : outlet(n)} · ${dated(n)}`),
+            n.reports.slice(1, SHOWN).map((r) => h("span", { class: "also" }, title(r), h("span", { class: "sub" }, `${outlet(r)} · ${dated(r)}`))),
             others(n.reports)],
           h("span", null, moves(n, last.time).map(([move, name]) => h("span", { class: "move" }, h("strong", null, move), ` ${name}`))),
           h("span", null, n.status || n.did, by("rule")),
@@ -172,7 +175,7 @@ export function news() {
       const n = marks[at];
       reading = n.id;
       dots.get(n).classList.add("on");
-      tip.show(x(n.time), top, `${when(n.time)} · ${n.from}`, [[n.title, ""], ...moves(n, last.time)], y(nearest(n.time)[1]));
+      tip.show(x(n.time), top, `${dated(n)} · ${n.from}`, [[n.title, ""], ...moves(n, last.time)], y(nearest(n.time)[1]));
     }
     function price(t) {
       off();

@@ -549,8 +549,12 @@ func TestUndatedReports(t *testing.T) {
 	id := c.tell("Decrypt", "Hyperliquid hit by outage as trading halts", time.Time{})
 	c.say("The Block", "Hyperliquid hit by outage as trading halts for hours")
 	c.unmoved(held)
-	if n := c.item(id); n.Time > c.now().UnixMilli() {
-		t.Fatal("shown with a time that is not past", n)
+	// No time is made up for it, and so no price is compared.
+	l, err := c.b.Store().News(ctx, 0, c.b.State().Time+2*time.Hour.Milliseconds(), 400, 0, 100)
+	c.must(err)
+	i := slices.IndexFunc(l, func(n store.News) bool { return n.ID == id })
+	if n := l[i]; n.Time != 0 || n.Seen == 0 || n.Hour != nil || n.Day != nil {
+		t.Fatalf("%+v", n)
 	}
 }
 

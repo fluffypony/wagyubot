@@ -117,7 +117,7 @@ type News struct {
 	// the item arrives and is not kept.
 	Removal bool `json:"-"`
 	// Undated says that the source gives no time, or one that cannot be true. Such an item
-	// is shown and counts for no publisher.
+	// is shown and counts for no publisher. It is kept with the time 0: only Seen says when it came.
 	Undated bool `json:"-"`
 	// Venue is the exchange that an item names, and Words are the words of its title in
 	// their order. The bot needs them to count publishers, and keeps them with the report.
