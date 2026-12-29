@@ -535,6 +535,8 @@ func (b *Bot) describe(s *State) (Phase, string) {
 		near = math.Min(near, o.Away)
 	}
 	switch {
+	case b.mem.Call.Coming && buys == 0:
+		return Trading, "Buying no HXMR while your Monero is on its way. " + money
 	case buys > 0 && sells > 0:
 		return Trading, fmt.Sprintf("Quoting both sides of HXMR, the nearest order %.0f bps from the fair price. %s", near, money)
 	case buys > 0:

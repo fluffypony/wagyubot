@@ -492,7 +492,9 @@ func (s *Service) badSendTo(r record, to string) string {
 func (s *Service) look(ctx context.Context, r record) {
 	now := s.o.Now()
 	r.checked = now
-	list, err := s.o.Exchange.Transfers(ctx, r.Swap.To, int64(r.Time)-time.Minute.Milliseconds())
+	// Far back, because r.Time may be this computer's clock and the ledger has the
+	// exchange's. The address of each order is new, so an old line cannot match.
+	list, err := s.o.Exchange.Transfers(ctx, r.Swap.To, int64(r.Time)-(48*time.Hour).Milliseconds())
 	if err != nil {
 		s.set(r)
 		return

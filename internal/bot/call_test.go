@@ -270,4 +270,5 @@ func TestCalls(t *testing.T) {
 		}
 		return nil
 	}))
+	r.until("why no HXMR is bought", func(s *State) bool { return strings.Contains(s.Headline, "your Monero is on its way") })
 }
