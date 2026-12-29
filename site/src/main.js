@@ -2,7 +2,7 @@ import "/copy.js";
 import "/tabs.js";
 import { Marble, pour, dropSize, lines } from "/brand/marble.js";
 import { Market } from "/market.js";
-import { results, notice, trades as old } from "/data.js";
+import { accounts, notice, results, trades as old } from "/data.js";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -175,7 +175,7 @@ figure($("#accounts"), (s, w, h) => {
   const tall = (h - foot) / ROWS.length;
   for (const t of [-1, 0, 1, 2]) s.append(svg("line", { x1: x(t), x2: x(t), y1: 0, y2: h - foot, class: t ? "grid" : "fair" }), svg("text", { x: x(t), y: h - 4, "text-anchor": "middle" }, t ? `${t < 0 ? "\u2212" : "+"}${Math.abs(t)}%${w < 560 ? "" : " a day"}` : "0"));
   for (const [i, [key, name]] of ROWS.entries()) {
-    const list = results.accounts[key];
+    const list = accounts[key];
     const top = tall * i;
     s.append(svg("text", { x: 0, y: top + 15, class: "mine-text halo" }, name), svg("text", { x: w, y: top + 15, "text-anchor": "end", class: "halo" }, earned(list)));
     const placed = [];
@@ -194,7 +194,7 @@ figure($("#accounts"), (s, w, h) => {
     }
   }
 })();
-asTable($("#accounts-table"), $("#accounts"), () => table(["Account", "Average size", "Days", "Profit a day"], ROWS.flatMap(([key, name]) => results.accounts[key].map(([v, size, days]) => [name, dollars(size, 0), days, signed(v)]))));
+asTable($("#accounts-table"), $("#accounts"), () => table(["Account", "Average size", "Days", "Profit a day"], ROWS.flatMap(([key, name]) => accounts[key].map(([v, size, days]) => [name, dollars(size, 0), days, signed(v)]))));
 
 /* A notice, and what the price did after it */
 

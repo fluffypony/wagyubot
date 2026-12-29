@@ -16,7 +16,8 @@ func play(dir string, from, to int64, e *engine.Engine, watch func(now int64), e
 	}
 	p := tape.From(t, from)
 	e.Market.Seed(p.Premium.Slow)
-	for s := from; s < to && s-t.Start < int64(len(t.Perp)); s++ {
+	s := from
+	for ; s < to && s-t.Start < int64(len(t.Perp)); s++ {
 		ms := s * 1000
 		if first == 0 {
 			first = ms
@@ -26,6 +27,9 @@ func play(dir string, from, to int64, e *engine.Engine, watch func(now int64), e
 			report(ms)
 		}
 		p.Second(e, s, watch)
+	}
+	if s%every == 0 { // the end of the last period
+		report(s * 1000)
 	}
 	return first, last
 }
