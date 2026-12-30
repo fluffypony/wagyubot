@@ -430,6 +430,9 @@ footer a { color: var(--ink); }
   .tabs button:hover, .steps button:hover, .segments span:hover { color: var(--ink); }
 }
 
+/* No room for the whole menu: its first entry leads to the first section, which is near anyway */
+@media (max-width: 54rem) { .top nav a:first-child { display: none; } }
+
 @media (max-width: 60rem) {
   .part { grid-template-columns: minmax(0, 1fr); }
   .part > h2 { position: static; }
@@ -446,7 +449,7 @@ footer a { color: var(--ink); }
 
 @media (max-width: 42.5rem) {
   body { font-size: 1rem; }
-  .top nav a:not(:last-child) { display: none; }
+  .top nav a:not(:nth-last-child(-n + 2)) { display: none; }
   .hero { padding-top: 17.5rem; }
   .hero::before { background: linear-gradient(to bottom, var(--paper) 3rem, transparent 8rem, transparent 11rem, var(--paper) 18rem); }
   #ink { height: 19rem; }
