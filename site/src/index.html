@@ -55,8 +55,8 @@
         <code id="cmd-text">curl -fsSL https://wagyubot.com/install.sh | sh</code>
         <button class="copy" type="button" data-copy="#cmd-text"><span>Copy</span></button>
       </div>
-      <p class="fine">It has no cost and no commission. It works in Claude Code, Codex, OpenCode, Cursor and any other MCP client.</p>
-      <p class="fine"><a href="/try">Watch it trade in your browser</a> first, on the day when HXMR crashed.</p>
+      <p class="fine">It has no cost and no commission. It works in Claude Code, Codex, OpenCode, Cursor and any other MCP client on your computer, and it also trades without an AI agent.</p>
+      <p class="fine"><a href="/try">Watch it trade in your browser</a> first, on the day when HXMR crashed or on live prices.</p>
     </div>
   </div>
   <p class="ink-note" id="ink-note">Each ring is a real HXMR trade. Drag to comb the ink.</p>
@@ -85,7 +85,7 @@
       <ol class="steps">
         <li><button type="button" data-step="1" aria-current="step"><b>Wait</b><span>The current fair price of one HXMR, the price of Monero plus its typical premium, is <em id="t-fair">…</em>. The bot places orders <em id="t-half">…</em> away from it.</span></button></li>
         <li><button type="button" data-step="2"><b>Buy</b><span>Someone needs to sell now. The bot buys $150 of HXMR at <em id="t-buy">…</em>, which is below fair value.</span></button></li>
-        <li><button type="button" data-step="3"><b>Hedge</b><span>A second later, it sells the same amount of Monero short. From now on, the price of Monero is irrelevant.</span></button></li>
+        <li><button type="button" data-step="3"><b>Hedge</b><span>A second later, it sells the same amount of Monero short. From now on, the price of Monero hardly matters.</span></button></li>
         <li><button type="button" data-step="4"><b>Sell</b><span>Someone else needs to buy now. The bot sells at <em id="t-sell">…</em>, unwinds the hedge, and earns <em id="t-net">…</em> after <em id="t-fees">…</em> of fees.</span></button></li>
       </ol>
     </div>
@@ -206,7 +206,7 @@
     <div class="columns">
       <div>
         <h3>Why the real result will be lower</h3>
-        <p>The returns of the steady setting were $26.72 per day in the first half of the replay and $5.87 per day in the second half, and $3.89 per day in the last week. The simulation has to make an assumption about how many other orders were ahead of ours in the order book, and we assumed $2,000 of other orders were ahead of each of ours, since out of the seven values we tested, this best matched the returns of the real accounts. If we assumed no other orders were ahead of ours, the per-day return would have been $30.51 instead of $15.91, and if we assumed $10,000 of other orders were ahead, the per-day return would have been $8.23. The simulation also doesn't account for possible reactions from other traders to a new trader, and our parameters were chosen with knowledge of this data. Finally, our simulation starts four days after the hack of Wagyu's previous Monero token, so there is no similar day in our simulation.</p>
+        <p>The returns of the steady setting were $26.72 per day in the first half of the replay and $5.87 per day in the second half, and $3.89 per day in the last week. The simulation has to make an assumption about how many other orders were ahead of ours in the order book, and we assumed $2,000 of other orders were ahead of each of ours, since out of the seven values we tested, this best matched the returns of the real accounts. If we assumed no other orders were ahead of ours, the per-day return would have been $30.51 instead of $15.91, and if we assumed $10,000 of other orders were ahead, the per-day return would have been $8.23. The simulation also doesn't account for possible reactions from other traders to a new trader, and our parameters were chosen with knowledge of this data. The replay also excludes the impact of the news monitoring, which sometimes holds the bot back, and of the monitoring of Wagyu and other exchanges, which can do so too. Finally, our simulation starts four days after the hack of Wagyu's previous Monero token, so there is no similar day in our simulation.</p>
       </div>
       <div>
         <h3>More bots earn less each</h3>
@@ -215,7 +215,7 @@
         <div id="crowd" class="crowd"></div>
       </div>
     </div>
-    <p class="note">Data on trades and prices is from <a href="https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir">Reservoir</a>, an open archive of Hyperliquid by <a href="https://hydromancer.xyz">Hydromancer</a>, licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. We used this data to get all HXMR trades and calculate the price of Monero every second and the returns of the accounts. The data can be downloaded and the simulation can be run using <a href="https://github.com/fluffypony/wagyubot/blob/main/cmd/lab/archive.sql">these commands</a>.</p>
+    <p class="note">Data on trades and prices is from <a href="https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir">Reservoir</a>, an open archive of Hyperliquid by <a href="https://hydromancer.xyz">Hydromancer</a>, licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. We used this data to get all HXMR trades and calculate the price of Monero every second and the returns of the accounts. The data can be downloaded using <a href="https://github.com/fluffypony/wagyubot/blob/main/cmd/lab/archive.sql">these commands</a>, and <a href="https://github.com/fluffypony/wagyubot/blob/main/site/results.mjs">this script</a> then runs the simulation.</p>
   </div>
 </section>
 
@@ -226,23 +226,24 @@
     <dl class="risks">
       <div>
         <dt>Wagyu cannot pay</dt>
-        <dd>HXMR is a claim on Wagyu, which keeps the Monero. Wagyu doesn't show evidence of its reserves and its first token XMR1 was stolen from the issuer wallet on 20 November 2026. It was sold for $13.5 million, 75% of which was filled against resting orders.</dd>
-        <dd>The bot stops buying HXMR when it owns the part of the budget that you allow: 25%, 40% or 60%. It monitors the wallets that hold the unissued HXMR for movement to unknown addresses and sells (up to 3% below fair value, and at any price once HXMR is 5% below Monero) when this happens. This happened in November 2.5 minutes before the first big sell.</dd>
+        <dd>HXMR is a claim on Wagyu, the swap service that issues it and keeps the Monero. Wagyu doesn't show evidence of its reserves and its first token XMR1 was stolen from the issuer wallet on 20 November 2026. It was sold for $13.5 million, and 75% of that was paid by people with waiting orders, like those of the bot.</dd>
+        <dd>The bot stops buying HXMR when it owns the part of the budget that you allow: 25%, 40% or 60%. It monitors the wallets that hold the unissued HXMR for movement to unknown addresses and sells (up to 3% below fair value, and at any price once HXMR is 5% below Monero) when this happens. In the theft of XMR1 on 20 November, this happened 2.5 minutes before the first big sell.</dd>
       </div>
       <div>
         <dt>The premium turns</dt>
-        <dd>The bot owns HXMR for minutes to hours. If the premium declines during this period, it sells the HXMR for less than it paid.</dd>
+        <dd>The bot aims to hold some HXMR at all times, and keeps what it buys for minutes to hours. If the premium declines during this period, it sells the HXMR for less than it paid.</dd>
         <dd>The bot uses recent per-minute volatility of the premium to determine how far away to place its orders; in times of high volatility, it places its orders further away. It stops buying if it loses 1%, 2% or 4% of the budget in a day, or 3%, 6% or 12% in total, until the loss is less than half of that. If the total loss stays above its limit for half an hour, it sells and stops.</dd>
       </div>
       <div>
         <dt>The hedge fails</dt>
         <dd>A Monero short loses money if the Monero price goes up. If it goes up very quickly, Hyperliquid can force-close the short position.</dd>
-        <dd>The bot's HXMR position gains what the short loses. These positions are held in the same account. The bot stops buying if a 35% increase would cause this to happen. It sells the HXMR and closes the short if a 20% increase would cause this to happen.</dd>
+        <dd>The bot's HXMR position gains what the short loses. These positions are held in the same account. The bot stops buying if a 35% rise of Monero would make Hyperliquid close the short. It sells the HXMR and closes the short itself if a 20% rise would do so.</dd>
       </div>
       <div>
-        <dt>Your computer sleeps</dt>
+        <dt>Your computer sleeps or fails</dt>
         <dd>The bot runs on your computer. If your computer loses power or network connectivity, resting orders will remain in the order book, and purchases will not be hedged.</dd>
-        <dd>If you trade real money, the bot keeps your computer awake but cancels its orders when you put your computer to sleep (for example, by closing the lid or selecting Sleep). If one is filled before it is gone, it sends the missing hedge as long as there is time. It has 2 to 20 seconds, depending on your system, and reports any fill when you wake your computer. On Linux, orders have gone in time; on Windows, only when hibernating. It has not been tested on a Mac with the lid closed. For real money, it is better to use a small computer that remains on. <a href="/guide#sleep">More about sleep</a></dd>
+        <dd>In the event of a crash, the bot restarts within a minute, cancels its previous orders, reviews its position, hedges any additional purchases and resumes trading. In the event of a power failure or reboot, the bot does not start running until you log in, except on a Linux machine with lingering enabled. <a href="/guide#crash">More about this</a></dd>
+        <dd>If you trade real money, the bot keeps your computer awake but cancels its orders when you put your computer to sleep (for example, by closing the lid or selecting Sleep). If one is filled before it is gone, it sends the missing hedge as long as there is time. It has 2 to 20 seconds, depending on your system, and reports any fill when you wake your computer. On Linux, orders have gone in time; on Windows, only when hibernating. It has not been tested on a Mac that really goes to sleep. For real money, it is better to use a small computer that remains on. <a href="/guide#sleep">More about sleep</a></dd>
       </div>
       <div>
         <dt>The bot has a fault</dt>
@@ -256,7 +257,7 @@
 <section class="wide part" id="drain">
   <h2>Flush your near-worthless meme coins down the WagyuBot drain</h2>
   <div class="body">
-    <p class="big">You can also exchange a coin you no longer trust, such as PEPE, for USDC and let the bot try to turn it into real profit. The bot may lose it. Trading is done through Wagyu, and the coin you transfer must have a value of at least $20, so the most worthless coins will stay in your possession.</p>
+    <p class="big">You can also exchange a coin you no longer trust, such as PEPE, for USDC and let the bot try to turn it into real profit. The bot may lose it. Trading is done through Wagyu, and the coin you transfer must have a value of at least $20, so the most worthless coins will stay in your possession. The bot needs at least $100 in total before it trades with real money.</p>
     <figure class="drain">
       <form class="flush" id="flush">
         <fieldset class="segments">
@@ -286,12 +287,13 @@
     </figure>
     <div class="event">
       <h3>How it works</h3>
-      <p>The dashboard shows the drain, and if you select a coin and agree with the price that you can receive through Wagyu, it will give you an address to which you can send the coin. There are 20 meme coins available to trade on Ethereum, Solana and Base, but for most other coins, you can enter the contract address. If you want to trade a small amount, you pay a relatively high price: on 29 December 2026, $25 of PEPE could be sold for $22.58, while $100 of it could be sold for $97.22. <a href="/guide#drain">Read this before the first swap</a></p>
+      <p>When you start live trading with insufficient USDC and a wallet in your browser, and subsequently via the "Add money" button, the dashboard will show you the drain. You can choose a coin and an amount, and if you are happy with Wagyu's rate, you will be given an address to send it to. You can choose from 20 meme coins as well as ETH, SOL, USDC and USDT, or, for many other coins, provide a contract address on Ethereum, Solana and six other chains. Bitcoin, Monero and coins on Tron are not accepted.</p>
+      <p>If you want to trade a small amount, you pay a relatively high price: on 29 December 2026, $25 of PEPE could be sold for $22.58, while $100 of it could be sold for $97.22. <a href="/guide#drain">Read this before the first swap</a></p>
     </div>
     <div class="columns">
       <div>
         <h3>When the bot asks for Monero</h3>
-        <p>In some circumstances, the price of HXMR is significantly higher than the price of Monero, and the bot has very little of it to sell. Then it may ask you to trade some Monero for HXMR, which it sells for USDC. This is something that you need to enable. It should only be done with Monero that you would sell anyway, because if you buy back, you will lose more than the premium is worth.</p>
+        <p>In some circumstances, the price of HXMR is significantly higher than the price of Monero, and the bot has very little of it to sell. Then it may ask you to trade some Monero for HXMR, which it sells for USDC. This is something that you need to enable. It should only be done with Monero that you would sell anyway, because if you buy back, you will lose more than the premium is worth. <a href="/guide#calls">When it asks, and for how much</a></p>
       </div>
       <div>
         <h3>When you want Monero</h3>
@@ -304,7 +306,7 @@
 <section class="wide part" id="agent">
   <h2>What your agent does</h2>
   <div class="body">
-    <p class="big">The bot makes trading decisions using fixed rules. Trading decisions need to be made in under a second, and language models are slow and gullible, but they are good at understanding text, so your agent is responsible for analyzing news, investigating alerts and reporting status to you.</p>
+    <p class="big">The bot makes trading decisions using fixed rules. Trading decisions need to be made in under a second, and language models are slow and gullible, but they are good at understanding text, so your agent is responsible for analyzing news, investigating alerts and reporting status to you. Note that the bot does not require an AI agent in order to trade, monitor the news and implement its safety measures.</p>
     <div class="columns rights">
       <div>
         <h3>Your agent can</h3>
@@ -313,7 +315,7 @@
           <li>make it careful, stop its buying, or pause it, for at most eight hours a day</li>
           <li>tell you whether it believes a news item</li>
           <li>forecast the price of Monero, with paper money</li>
-          <li>write you a report, and call you when something is urgent</li>
+          <li>write you a report, and put it on your desktop when it is urgent</li>
         </ul>
       </div>
       <div>
@@ -321,14 +323,15 @@
         <ul>
           <li>raise the budget or the risk</li>
           <li>sell everything</li>
-          <li>trade with real money, swap coins, or take Monero out</li>
+          <li>switch to real money, swap coins, or take Monero out</li>
           <li>end a hold that the news caused, or an alarm that waits for a person</li>
         </ul>
       </div>
     </div>
-    <p>The bot enforces these limits regardless of what the model reads on the web. The bot runs a second instance using paper trading that disregards your agent and the news. This allows you to measure their impact in dollar terms.</p>
+    <p>The bot enforces these limits in the tools that it gives to your agent, whatever the model reads on the web. An agent that also has a shell on the same computer, as Claude Code and Codex have in your own sessions, can run every command that you can. <a href="/guide#limits">What this does not protect against</a></p>
+    <p>The bot runs a second instance using paper trading that disregards your agent and the news. This allows you to measure their impact in dollar terms.</p>
     <div class="ways">
-      <div><h3>Ask</h3><p>During a run of your harness:</p><code>How is my WagyuBot doing?</code></div>
+      <div><h3>Ask</h3><p>In a new session of your AI agent:</p><code>How is my WagyuBot doing?</code></div>
       <div><h3>Let the bot call</h3><p>The bot starts your agent when a decision has to be made, based on news or alarms, and daily for reporting purposes:</p><code>wagyubot agent claude</code></div>
       <div><h3>Keep a session on it</h3><p>Using Claude Code or Codex:</p><code>/goal Look after my WagyuBot until 6 pm</code></div>
       <div><h3>Look in from time to time</h3><p>Every 30 minutes with Claude Code:</p><code>/loop 30m /wagyubot-supervise</code></div>
@@ -347,7 +350,7 @@
     <div class="columns">
       <div>
         <h3>One report is not enough</h3>
-        <p>The bot follows news from Monero, Hyperliquid and six exchanges as well as the crypto press and some analysts. A single report is not enough. Two reports of the same kind of event by different publishers within six hours that are as serious as, for example, a big exchange delisting Monero or an outage at Hyperliquid will cause the bot to remove its orders for an hour. You can increase its sensitivity so that it pauses purchases for less serious issues, too. You can have it wake your agent to look into it.</p>
+        <p>The bot follows news from Monero, Hyperliquid and six exchanges as well as the crypto press and some analysts. Two reports of the same kind of event by different publishers within six hours that are as serious as, for example, a big exchange delisting Monero or an outage at Hyperliquid will cause the bot to remove its orders for an hour. You can increase its sensitivity so that it pauses purchases for less serious issues, too. You can have it wake your agent to look into it.</p>
       </div>
       <div>
         <h3>What the wait costs</h3>
@@ -393,11 +396,12 @@
       </picture>
       <figcaption>The dashboard using sample data.</figcaption>
     </figure>
-    <p>The bot has just three parameters:</p>
+    <p>The bot has just four parameters. <a href="/guide#settings">What they are at first</a></p>
     <dl class="settings">
       <div><dt>Budget</dt><dd>The amount of capital in dollars to allocate to the bot, between $100 and $25,000.</dd></div>
       <div><dt>Risk</dt><dd>Calm, steady or bold. Controls the amount of HXMR to hold, the size of orders to place, and the loss threshold for stopping.</dd></div>
       <div><dt>Reaction to news</dt><dd>Off, guard, balanced or fast. Controls how grave news has to be before the bot reacts. News never makes it buy or sell.</dd></div>
+      <div><dt>Calls for Monero</dt><dd>Monero calls are optional and disabled by default. If enabled, the bot may ask you for Monero if HXMR is expensive and it has almost none left to sell.</dd></div>
     </dl>
   </div>
 </section>
@@ -417,12 +421,15 @@
 <section class="wide part" id="questions">
   <h2>Questions</h2>
   <div class="body qa">
-    <details><summary>What does it cost?</summary><p>WagyuBot is free to use and does not charge any fees. Hyperliquid charges 0.04% in fees on HXMR trades made by the bot from resting limit orders, and 0.045% in fees on hedges. Performance shown on this page is net of these fees.</p></details>
+    <details><summary>What does it cost?</summary><p>WagyuBot is free to use and does not charge any fees. Hyperliquid charges 0.04% on HXMR trades made by the bot from resting limit orders, 0.07% when the bot has to sell HXMR at once, and 0.045% on hedges. The short can also pay or earn funding. Performance shown on this page includes all of this. If you let the bot start your agent, each run uses your subscription or API credits, at most twelve times a day. A swap at Wagyu costs about $2.30 plus a small part of the amount, and taking Monero out costs 2% and 1 USDC.</p></details>
+    <details><summary>Do I need an AI agent?</summary><p>No. The bot trades, monitors the news and implements safety measures by itself. An agent adds a second opinion on news and alarms, its own predictions using a paper trading account, and a daily report. It has to run on the same computer as the bot.</p></details>
     <details><summary>What do I need to trade with real money?</summary><p>A Hyperliquid account for the bot with a minimum of $100 in USDC, and an API key for the bot authorised using your wallet. This process is guided in the dashboard. If you have no USDC there, <a href="#drain">the drain</a> can turn other coins into it.</p></details>
-    <details><summary>Can it take my money?</summary><p>The bot's API key can create and delete orders. Hyperliquid does not permit the key to withdraw or transfer funds. The key is stored in a local file that is only accessible to you. It could be accessed by a process run by you or an AI agent with access to a shell.</p></details>
-    <details><summary>Does it send data about me anywhere?</summary><p>Not unless you transfer money with it or hook up an AI agent. It connects to Hyperliquid and three exchanges displaying the price of Monero, to Wagyu's public pages, the news sites that it reads and this website when it checks for updates. Your orders will be visible to Hyperliquid. Your identity or earnings are not reported to anyone else, with two exceptions. If you use it to swap coins or to move Monero in or out, then the amount, your accounts and the addresses that you enter are reported to Wagyu. And if you have an AI agent manage your bot, then its operator sees what the agent reads, including your profit. This website does not use cookies or track anybody. The live prices on it go straight from Hyperliquid to your browser.</p></details>
+    <details><summary>Can it take my money?</summary><p>The bot's API key can create and delete orders. Hyperliquid does not permit the key to withdraw or transfer funds. The key is stored in a local file that is only accessible to you. It could be accessed by a process run by you or an AI agent with access to a shell, and whoever has the key could lose your money with bad trades.</p></details>
+    <details><summary>Does it send data about me anywhere?</summary><p>Not unless you transfer money with it or use an AI agent with it. It connects to Hyperliquid and three exchanges displaying the price of Monero, to Wagyu's public pages, the news sites that it reads and this website when it checks for updates. The bot's orders, trades and balance at Hyperliquid are public and can be seen by anybody who knows the address of the account. Your identity or earnings are not reported to anyone else, with two exceptions. If you use it to swap coins or to move Monero in or out, then the amount, your accounts and the addresses that you enter are reported to Wagyu. And if you have an AI agent manage your bot, then its operator sees what the agent reads, including your profit. This website does not use cookies or track anybody. The live prices on it go straight from Hyperliquid to your browser.</p></details>
     <details><summary>Which orders does it place?</summary><p>Resting limit orders in the HXMR/USDC market shown on Wagyu's Pro page, and hedges using Hyperliquid's XMR perpetual. These can be monitored there.</p></details>
-    <details><summary>How do I get rid of it?</summary><p>Stop and unwind the bot and run <code>wagyubot uninstall</code>. This will delete the software, background process and integrations with your AI tools.</p></details>
+    <details><summary>How does it tell me that something is wrong?</summary><p>By displaying a notification on the desktop of the computer that it runs on. The dashboard and the journal provide further details, and only they show some alarms, such as the daily loss limit or a hedge that the bot cannot get done. It does not send e-mail or notifications to your phone. If it runs on a server without a desktop, you can check the dashboard, or run a script that calls <code>wagyubot wait</code>, which returns when something needs your attention, or after an hour if nothing does.</p></details>
+    <details><summary>How do I stop it and get my money out?</summary><p>Press Stop and choose to sell everything, or run <code>wagyubot stop --sell</code>. The bot will cancel its orders, sell its HXMR, which normally takes a few minutes, and close the hedge. Keep your computer running until the dashboard shows that this is done. You can then withdraw the USDC at <a href="https://app.hyperliquid.xyz/trade">app.hyperliquid.xyz</a> using your own wallet. The bot is not able to do that.</p></details>
+    <details><summary>How do I get rid of it?</summary><p>Stop and unwind the bot and run <code>wagyubot uninstall</code>. This will delete the software, background process and integrations with your AI tools. The bot's data stays in <code>~/.wagyubot</code>, and with it the bot's key, unless you add <code>--purge</code>. If you traded with real money, also revoke the key on <a href="https://app.hyperliquid.xyz/API">Hyperliquid's API page</a>.</p></details>
   </div>
 </section>
 
