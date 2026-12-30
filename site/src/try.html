@@ -128,7 +128,8 @@
       <li>We picked the trading algorithm parameters using this data.</li>
       <li>The profit at the end of the day relies on the recovery of the HXMR price, which may not have happened. Had it not recovered, the algorithm would have lost money due to holding HXMR.</li>
       <li>In this simulation the algorithm begins trading on 25 November, which is not included in these statistics. The <a href="/#results">simulation on the homepage</a> starts earlier and runs without a break, resulting in different statistics for 26 November.</li>
-      <li>A larger amount of money traded would have captured more of the market, so this simulation overstates the returns for trading with a larger budget.</li>
+      <li>With a larger budget, the bot would have taken a larger share of the market, so this simulation overstates its returns even more.</li>
+      <li>The news and the Wagyu and other-exchange checks, which sometimes hold the bot back, are not modelled in the simulation.</li>
     </ul>
     <p class="note">Data on transactions and prices is from <a href="https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir">Reservoir</a>, an open archive of Hyperliquid by <a href="https://hydromancer.xyz">Hydromancer</a>, licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. We used this data to get HXMR trades on these two dates and calculate the price of Monero every second.</p>
   </div>
