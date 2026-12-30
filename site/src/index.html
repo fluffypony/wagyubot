@@ -87,7 +87,74 @@
         <li><button type="button" data-step="4"><b>Sell</b><span>Someone else needs to buy now. The bot sells at <em id="t-sell">…</em>, unwinds the hedge, and earns <em id="t-net">…</em> after <em id="t-fees">…</em> of fees.</span></button></li>
       </ol>
     </div>
-    <p class="note"><span id="trip-note">The above prices are the current ones. The amount is based on a budget of $1,000, and the distance is the one that the bot starts with.</span> Some trades do lose money, because the premium of HXMR over Monero may decrease while the bot owns HXMR. This is included in the numbers below.</p>
+    <p class="note"><span id="trip-note">The above prices are the current ones. The amount is based on a budget of $1,000, and the distance is the one that the bot starts with.</span> Some trades do lose money, because the premium of HXMR over Monero may decrease while the bot owns HXMR. This is included in the results of the replay below.</p>
+  </div>
+</section>
+
+<section class="wide part" id="all">
+  <h2>Everything it does</h2>
+  <div class="body">
+    <div class="columns does">
+      <div>
+        <h3>Buys and sells HXMR</h3>
+        <ul>
+          <li><a href="/guide#live">Trades with play money until you switch it to real money</a></li>
+          <li><a href="#how">Buys HXMR when the price is below fair value and sells when it is above</a></li>
+          <li><a href="/guide#hedge">Hedges its purchases with a Monero short</a></li>
+          <li><a href="#tests">Simulates trading at seven different distances and uses the most profitable one</a></li>
+          <li><a href="/guide#copies">Stops trading when none of them are profitable</a></li>
+          <li><a href="#tests">Evaluates its real fills against simulation</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Watches for trouble</h3>
+        <ul>
+          <li><a href="#risks">Stops buying after losses and sells everything after prolonged losses</a></li>
+          <li><a href="/guide#alarms">Monitors Wagyu's reserve, keys, payouts and bridge</a></li>
+          <li><a href="/guide#alarms">Monitors Monero pricing on Hyperliquid and other exchanges</a></li>
+          <li><a href="/guide#sleep">Tries to cancel its orders before your computer goes to sleep</a></li>
+          <li><a href="/guide#crash">Restarts and recovers its position after crashing</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Moves money</h3>
+        <ul>
+          <li><a href="#drain">Converts meme coins, ETH, SOL and dollars on other chains to USDC</a></li>
+          <li><a href="/guide#calls">Requests Monero from you when HXMR is expensive, if enabled</a></li>
+          <li><a href="/guide#out">Pays out to you in Monero when you sign for it</a></li>
+          <li><a href="/guide#stop">Sells everything when you tell it to</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Follows the news</h3>
+        <ul>
+          <li><a href="#news">Monitors six exchanges, crypto media and select analysts around the clock</a></li>
+          <li><a href="/guide#news">Holds back when two different publishers report the same trouble</a></li>
+          <li><a href="/guide#forecasts">Forecasts that Monero will fall after a delisting, and scores that with play money</a></li>
+          <li><a href="https://github.com/fluffypony/wagyubot/blob/main/sources/README.md">Lets anybody propose a new source with a small text file and a pull request</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Integrates with your AI agent</h3>
+        <ul>
+          <li><a href="/guide#install">Supports 20 AI tools, and works without any</a></li>
+          <li><a href="/guide#wake">Launches Claude Code, Codex or OpenCode, if enabled, to check the news, look into alarms and write a daily report</a></li>
+          <li><a href="/guide#agent">Allows your agent to hold the bot back for up to eight hours a day</a></li>
+          <li><a href="/guide#twin">Quantifies what your agent and the news were worth, in dollars</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Works on your computer</h3>
+        <ul>
+          <li><a href="/guide#install">Is simple to install on macOS, Linux and Windows</a></li>
+          <li><a href="/guide#upgrade">Tells you on the dashboard when there is a new version, which you install with one command</a></li>
+          <li><a href="#settings">Has a dashboard in your browser, on the computer that it runs on</a></li>
+          <li><a href="/guide#messages">Notifies you on your desktop when it needs your attention</a></li>
+          <li><a href="#check">Can be inspected and verified by your agent</a></li>
+          <li><a href="/try">Can be tried in a web browser without installing it</a></li>
+        </ul>
+      </div>
+    </div>
   </div>
 </section>
 

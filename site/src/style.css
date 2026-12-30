@@ -200,6 +200,11 @@ figcaption { margin-top: 0.9rem; font-size: 0.95rem; }
 .real figure { margin: 1.6rem 0; }
 .link { color: var(--buy-text); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
 
+/* Everything it does: each line leads to its details */
+
+.does a { display: flex; justify-content: space-between; gap: 1rem; padding-block: 0.6rem; border-top: 1px solid var(--line); font-size: 1rem; line-height: 1.5; color: var(--ink); text-decoration: none; }
+.does a::after { content: "\203a"; content: "\203a" / ""; color: var(--ink-3); }
+
 /* The book and one round trip */
 
 .trip { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.6rem; }
@@ -420,7 +425,7 @@ footer ul { display: flex; flex-wrap: wrap; gap: 0.3rem 1.6rem; }
 footer a { color: var(--ink); }
 
 @media (hover: hover) and (pointer: fine) {
-  .top nav a:hover, .name:hover { color: var(--buy-text); }
+  .top nav a:hover, .name:hover, .does a:hover { color: var(--buy-text); }
   .copy:hover, .go:hover { filter: brightness(1.08); }
   .tabs button:hover, .steps button:hover, .segments span:hover { color: var(--ink); }
 }
