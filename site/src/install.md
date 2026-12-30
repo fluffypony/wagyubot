@@ -22,6 +22,8 @@ The script downloads a single executable, verifies its SHA-256 hash, installs it
 
 In Claude Code, setup also adds a rule to `~/.claude/settings.json` that allows the bot's eight tools without asking each time, so you can observe it, evaluate its news, and pause it for a period of time, but not begin real-money trading or increase its risk. You should inform your user about this settings rule, which they can remove if they prefer to be prompted for these actions. Future updates will respect a user's removal.
 
+In Codex, setup sets `approval_mode = "approve"` in `~/.codex/config.toml` for the four tools that write something: `judge_news`, `forecast`, `limit` and `report`. Tell your user about this too. Each later `setup` or `upgrade` sets it again.
+
 If you are running in an environment without internet access or the ability to write to the user's home directory, ask the user for permission or for them to run the command.
 
 ## 2. Check that it runs
@@ -46,7 +48,7 @@ You can use the `status` command to find out what the bot is doing. (Shortly aft
 
 Check whether your own agent's name is listed on the "Agents" line in the output of the installer. If it is, then the `wagyubot` MCP server and `wagyubot-supervise` skill have been registered for your use, although many tools only make these available in new sessions.
 
-If your agent is not listed, register an MCP server in your configuration that invokes the `wagyubot` executable (with full path) with the single argument `mcp`.
+If your agent is not listed, register an MCP server in your configuration that invokes the `wagyubot` executable (with full path) with the single argument `mcp`. This is a local program, so you have to run on the same computer as the bot.
 
 ## 4. Tell the user
 
@@ -58,9 +60,9 @@ If your agent is not listed, register an MCP server in your configuration that i
 
 ## What you must not do
 
-Do not enable real-money trading. This is something that your user should do themselves on the dashboard once they have observed the bot in action for a few days. Never request private keys or recovery phrases or attempt to read the contents of `~/.wagyubot`.
+Do not enable real-money trading. This is something that your user should do themselves on the dashboard once they have observed the bot in action for at least a week. Never request private keys or recovery phrases or attempt to read the contents of `~/.wagyubot`.
 
-Do not modify WagyuBot's trading budget, risk parameters or news settings without being asked to do so by your user.
+Do not modify WagyuBot's trading budget, risk parameters, news settings or calls for Monero without being asked to do so by your user. The same is true of `wagyubot stop`, `start`, `clear`, `upgrade` and `uninstall`. Add `--yes` to a command only if your user has agreed to that exact change.
 
 ## Remove it
 
@@ -74,4 +76,6 @@ On Windows, in PowerShell:
 & "$env:LOCALAPPDATA\Programs\wagyubot\wagyubot.exe" uninstall
 ```
 
-This will uninstall the executable, the background service and integrations with AI tools, but will retain the bot's data in `~/.wagyubot`.
+This will uninstall the executable, the background service and integrations with AI tools, but will retain the bot's data in `~/.wagyubot`. It refuses while the bot has HXMR or orders at Hyperliquid, or while a swap at Wagyu has not ended.
+
+If the bot is set to real money, its key stays in that folder and remains valid at Hyperliquid until it expires. After the uninstall has succeeded, tell your user to revoke it on Hyperliquid's API page. Use `--purge`, which deletes all of the bot's data, only if your user asks for it.
